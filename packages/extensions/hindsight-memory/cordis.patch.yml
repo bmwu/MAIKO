@@ -1,0 +1,3 @@
+- insert:
+    - id: maiko-hindsight-memory
+      name: '@maiko/hindsight-memory'

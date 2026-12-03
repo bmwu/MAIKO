@@ -1,0 +1,102 @@
+---
+description: "Add Hindsight's native per-workspace recall, conversation retention, and knowledge-page tools to MAIKO."
+kind: "package-bundle"
+---
+
+# @maiko/hindsight-memory
+
+English | [中文](README.zh.md)
+
+## Summary
+
+Add Hindsight's native per-workspace recall, conversation retention, and knowledge-page tools to MAIKO without replacing DSH's Agent or Session runtime.
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## Use this package
+
+Enable **Hindsight memory** from Plugins or open it through AI → Memory. The Bundle mounts `@vectorize-io/hindsight-coding-agents`' native DeepSeek Harness adapter. It does not install hook bridges, replace the Agent loop, or proxy DSH through a second chat runtime.
+
+On a first-run installation with no `~/.hindsight/coding-agent.json` and no Hindsight endpoint, token, mode, or opt-out environment variable, MAIKO selects Hindsight's local-daemon mode for the current process. This choice writes no file. An existing config file or any explicit runtime choice remains authoritative and is neither read nor rewritten by this Bundle. Disable the Bundle to remove its lifecycle and tools from the profile.
+
+Local-daemon mode needs `uvx`, a current Rust toolchain on macOS, and an extraction model. Hindsight can use a supported API-key provider or the installed Claude Code CLI. Cloud and self-hosted modes use Hindsight's own `~/.hindsight/coding-agent.json` and environment contract.
+
+One DSH Web process can serve sessions from several directories. The upstream adapter resolves a separate memory bank per session workspace, skips subagents, recalls only for new human input, marks injected context as DSH `recall` content, and writes the completed exchange at the turn-stopping boundary. A fork retains only turns added after the fork. Its page tools let the Agent search, list, and read Hindsight's maintained knowledge pages.
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+<details>
+<summary>Implementation internals — click to expand</summary>
+
+`configureHindsightBootstrap` checks the upstream config path and explicit runtime variables before setting `HINDSIGHT_SERVER_MODE=daemon`. The Bundle then calls the published native DSH `apply` entry directly. Hindsight owns session event listeners, workspace-to-bank resolution, daemon startup, recall deduplication, retention, and the `hindsight_*` tool suite.
+
+The published Hindsight 0.9.1 package omits a TypeScript declaration mapping for its `./dsh` export. This package carries a narrow declaration for that documented Cordis entry only; it does not mirror Hindsight's implementation types.
+
+</details>
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+- [Hindsight coding-agent integration](https://github.com/hindsightai/hindsight/tree/main/hindsight-integrations/coding-agents) — upstream runtime, configuration, and DSH adapter.
+- [Agent](../../core/agent/README.md) — DSH session lifecycle consumed by the adapter.
+- [Plugin Manager](../../boot/plugin-manager/README.md) — Bundle enablement and profile ownership.
+
+<a id="model-experience"></a>
+## Model Experience
+
+### Recalled project memory
+
+#### What the model sees
+
+Before a new human turn, relevant recalled material can appear as a sourced `recall` message. Completed top-level exchanges are retained after the turn stops; subagent fragments are not retained separately.
+
+#### Token effect
+
+Recall text adds tokens to requests where memory is enabled. Relevant decisions can avoid repeated explanations and corrective turns, but this Bundle does not claim a fixed token saving and is not a KV cache.
+
+#### KV Cache effect
+
+The stable DSH prompt prefix remains unchanged. Recalled content is appended as turn-specific context and can differ between turns; a changed recall suffix does not rewrite earlier Session history.
+
+### Hindsight knowledge-page tools
+
+#### What the model sees
+
+Enabled workspaces expose Hindsight's search, list, read, ingest, and initiative tools under their upstream `hindsight_*` names. Tool results enter the Session only when the model calls a tool.
+
+#### Token effect
+
+The tool names, descriptions, and schemas add a stable request cost while the Bundle is enabled for that workspace. Returned page content adds tokens only after a call.
+
+#### KV Cache effect
+
+The tool-definition prefix stays stable while the upstream tool roster and schemas do not change. Enabling, disabling, or upgrading the Bundle can change that roster and invalidate reuse from the changed tool definitions onward.
+
+## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- AI and Plugins currently enable, disable, and open the Bundle, but do not edit Hindsight endpoint, bank, or retention settings in-app. Those settings remain in Hindsight's config contract.
+- A local daemon is only operational after its platform prerequisites and an extraction model are available. Lifecycle failures stay fail-open for the DSH turn and are reported by Hindsight diagnostics.
+- Hindsight is project memory, not cross-device synchronization by itself. Sharing a self-hosted service or its storage requires a separate deployment decision.
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>Working context for maintainers — click to expand</summary>
+
+None.
+
+</details>

@@ -14,6 +14,11 @@ export type AgentPresetSettingsKey =
   | 'cliIntro'
   | 'cliDescription'
   | 'cliManageNamed'
+  | 'memoryHeading'
+  | 'memoryIntro'
+  | 'memoryDescription'
+  | 'memoryManage'
+  | 'memoryProvider'
   | 'nav'
   | 'sectionIntro'
   | 'setDefault'
@@ -52,6 +57,11 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   cliIntro: 'Delegate independent tasks to Claude Code or Codex. MAIKO uses their native authentication and settings.',
   cliDescription: 'Runs one task in a fresh isolated CLI session and returns its answer to the current agent.',
   cliManageNamed: 'Manage {name}',
+  memoryHeading: 'Memory',
+  memoryIntro: 'Carry project decisions and working context across sessions without copying them into every prompt.',
+  memoryDescription: 'Recalls relevant project memory before a turn, then retains completed conversations and maintains searchable knowledge pages.',
+  memoryManage: 'Manage memory',
+  memoryProvider: 'Hindsight',
   nav: 'Agent presets',
 
   setDefault: 'Set as new task default',
@@ -102,6 +112,11 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   cliIntro: '把独立任务委派给 Claude Code 或 Codex。MAIKO 沿用它们的原生认证和设置。',
   cliDescription: '在全新隔离的 CLI 会话中运行单个任务，并把答案返回给当前智能体。',
   cliManageNamed: '管理 {name}',
+  memoryHeading: '记忆',
+  memoryIntro: '跨会话延续项目决策与工作上下文，无需把全部历史反复塞进提示词。',
+  memoryDescription: '每轮前召回相关项目记忆，完成后留存对话，并维护可检索的知识页面。',
+  memoryManage: '管理记忆',
+  memoryProvider: 'Hindsight',
   nav: 'Agent 预设',
 
   setDefault: '设为新任务默认',
@@ -154,6 +169,11 @@ export const ja = {
   'cliIntro': '独立したタスクを Claude Code または Codex に委任します。MAIKO はネイティブの認証と設定を使用します。',
   'cliDescription': '新しい分離された CLI セッションで 1 つのタスクを実行し、回答を現在のエージェントに返します。',
   'cliManageNamed': '{name} を管理',
+  'memoryHeading': 'メモリ',
+  'memoryIntro': '履歴全体を毎回プロンプトに入れず、プロジェクトの決定と作業コンテキストをセッション間で引き継ぎます。',
+  'memoryDescription': '各ターンの前に関連する記憶を想起し、完了した会話を保持して検索可能な知識ページを維持します。',
+  'memoryManage': 'メモリを管理',
+  'memoryProvider': 'Hindsight',
   'nav': 'エージェントプリセット',
   'setDefault': '新しいタスクの既定に設定',
   'view': '設定を表示',
@@ -192,6 +212,11 @@ export const es = {
   cliIntro: 'Delegue tareas independientes a Claude Code o Codex. MAIKO usa su autenticación y configuración nativas.',
   cliDescription: 'Ejecuta una tarea en una sesión de CLI nueva y aislada y devuelve la respuesta al agente actual.',
   cliManageNamed: 'Gestionar {name}',
+  memoryHeading: 'Memoria',
+  memoryIntro: 'Conserve decisiones y contexto del proyecto entre sesiones sin copiar todo el historial en cada indicación.',
+  memoryDescription: 'Recupera la memoria relevante antes de cada turno, conserva conversaciones terminadas y mantiene páginas de conocimiento consultables.',
+  memoryManage: 'Gestionar memoria',
+  memoryProvider: 'Hindsight',
   nav: 'Ajustes preestablecidos del agente',
 
   setDefault: 'Establecer como nueva tarea predeterminada',
@@ -242,6 +267,11 @@ export const fr = {
   cliIntro: 'Déléguez des tâches indépendantes à Claude Code ou Codex. MAIKO utilise leur authentification et leurs paramètres natifs.',
   cliDescription: 'Exécute une tâche dans une nouvelle session CLI isolée et renvoie sa réponse à l’agent actuel.',
   cliManageNamed: 'Gérer {name}',
+  memoryHeading: 'Mémoire',
+  memoryIntro: 'Conservez les décisions et le contexte du projet entre les sessions sans recopier tout l’historique dans chaque invite.',
+  memoryDescription: 'Rappelle la mémoire pertinente avant chaque tour, conserve les conversations terminées et maintient des pages de connaissances consultables.',
+  memoryManage: 'Gérer la mémoire',
+  memoryProvider: 'Hindsight',
   nav: "Préréglages d'agent",
 
   setDefault: 'Définir comme nouvelle tâche par défaut',
@@ -292,6 +322,11 @@ export const de = {
   cliIntro: 'Delegieren Sie unabhängige Aufgaben an Claude Code oder Codex. MAIKO verwendet deren native Authentifizierung und Einstellungen.',
   cliDescription: 'Führt eine Aufgabe in einer neuen isolierten CLI-Sitzung aus und gibt die Antwort an den aktuellen Agenten zurück.',
   cliManageNamed: '{name} verwalten',
+  memoryHeading: 'Speicher',
+  memoryIntro: 'Projektentscheidungen und Arbeitskontext sitzungsübergreifend beibehalten, ohne den gesamten Verlauf in jede Eingabe zu kopieren.',
+  memoryDescription: 'Ruft vor jedem Durchlauf relevante Projekterinnerungen ab, speichert abgeschlossene Unterhaltungen und pflegt durchsuchbare Wissensseiten.',
+  memoryManage: 'Speicher verwalten',
+  memoryProvider: 'Hindsight',
   nav: 'Agentenvoreinstellungen',
 
   setDefault: 'Als Standard für neue Aufgabe festlegen',
@@ -342,6 +377,11 @@ export const ru = {
   cliIntro: 'Делегируйте независимые задачи Claude Code или Codex. MAIKO использует их собственную аутентификацию и настройки.',
   cliDescription: 'Выполняет одну задачу в новом изолированном сеансе CLI и возвращает ответ текущему агенту.',
   cliManageNamed: 'Управлять {name}',
+  memoryHeading: 'Память',
+  memoryIntro: 'Переносите решения и рабочий контекст проекта между сеансами, не копируя всю историю в каждый запрос.',
+  memoryDescription: 'Извлекает нужную память перед каждым ходом, сохраняет завершённые диалоги и поддерживает доступные для поиска страницы знаний.',
+  memoryManage: 'Управлять памятью',
+  memoryProvider: 'Hindsight',
   nav: 'Настройки агента',
 
   setDefault: 'Установить в качестве новой задачи по умолчанию',
@@ -392,6 +432,11 @@ export const pt = {
   cliIntro: 'Delegue tarefas independentes ao Claude Code ou Codex. O MAIKO usa a autenticação e as configurações nativas deles.',
   cliDescription: 'Executa uma tarefa em uma nova sessão de CLI isolada e devolve a resposta ao agente atual.',
   cliManageNamed: 'Gerenciar {name}',
+  memoryHeading: 'Memória',
+  memoryIntro: 'Mantenha decisões e contexto do projeto entre sessões sem copiar todo o histórico em cada prompt.',
+  memoryDescription: 'Recupera a memória relevante antes de cada turno, retém conversas concluídas e mantém páginas de conhecimento pesquisáveis.',
+  memoryManage: 'Gerenciar memória',
+  memoryProvider: 'Hindsight',
   nav: 'Predefinições de agente',
 
   setDefault: 'Definir como nova tarefa padrão',

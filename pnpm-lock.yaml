@@ -192,6 +192,9 @@ importers:
       '@deepseek-ai/dsh-working-directory':
         specifier: workspace:*
         version: link:packages/session/working-directory
+      '@maiko/hindsight-memory':
+        specifier: workspace:*
+        version: link:packages/extensions/hindsight-memory
       '@stylistic/eslint-plugin':
         specifier: ^5.10.0
         version: 5.10.0(eslint@10.5.0(jiti@2.7.0)(supports-color@9.4.0))
@@ -624,6 +627,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../vendor/schemastery
         version: link:../../vendor/schemastery
+      '@maiko/hindsight-memory':
+        specifier: workspace:*
+        version: link:../../packages/extensions/hindsight-memory
       commander:
         specifier: ^15.0.0
         version: 15.0.0
@@ -14837,6 +14843,22 @@ importers:
         specifier: workspace:*
         version: link:../../core/tools
 
+  packages/extensions/hindsight-memory:
+    dependencies:
+      '@vectorize-io/hindsight-coding-agents':
+        specifier: 0.9.1
+        version: 0.9.1
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: workspace:~
+        version: link:../../../vendor/include
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+
   packages/extensions/plugin-recommendations:
     dependencies:
       '@deepseek-ai/dsh-action-cards':
@@ -25921,6 +25943,10 @@ packages:
   '@upsetjs/venn.js@2.0.0':
     resolution: {integrity: sha512-WbBhLrooyePuQ1VZxrJjtLvTc4NVfpOyKx0sKqioq9bX1C1m7Jgykkn8gLrtwumBioXIqam8DLxp88Adbue6Hw==}
 
+  '@vectorize-io/hindsight-coding-agents@0.9.1':
+    resolution: {integrity: sha512-sy0bT3SmDUp5QwZJkVVkV46cJfPJR2g0R6yS3XkJazxDDaR3dYiEPNGpRszTgIP/zjFc/uN0d+NsH5ZlqQKjIw==}
+    hasBin: true
+
   '@vitejs/plugin-react@4.7.0':
     resolution: {integrity: sha512-gUu9hwfWvvEDBBmgtAowQCojwZmJ5mcLn3aufeCsitijs3+f2NsrPtlAWIR6OPiqljl96GVCUbLe0HyqIpVaoA==}
     engines: {node: ^14.18.0 || >=16.0.0}
@@ -33527,6 +33553,8 @@ snapshots:
     optionalDependencies:
       d3-selection: 3.0.0
       d3-transition: 3.0.1(d3-selection@3.0.0)
+
+  '@vectorize-io/hindsight-coding-agents@0.9.1': {}
 
   '@vitejs/plugin-react@4.7.0(supports-color@9.4.0)(vite@6.4.3(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.13)(yaml@2.9.0))':
     dependencies:

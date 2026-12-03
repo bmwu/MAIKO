@@ -1,6 +1,6 @@
 /** MAIKO AI destination, reusing the canonical Agent-preset settings section. */
 import type { ReactNode } from 'react'
-import { Button, PluginArtworkSubagent } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconDatabaseOutlineMedium, PluginArtworkSubagent } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -10,6 +10,8 @@ const CLI_BUNDLES = [
   { name: 'Claude Code', packageName: '@deepseek-ai/dsh-subagent-claude-code' },
   { name: 'Codex', packageName: '@deepseek-ai/dsh-subagent-codex' },
 ] as const
+
+const HINDSIGHT_BUNDLE = '@maiko/hindsight-memory'
 
 /** Navigation actions supplied by the MAIKO shell. */
 export interface AgentPresetPanelInjected {
@@ -27,6 +29,22 @@ export type AgentPresetPanelProps = PropsRuntime<'main'>
 export function AgentPresetPanel({ close, openBundle, renderFactorySlot, t }: AgentPresetPanelProps): ReactNode {
   return <main className={css.page}>
     {renderFactorySlot('settings.section.view', { id: 'agent-presets', close })}
+    <section className={css.cliSection} aria-labelledby="maiko-ai-memory-heading">
+      <div className={css.sectionHeader}>
+        <h2 id="maiko-ai-memory-heading" className={css.sectionTitle}>{t('memoryHeading')}</h2>
+        <p className={css.sectionIntro}>{t('memoryIntro')}</p>
+      </div>
+      <div className={css.cliCard}>
+        <span className={css.cliArtwork} aria-hidden="true"><IconDatabaseOutlineMedium size={26} /></span>
+        <span className={css.cliBody}>
+          <strong className={css.cliName}>{t('memoryProvider')}</strong>
+          <span className={css.cliDescription}>{t('memoryDescription')}</span>
+        </span>
+        <Button variant="outline" size="sm" className={css.cliAction} onClick={() => { openBundle(HINDSIGHT_BUNDLE) }}>
+          {t('memoryManage')}
+        </Button>
+      </div>
+    </section>
     <section className={css.cliSection} aria-labelledby="maiko-ai-cli-heading">
       <div className={css.sectionHeader}>
         <h2 id="maiko-ai-cli-heading" className={css.sectionTitle}>{t('cliHeading')}</h2>

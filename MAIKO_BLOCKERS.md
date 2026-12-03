@@ -22,3 +22,10 @@ This file records issues deliberately skipped so they do not block the next inde
 - Impact: application names, protocol, storage, locale copy, and artifact names are MAIKO-owned, but the visual mark remains upstream artwork.
 - Why deferred: no approved MAIKO logo or icon source is available in the repository.
 - Acceptance: add the approved source asset, generate macOS/Windows/tray/installer variants, and pass packaging plus visual inspection at supported scales.
+
+## B-004 — Local Rust toolchain cannot start Hindsight's macOS daemon
+
+- Observed: `/opt/homebrew/bin/cargo --version` exits 134 because the Homebrew Rust 1.76 binary still links `libgit2.1.7.dylib`, while the installed libgit2 is 1.9.2 and no longer provides that library.
+- Impact: the Hindsight Bundle, bootstrap selection, native DSH tool registration, and Loader composition can be verified, but this machine cannot complete a cold local-daemon start. Cloud or an already-running self-hosted endpoint is unaffected.
+- Why deferred: repairing Homebrew/Rust is a machine-level toolchain change outside this repository. The integration remains independently testable and fail-open.
+- Acceptance: install a current working Rust toolchain (`rustup default stable && rustup update` is Hindsight's documented path), verify `cargo --version`, then enable Hindsight memory and prove `/health`, recall injection, and completed-turn retention in a real MAIKO Session.

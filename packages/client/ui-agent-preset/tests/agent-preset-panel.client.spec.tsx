@@ -11,7 +11,8 @@ it('renders the canonical Agent preset section and forwards its leave action', (
     <button type="button" onClick={props.close}>{props.id}</button>)
   const copy: Record<string, string> = {
     cliHeading: 'AI CLIs', cliIntro: 'CLI intro', cliDescription: 'CLI description',
-    cliManageNamed: 'Manage {name}',
+    cliManageNamed: 'Manage {name}', memoryHeading: 'Memory', memoryIntro: 'Memory intro',
+    memoryDescription: 'Memory description', memoryManage: 'Manage memory', memoryProvider: 'Hindsight',
   }
   const t = (key: string, params?: Record<string, string>) =>
     (copy[key] ?? key).replace('{name}', params?.['name'] ?? '')
@@ -26,6 +27,8 @@ it('renders the canonical Agent preset section and forwards its leave action', (
   expect(screen.getByRole('main')).toBeDefined()
   expect(screen.getByRole('heading', { name: 'AI CLIs' })).toBeDefined()
   expect(screen.getAllByText('CLI description')).toHaveLength(2)
+  screen.getByRole('button', { name: 'Manage memory' }).click()
+  expect(openBundle).toHaveBeenCalledWith('@maiko/hindsight-memory')
   screen.getByRole('button', { name: 'Manage Codex' }).click()
-  expect(openBundle).toHaveBeenCalledExactlyOnceWith('@deepseek-ai/dsh-subagent-codex')
+  expect(openBundle).toHaveBeenLastCalledWith('@deepseek-ai/dsh-subagent-codex')
 })

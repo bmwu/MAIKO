@@ -111,8 +111,10 @@ describe('real Loader composition', () => {
     expect(await panel.view.findByRole('heading', { name: 'Agent 预设' })).toBeTruthy()
     expect(await panel.view.findByText('Standard')).toBeTruthy()
     expect(agentPresets.list).toHaveBeenCalled()
+    panel.view.getByRole('button', { name: '管理记忆' }).click()
+    expect(pluginNavigation.openBundle).toHaveBeenCalledWith('@maiko/hindsight-memory')
     panel.view.getByRole('button', { name: '管理 Codex' }).click()
-    expect(pluginNavigation.openBundle).toHaveBeenCalledExactlyOnceWith('@deepseek-ai/dsh-subagent-codex')
+    expect(pluginNavigation.openBundle).toHaveBeenLastCalledWith('@deepseek-ai/dsh-subagent-codex')
     const sidebar = runtime.renderSlot('sidebar.panellist', { size: 18, active: true }, { only: 'ai' })
     expect(sidebar.container.querySelector('svg')).not.toBeNull()
 

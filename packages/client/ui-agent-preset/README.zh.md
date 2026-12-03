@@ -1,5 +1,5 @@
 ---
-description: "在同一个有源码依据的 AI 入口中管理 Agent preset，并进入 MAIKO 原生的 Claude Code 与 Codex CLI Provider。"
+description: "在同一个有源码依据的 AI 入口中管理 Agent preset、Hindsight 记忆，并进入 MAIKO 原生的 Claude Code 与 Codex CLI Provider。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在同一个有源码依据的 AI 入口中管理 Agent preset，并进入 MAIKO 原生的 Claude Code 与 Codex CLI Provider。Preset 创建与修改引导至创造模式。
+在同一个有源码依据的 AI 入口中管理 Agent preset、Hindsight 记忆，并进入 MAIKO 原生的 Claude Code 与 Codex CLI Provider。Preset 创建与修改引导至创造模式。
 
 ## 目录
 
@@ -28,6 +28,8 @@ kind: "package-reference"
 MAIKO 全局侧栏中的 **AI** 入口渲染本包规范的 `agent-presets` 设置分区。它不是复制页面，也不拥有第二份状态：两个入口共用同一个列表控制器、Host Remote 命名空间、默认值写入、只读组合查看器和 Creator 入口。从 AI 入口关闭 Creator 流程时，通过共享布局服务返回工作台。
 
 同一页面把 **Claude Code** 和 **Codex** 列为 AI CLI Provider。每个管理操作都会打开该 Provider 的真实插件管理详情；安装、启停、重启要求、包内 CLI 载荷、原生认证、权限模式和失败状态仍由现有官方 Bundle 负责。如果插件管理导航服务尚未挂载，操作会打开插件面板，而不会虚构一份本地状态。启用 Provider 后，它的一次性委派工具会加入 Agent；AI 页面本身不会启动进程或登录账号。
+
+**记忆**分区暴露可选的 [Hindsight 记忆 Bundle](../../extensions/hindsight-memory/README.zh.md)。操作会打开真实插件管理详情，因此启停、运行时错误和包所有权仍只有一处。启用后，Hindsight 的 DSH 原生适配器负责工作区级召回、已完成轮次留存和知识页面工具；本页不持有记忆状态，也不会把记忆描述成缓存。
 
 分区标题与说明在预设列表上方组成一组；内置与自定义列表之间的距离大于各列表内部的卡片间距。
 
@@ -71,18 +73,18 @@ MAIKO 全局侧栏中的 **AI** 入口渲染本包规范的 `agent-presets` 设�
 <a id="model-experience"></a>
 ## 模型体验
 
-通过选定的 preset 间接影响模型，其插件拥有模型可见能力。
+通过选定的 preset 和已启用的 Hindsight 记忆 Bundle 间接影响模型。模型可见能力归对应插件所有，本面板只路由到它们的管理界面。
 
 #### KV Cache effect
 
-选择变更只影响之后的任务，已有插件与提示词保持不变。
+Preset 选择变更只影响之后的任务。启用或禁用 Hindsight 会改变该 Profile 下会话的生命周期与工具列表；Hindsight 的召回后缀可能随轮次变化。
 
 ## 已知限制与待办
 
 <a id="known-limitations-and-deferred-work"></a>
 
 - Web 不创建也不编辑 preset：配置查看器是只读的；通过创造模式安装的 bundle 声明新 preset，或按行 id 覆盖内置 preset，覆盖会替换整个子插件列表。
-- AI 入口管理 Agent preset，并把 Claude Code 与 Codex 路由到各自的官方 Bundle 详情。DSH 把 Skills 暴露给模型、把 Agent Team 暴露给运行时工具，但尚无可在这里复用的同等人工管理界面；Hindsight 是独立服务，本包尚未接入。
+- AI 入口管理 Agent preset，并把 Hindsight、Claude Code 与 Codex 路由到各自的真实 Bundle 详情。DSH 把 Skills 暴露给模型、把 Agent Team 暴露给运行时工具，但尚无可在这里复用的同等人工管理界面。
 
 <a id="dev-note"></a>
 ### 开发备注

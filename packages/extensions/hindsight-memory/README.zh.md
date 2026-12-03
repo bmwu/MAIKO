@@ -1,0 +1,102 @@
+---
+description: "为 MAIKO 接入 Hindsight 原生的工作区级召回、对话留存与知识页面工具。"
+kind: "package-bundle"
+---
+
+# @maiko/hindsight-memory
+
+[English](README.md) | 中文
+
+## 概述
+
+为 MAIKO 接入 Hindsight 原生的工作区级召回、对话留存与知识页面工具，不替换 DSH 的 Agent 或 Session 运行时。
+
+## 目录
+
+- [使用此包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [延伸阅读](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与待办](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## 使用此包
+
+在插件中启用 **Hindsight 记忆**，也可以从 AI → 记忆进入。该 Bundle 挂载 `@vectorize-io/hindsight-coding-agents` 的 DeepSeek Harness 原生适配器，不安装 hook 桥、不替换 Agent loop，也不会让 DSH 再经过第二套聊天运行时。
+
+首次使用时，如果既没有 `~/.hindsight/coding-agent.json`，也没有设置 Hindsight 端点、token、运行模式或禁用环境变量，MAIKO 会为当前进程选择 Hindsight 本地 daemon 模式。该选择不会写文件。已有配置文件或任何明确的运行时选择始终优先，本 Bundle 不读取也不改写其内容。禁用 Bundle 后，其生命周期与工具会从当前 Profile 中移除。
+
+本地 daemon 模式需要 `uvx`、macOS 上可用的最新 Rust 工具链，以及一个用于事实抽取的模型。Hindsight 可以使用受支持 Provider 的 API key，也可以使用已安装的 Claude Code CLI。Cloud 与 self-hosted 模式继续使用 Hindsight 自己的 `~/.hindsight/coding-agent.json` 和环境变量契约。
+
+一个 DSH Web 进程可以服务多个目录下的会话。上游适配器按 Session 工作区解析独立记忆库，跳过子智能体，只在出现新的人类输入时召回，把注入内容标记为 DSH 的 `recall` 内容，并在 turn-stopping 边界回写完整交流。分叉会话只留存分叉后新增的轮次。页面工具让 Agent 搜索、列出和读取 Hindsight 维护的知识页面。
+
+<a id="understand-the-implementation"></a>
+## 理解实现
+
+<details>
+<summary>实现细节 — 点击展开</summary>
+
+`configureHindsightBootstrap` 先检查上游配置路径和明确的运行时变量，只有完全未配置时才设置 `HINDSIGHT_SERVER_MODE=daemon`。随后 Bundle 直接调用已发布的 DSH 原生 `apply` 入口。Session 事件监听、工作区到记忆库的解析、daemon 启动、召回去重、留存以及 `hindsight_*` 工具集都由 Hindsight 自己负责。
+
+已发布的 Hindsight 0.9.1 包没有为 `./dsh` export 映射 TypeScript 声明。本包只为这个已公开的 Cordis 入口补充一条窄声明，不复制 Hindsight 的实现类型。
+
+</details>
+
+<a id="further-exploration"></a>
+## 延伸阅读
+
+- [Hindsight coding-agent 集成](https://github.com/hindsightai/hindsight/tree/main/hindsight-integrations/coding-agents) — 上游运行时、配置与 DSH 适配器。
+- [Agent](../../core/agent/README.zh.md) — 适配器消费的 DSH Session 生命周期。
+- [插件管理器](../../boot/plugin-manager/README.zh.md) — Bundle 启停与 Profile 所有权。
+
+<a id="model-experience"></a>
+## 模型体验
+
+### 召回的项目记忆
+
+#### 模型看到什么
+
+出现新的人类输入时，相关召回材料会以有来源的 `recall` 消息进入上下文。顶层会话的完整交流在轮次停止后留存，子智能体片段不会单独重复留存。
+
+#### Token 影响
+
+启用记忆后，召回文本会增加请求 token。相关决策可能减少重复解释与纠正轮次，但本 Bundle 不承诺固定节省量，也不把 Hindsight 描述为 KV cache。
+
+#### KV Cache 影响
+
+稳定的 DSH 提示词前缀不变。召回内容作为本轮上下文追加，并可能随轮次变化；召回后缀变化不会改写此前的 Session 历史。
+
+### Hindsight 知识页面工具
+
+#### 模型看到什么
+
+启用记忆的工作区会以原有 `hindsight_*` 名称暴露 Hindsight 的搜索、列出、读取、摄取和 initiative 工具。只有模型调用工具后，工具结果才会进入 Session。
+
+#### Token 影响
+
+在工作区启用 Bundle 后，工具名称、描述和 schema 会增加稳定的请求成本。返回的页面内容只在调用后增加 token。
+
+#### KV Cache 影响
+
+上游工具列表和 schema 不变时，工具定义前缀保持稳定。启用、禁用或升级 Bundle 可能改变工具列表，并从变化的工具定义开始使缓存复用失效。
+
+## 已知限制与待办
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- AI 与插件页目前可以启用、禁用和打开 Bundle，但尚不能在应用内编辑 Hindsight 端点、记忆库或留存设置；这些设置继续归 Hindsight 配置契约所有。
+- 本地 daemon 只有在平台依赖和事实抽取模型就绪后才能运行。生命周期失败对 DSH 当前轮次保持 fail-open，并由 Hindsight 诊断记录。
+- Hindsight 提供项目记忆，本身不是跨设备同步。共享 self-hosted 服务或其存储需要单独的部署决策。
+
+<a id="dev-note"></a>
+### 开发备注
+
+<details>
+<summary>维护者工作上下文 — 点击展开</summary>
+
+无。
+
+</details>

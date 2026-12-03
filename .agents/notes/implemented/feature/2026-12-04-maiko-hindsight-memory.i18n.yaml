@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-hindsight-memory.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-hindsight-memory.md
+/agent-note-maiko-integrates-hindsight-through-its-native-dsh-adapter:
+  en: 9be609ae073def07
+  zh: 776319158e7b7242
+/agent-note-maiko-integrates-hindsight-through-its-native-dsh-adapter/problem:
+  en: a6cb02bc94b869ce
+  zh: 9c4508c193d174db
+/agent-note-maiko-integrates-hindsight-through-its-native-dsh-adapter/decision:
+  en: 7ea7e3510a4bce19
+  zh: 70f34b9129a63abe
+/agent-note-maiko-integrates-hindsight-through-its-native-dsh-adapter/alternatives-considered:
+  en: 24a69aaf577ffa37
+  zh: 91acdb0e5017fe92
+/agent-note-maiko-integrates-hindsight-through-its-native-dsh-adapter/verification:
+  en: 9e3fb3cb28f6b7e2
+  zh: dc97bce073f0d036
+/agent-note-maiko-integrates-hindsight-through-its-native-dsh-adapter/consequences:
+  en: 5b7060ff0932d301
+  zh: e78c3371ebe7f8df

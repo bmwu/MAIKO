@@ -1,5 +1,5 @@
 ---
-description: "Manage Agent presets and reach MAIKO's native Claude Code and Codex CLI providers from one source-backed AI destination."
+description: "Manage Agent presets, Hindsight memory, and MAIKO's native Claude Code and Codex CLI providers from one source-backed AI destination."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Manage Agent presets and reach MAIKO's native Claude Code and Codex CLI providers from one source-backed AI destination. Preset authoring is guided to Creator mode.
+Manage Agent presets, Hindsight memory, and MAIKO's native Claude Code and Codex CLI providers from one source-backed AI destination. Preset authoring is guided to Creator mode.
 
 ## Table of Contents
 
@@ -28,6 +28,8 @@ Manage Agent presets and reach MAIKO's native Claude Code and Codex CLI provider
 MAIKO's global **AI** sidebar destination renders this package's canonical `agent-presets` settings section. It is not a copied page or a second state owner: both surfaces use the same roster controller, Host Remote namespaces, default-setting write, read-only composition viewer, and Creator entry. Closing a Creator flow from the AI destination returns to the Workbench through the shared layout service.
 
 The same page lists **Claude Code** and **Codex** as AI CLI providers. Each management action opens that provider's real Plugin Manager detail: installation, enablement, restart requirements, package-local CLI payload, native authentication, permission mode, and failures remain owned by the existing official Bundle. If the Plugin Manager navigation service has not mounted yet, the action opens the Plugins panel instead of inventing local state. Enabling a provider adds its one-shot delegation tool to Agents; the AI page does not start a process or authenticate an account by itself.
+
+The **Memory** section exposes the optional [Hindsight memory Bundle](../../extensions/hindsight-memory/README.md). Its action opens the real Plugin Manager detail, so enablement, disablement, runtime errors, and package ownership stay in one place. Once enabled, Hindsight's native DSH adapter owns per-workspace recall, completed-turn retention, and knowledge-page tools; this page owns no memory state and does not label memory as a cache.
 
 The section heading and introduction form one group above the rosters; built-in and custom rosters retain a larger separation than their internal card spacing.
 
@@ -71,18 +73,18 @@ Parallel preset descriptions start at the same distance below their headings. Sh
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the selected preset, whose plugins own model-visible capabilities.
+Indirectly, through the selected preset and any enabled Hindsight memory Bundle. The owning plugins supply model-visible capabilities; this panel only routes to their management surfaces.
 
 #### KV Cache effect
 
-Selection changes affect only later tasks; existing plugins and prompts remain unchanged.
+Preset selection changes affect only later tasks. Enabling or disabling Hindsight changes the lifecycle and tool roster for sessions in that Profile; Hindsight's recalled suffix can vary by turn.
 
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
 
 - Web creates and edits no preset: the configuration viewer is read-only, and a bundle installed through Creator mode declares a new preset or overrides a shipped one by row id, replacing its complete child list.
-- The AI destination manages Agent presets and routes Claude Code and Codex to their official Bundle details. DSH exposes Skills to models and Agent Teams to runtime tools, but it has no equivalent human-management surfaces to reuse here yet; Hindsight is a separate service and is not connected by this package.
+- The AI destination manages Agent presets and routes Hindsight, Claude Code, and Codex to their real Bundle details. DSH exposes Skills to models and Agent Teams to runtime tools, but it has no equivalent human-management surfaces to reuse here yet.
 
 <a id="dev-note"></a>
 ### Dev Note
