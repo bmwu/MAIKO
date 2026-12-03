@@ -266,6 +266,7 @@ describe('KnowledgeContext', () => {
     h.knowledge.update((state) => { state.tabs = [{
       id: 'open', sessionId: SESSION, path: 'README.md', absolutePath: `${ROOT}/README.md`, title: 'README.md',
       mode: 'edit', phase: 'ready', text: '', savedText: '', version: 'v1', failure: undefined, saving: false, saveFailure: undefined,
+      renaming: false, renameFailure: undefined,
     }]; state.activeId = 'open' })
     await waitFor(() => { expect(h.tree?.current).toBe('README.md') })
   })
@@ -303,7 +304,7 @@ describe('KnowledgeContext', () => {
       state.tabs = [{
         id: 'open', sessionId: SESSION, path: 'notes/b.md', absolutePath: `${ROOT}/notes/b.md`, title: 'b.md',
         mode: 'edit', phase: 'ready', text: '', savedText: '', version: 'v1', failure: undefined,
-        saving: false, saveFailure: undefined,
+        saving: false, saveFailure: undefined, renaming: false, renameFailure: undefined,
       }]
       state.activeId = 'open'
     })

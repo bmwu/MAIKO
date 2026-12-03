@@ -78,6 +78,14 @@ export interface WorkspaceFileCreateRequest {
   readonly text: string
 }
 
+/** Same-directory rename guarded by the version observed when the editor loaded the file. */
+export interface WorkspaceFileRenameRequest {
+  /** Filename only. The Host trims surrounding whitespace and refuses path separators. */
+  readonly name: string
+  /** Opaque version returned by `read` or `stat`; a different current version refuses the rename. */
+  readonly version: string
+}
+
 /** Metadata of a file after a successful guarded creation. */
 export interface WorkspaceFileCreateResult extends WorkspaceFileStat {
   /** Guarded creation publishes only when no entry already owns the path. */
@@ -88,6 +96,14 @@ export interface WorkspaceFileCreateResult extends WorkspaceFileStat {
 export interface WorkspaceFileWriteResult extends WorkspaceFileStat {
   /** A guarded replacement never creates a file; this discriminator keeps the outcome explicit. */
   readonly operation: 'update'
+}
+
+/** Metadata of a file after a successful guarded same-directory rename. */
+export interface WorkspaceFileRenameResult extends WorkspaceFileStat {
+  /** A guarded rename publishes at an absent sibling path and removes the observed source. */
+  readonly operation: 'rename'
+  /** Canonical source path before the rename. */
+  readonly previousAbsolutePath: string
 }
 
 /** The byte window one `readBytes` returns. Offsets are 0-based. */
@@ -261,6 +277,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'workspace-file/stale-version': { readonly path: string }
     /** Guarded creation found an entry at the requested path and preserved it. */
     'workspace-file/already-exists': { readonly path: string }
+    /** The destination was published but the source could not be removed, so both paths may exist. */
+    'workspace-file/rename-incomplete': { readonly path: string; readonly destination: string }
+    /** The filesystem refused an otherwise valid guarded rename before publishing a complete result. */
+    'workspace-file/rename-failed': { readonly path: string; readonly destination: string }
     /** The filesystem refused an otherwise valid guarded replacement. */
     'workspace-file/write-failed': { readonly path: string }
   }

@@ -4,6 +4,7 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   KnowledgeController, isMarkdownPath, knowledgeTabId, normalizeKnowledgeDocumentPath, type KnowledgeFilesRemote,
+  normalizeKnowledgeDocumentName,
 } from '../src/client/controller.ts'
 
 const SESSION = 'knowledge-session' as SessionId
@@ -23,10 +24,18 @@ function createValue(path: string, version = 'v1') {
   return { absolutePath: `${ROOT}/${path}`, version, bytes: 0, operation: 'create' as const }
 }
 
+function renameValue(path: string, version = 'v2') {
+  return {
+    absolutePath: `${ROOT}/${path}`, previousAbsolutePath: `${ROOT}/guide.md`,
+    version, bytes: 1, operation: 'rename' as const,
+  }
+}
+
 function remote(overrides: Partial<KnowledgeFilesRemote> = {}): KnowledgeFilesRemote {
   return {
     createText: vi.fn(async () => ({ ok: true as const, value: createValue('new.md') })),
     readBytes: vi.fn(async () => ({ ok: true as const, value: readValue('# Guide\n') })),
+    renameText: vi.fn(async () => ({ ok: true as const, value: renameValue('renamed.md') })),
     writeText: vi.fn(async () => ({ ok: true as const, value: writeValue('v2') })),
     ...overrides,
   }
@@ -120,6 +129,200 @@ describe('KnowledgeController', () => {
     })
     controller.save(loaded!.id)
     expect(files.writeText).toHaveBeenCalledTimes(2)
+  })
+
+  it('renames a clean document with its observed version and updates tab identity, path and title', async () => {
+    const files = remote()
+    const controller = new KnowledgeController(files)
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+    const id = controller.state.getSnapshot().activeId!
+
+    await expect(controller.rename(id, 'renamed.md')).resolves.toBeUndefined()
+
+    expect(files.renameText).toHaveBeenCalledWith(
+      SESSION, `${ROOT}/guide.md`, { name: 'renamed.md', version: 'v1' }, expect.any(AbortSignal),
+    )
+    expect(controller.state.getSnapshot()).toMatchObject({
+      activeId: knowledgeTabId(SESSION, `${ROOT}/renamed.md`),
+      tabs: [{
+        id: knowledgeTabId(SESSION, `${ROOT}/renamed.md`), path: 'renamed.md', absolutePath: `${ROOT}/renamed.md`,
+        title: 'renamed.md', version: 'v2', renaming: false, renameFailure: undefined,
+      }],
+    })
+  })
+
+  it('flushes a dirty draft before rename, freezes edits, and sends the saved version to the rename guard', async () => {
+    const saved = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['writeText']>>>()
+    const renameText = vi.fn<KnowledgeFilesRemote['renameText']>(async () => ({
+      ok: true, value: renameValue('draft-renamed.md', 'v3'),
+    }))
+    const files = remote({ writeText: vi.fn(() => saved.promise), renameText })
+    const controller = new KnowledgeController(files)
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+    const id = controller.state.getSnapshot().activeId!
+    controller.update(id, '# Latest\n')
+
+    const operation = controller.rename(id, 'draft-renamed.md')
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({ renaming: true, text: '# Latest\n' })
+    controller.update(id, '# Ignored while renaming\n')
+    controller.save(id)
+    expect(controller.state.getSnapshot().tabs[0]?.text).toBe('# Latest\n')
+    saved.resolve({ ok: true, value: writeValue('v2') })
+    await expect(operation).resolves.toBeUndefined()
+
+    expect(files.writeText).toHaveBeenCalledWith(
+      SESSION, `${ROOT}/guide.md`, { text: '# Latest\n', version: 'v1' }, expect.any(AbortSignal),
+    )
+    expect(renameText).toHaveBeenCalledWith(
+      SESSION, `${ROOT}/guide.md`, { name: 'draft-renamed.md', version: 'v2' }, expect.any(AbortSignal),
+    )
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({
+      text: '# Latest\n', savedText: '# Latest\n', version: 'v3', renaming: false,
+    })
+  })
+
+  it('keeps the source tab and draft when the save or rename is refused', async () => {
+    const writeText = vi.fn<KnowledgeFilesRemote['writeText']>()
+      .mockResolvedValueOnce({
+        ok: false, error: new RemoteError('workspace-file/stale-version', 'stale', { path: `${ROOT}/guide.md` }),
+      })
+      .mockResolvedValueOnce({ ok: true, value: writeValue('v2') })
+    const renameText = vi.fn<KnowledgeFilesRemote['renameText']>().mockResolvedValueOnce({
+      ok: false,
+      error: new RemoteError('workspace-file/rename-incomplete', 'source retained', {
+        path: `${ROOT}/guide.md`, destination: `${ROOT}/renamed.md`,
+      }),
+    })
+    const controller = new KnowledgeController(remote({ writeText, renameText }))
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+    const id = controller.state.getSnapshot().activeId!
+    controller.update(id, 'draft')
+
+    await expect(controller.rename(id, 'renamed.md')).resolves.toEqual({
+      code: 'workspace-file/stale-version', message: 'stale',
+    })
+    expect(renameText).not.toHaveBeenCalled()
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({
+      id, text: 'draft', savedText: '# Guide\n', renaming: false,
+      renameFailure: { code: 'workspace-file/stale-version', message: 'stale' },
+    })
+
+    await expect(controller.rename(id, 'renamed.md')).resolves.toEqual({
+      code: 'workspace-file/rename-incomplete', message: 'source retained',
+    })
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({
+      id, savedText: 'draft', version: 'v2', renaming: false,
+      renameFailure: { code: 'workspace-file/rename-incomplete', message: 'source retained' },
+    })
+  })
+
+  it('refuses a destination already represented by another tab and contains close-time transport settlement', async () => {
+    const deferred = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['renameText']>>>()
+    let renameSignal: AbortSignal | undefined
+    const renameText = vi.fn<KnowledgeFilesRemote['renameText']>()
+      .mockImplementationOnce((_session, _path, _request, signal) => {
+        renameSignal = signal
+        return deferred.promise
+      })
+    const controller = new KnowledgeController(remote({ renameText }))
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'occupied.md' })
+    await settle()
+    const [guide] = controller.state.getSnapshot().tabs
+
+    await expect(controller.rename(guide!.id, 'occupied.md')).resolves.toEqual({
+      code: 'knowledge/rename-tab-open', message: 'the destination document is already open',
+    })
+    expect(renameText).not.toHaveBeenCalled()
+    await expect(controller.rename('missing', 'ignored.md')).resolves.toBeUndefined()
+    controller.close(controller.state.getSnapshot().tabs[1]!.id)
+
+    const pending = controller.rename(guide!.id, 'available.md')
+    controller.close(guide!.id)
+    expect(renameSignal?.aborted).toBe(true)
+    deferred.resolve({ ok: true, value: renameValue('available.md') })
+    await expect(pending).resolves.toBeUndefined()
+    expect(controller.state.getSnapshot().tabs).toEqual([])
+
+    const disposedResult = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['renameText']>>>()
+    let disposedSignal: AbortSignal | undefined
+    const disposedController = new KnowledgeController(remote({
+      renameText: vi.fn<KnowledgeFilesRemote['renameText']>((_session, _path, _request, signal) => {
+        disposedSignal = signal
+        return disposedResult.promise
+      }),
+    }))
+    disposedController.open({ sessionId: SESSION, cwd: ROOT, path: 'dispose.md' })
+    await settle()
+    const disposedRename = disposedController.rename(disposedController.state.getSnapshot().activeId!, 'disposed.md')
+    disposedController.dispose()
+    expect(disposedSignal?.aborted).toBe(true)
+    disposedResult.reject(new Error('disposed transport failure'))
+    await expect(disposedRename).resolves.toBeUndefined()
+  })
+
+  it('contains dirty-save and rename settlements after tab state is independently removed', async () => {
+    const save = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['writeText']>>>()
+    const renamed = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['renameText']>>>()
+    const controller = new KnowledgeController(remote({
+      writeText: vi.fn(() => save.promise), renameText: vi.fn(() => renamed.promise),
+    }))
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+    const id = controller.state.getSnapshot().activeId!
+    controller.update(id, 'draft')
+    const operation = controller.rename(id, 'renamed.md')
+    controller.state.set({ tabs: [], activeId: undefined })
+    save.resolve({ ok: true, value: writeValue('v2') })
+    await settle()
+    renamed.resolve({ ok: true, value: renameValue('renamed.md', 'v3') })
+    await expect(operation).resolves.toBeUndefined()
+    expect(controller.state.getSnapshot().tabs).toEqual([])
+
+    const rejected = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['renameText']>>>()
+    const failing = new KnowledgeController(remote({ renameText: vi.fn(() => rejected.promise) }))
+    failing.open({ sessionId: SESSION, cwd: ROOT, path: 'failure.md' })
+    await settle()
+    const failureOperation = failing.rename(failing.state.getSnapshot().activeId!, 'failure-renamed.md')
+    failing.state.set({ tabs: [], activeId: undefined })
+    rejected.resolve({ ok: false, error: new RemoteError('gateway/internal', 'offline', {}) })
+    await expect(failureOperation).resolves.toEqual({ code: 'gateway/internal', message: 'offline' })
+    expect(failing.state.getSnapshot().tabs).toEqual([])
+
+    const lateSave = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['writeText']>>>()
+    const closing = new KnowledgeController(remote({ writeText: vi.fn(() => lateSave.promise) }))
+    closing.open({ sessionId: SESSION, cwd: ROOT, path: 'closing.md' })
+    await settle()
+    const closingId = closing.state.getSnapshot().activeId!
+    closing.update(closingId, 'dirty')
+    const closingOperation = closing.rename(closingId, 'closed.md')
+    closing.close(closingId)
+    lateSave.resolve({ ok: true, value: writeValue('v2') })
+    await expect(closingOperation).resolves.toBeUndefined()
+    expect(closing.state.getSnapshot().tabs).toEqual([])
+  })
+
+  it('keeps another active tab selected and reports an active rename transport failure', async () => {
+    const renameText = vi.fn<KnowledgeFilesRemote['renameText']>()
+      .mockResolvedValueOnce({ ok: true, value: renameValue('first-renamed.md') })
+      .mockRejectedValueOnce(new Error('carrier closed'))
+    const controller = new KnowledgeController(remote({ renameText }))
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'first.md' })
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'second.md' })
+    await settle()
+    const [first, second] = controller.state.getSnapshot().tabs
+
+    await expect(controller.rename(first!.id, 'first-renamed.md')).resolves.toBeUndefined()
+    expect(controller.state.getSnapshot().activeId).toBe(second!.id)
+    await expect(controller.rename(second!.id, 'second-renamed.md')).resolves.toEqual({
+      code: 'unexpected', message: 'carrier closed',
+    })
+    expect(controller.state.getSnapshot().tabs[1]).toMatchObject({
+      id: second!.id, renaming: false, renameFailure: { code: 'unexpected', message: 'carrier closed' },
+    })
   })
 
   it('selects only existing tabs and closes an active tab onto its nearest neighbour', async () => {
@@ -311,4 +514,15 @@ it('recognizes Markdown paths and creates Session-scoped tab identities', () => 
     normalizeKnowledgeDocumentPath('bad\u0000name'),
     normalizeKnowledgeDocumentPath('   '),
   ]).toEqual(['notes/会议记录.md', 'notes/guide.MARKDOWN', undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+  expect([
+    normalizeKnowledgeDocumentName('  新名称  ', 'old.md'),
+    normalizeKnowledgeDocumentName('guide.MARKDOWN', 'old.md'),
+    normalizeKnowledgeDocumentName('bad.txt', 'old.md'),
+    normalizeKnowledgeDocumentName('folder/name', 'old.md'),
+    normalizeKnowledgeDocumentName('folder\\name', 'old.md'),
+    normalizeKnowledgeDocumentName('.', 'old.md'),
+    normalizeKnowledgeDocumentName('bad\u0000name', 'old.md'),
+    normalizeKnowledgeDocumentName('', 'old.md'),
+    normalizeKnowledgeDocumentName('no-extension', 'untitled'),
+  ]).toEqual(['新名称.md', 'guide.MARKDOWN', undefined, undefined, undefined, undefined, undefined, undefined, undefined])
 })

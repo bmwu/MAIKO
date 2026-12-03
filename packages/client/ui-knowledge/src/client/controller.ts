@@ -22,6 +22,8 @@ export interface KnowledgeTab {
   failure: KnowledgeFailure | undefined
   saving: boolean
   saveFailure: KnowledgeFailure | undefined
+  renaming: boolean
+  renameFailure: KnowledgeFailure | undefined
 }
 
 /** Serializable failure facts displayed by the editor. */
@@ -37,7 +39,7 @@ export interface KnowledgeState {
 }
 
 /** File operations the knowledge editor performs. */
-export type KnowledgeFilesRemote = Pick<ClientRemote['workspaceFiles'], 'createText' | 'readBytes' | 'writeText'>
+export type KnowledgeFilesRemote = Pick<ClientRemote['workspaceFiles'], 'createText' | 'readBytes' | 'renameText' | 'writeText'>
 
 /** Input from a Session-backed file tree. */
 export interface OpenKnowledgeDocument {
@@ -60,6 +62,7 @@ export interface KnowledgeInjected {
   readonly setMode: (id: string, mode: KnowledgeTabMode) => void
   readonly update: (id: string, text: string) => void
   readonly save: (id: string) => void
+  readonly rename: (id: string, name: string) => Promise<KnowledgeFailure | undefined>
   readonly close: (id: string) => void
   readonly retry: (id: string) => void
   readonly hooks: { readonly knowledge: SnapshotStore<KnowledgeState> }
@@ -103,9 +106,32 @@ export function normalizeKnowledgeDocumentPath(input: string): string | undefine
   return `${path}.md`
 }
 
+/**
+ * Normalize the filename entered by the inline Knowledge rename control.
+ * A bare base name keeps the document's current Markdown extension.
+ * @param input - User-entered filename or bare base name.
+ * @param currentTitle - Current filename, including its Markdown extension.
+ * @returns Complete Markdown filename, or undefined when invalid.
+ */
+export function normalizeKnowledgeDocumentName(input: string, currentTitle: string): string | undefined {
+  const name = input.trim()
+  if (name.length === 0 || name.includes('\u0000') || /[\\/]/u.test(name) || name === '.' || name === '..' || name === '~') {
+    return undefined
+  }
+  if (isMarkdownPath(name)) return name
+  if (name.includes('.')) return undefined
+  const extension = /\.(?:md|markdown)$/iu.exec(currentTitle)?.[0]
+  return extension === undefined ? undefined : `${name}${extension}`
+}
+
 function titleOf(path: string): string {
   const normalized = path.replace(/\\/gu, '/')
   return normalized.slice(normalized.lastIndexOf('/') + 1) || path
+}
+
+function replaceFileName(path: string, name: string): string {
+  const separator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  return separator < 0 ? name : `${path.slice(0, separator + 1)}${name}`
 }
 
 function failureOf(failure: RemoteFailure): KnowledgeFailure {
@@ -123,6 +149,7 @@ export class KnowledgeController implements KnowledgeInjected {
   readonly hooks = { knowledge: this.state }
   private readonly requests = new Map<string, AbortController>()
   private readonly createRequests = new Map<string, AbortController>()
+  private readonly renameRequests = new Map<string, AbortController>()
 
   constructor(private readonly remote: KnowledgeFilesRemote) {}
 
@@ -133,6 +160,7 @@ export class KnowledgeController implements KnowledgeInjected {
   face(): KnowledgeInjected {
     return {
       open: this.open, create: this.create, select: this.select, setMode: this.setMode, update: this.update, save: this.save,
+      rename: this.rename,
       close: this.close, retry: this.retry, hooks: this.hooks,
     }
   }
@@ -149,7 +177,7 @@ export class KnowledgeController implements KnowledgeInjected {
       draft.tabs.push({
         id, sessionId: input.sessionId, path: input.path, absolutePath, title: titleOf(input.path),
         mode: 'edit', phase: 'loading', text: '', savedText: '', version: undefined, failure: undefined,
-        saving: false, saveFailure: undefined,
+        saving: false, saveFailure: undefined, renaming: false, renameFailure: undefined,
       })
       draft.activeId = id
     })
@@ -173,6 +201,7 @@ export class KnowledgeController implements KnowledgeInjected {
           id, sessionId: input.sessionId, path: input.path, absolutePath, title: titleOf(input.path),
           mode: 'edit', phase: 'ready', text: input.text, savedText: input.text, version: result.value.version,
           failure: undefined, saving: false, saveFailure: undefined,
+          renaming: false, renameFailure: undefined,
         })
         draft.activeId = id
       })
@@ -200,15 +229,16 @@ export class KnowledgeController implements KnowledgeInjected {
   update = (id: string, text: string): void => {
     this.state.update((draft) => {
       const tab = draft.tabs.find(candidate => candidate.id === id)
-      if (tab?.phase !== 'ready') return
+      if (tab?.phase !== 'ready' || tab.renaming) return
       tab.text = text
       tab.saveFailure = undefined
+      tab.renameFailure = undefined
     })
   }
 
   save = (id: string): void => {
     const tab = this.state.getSnapshot().tabs.find(candidate => candidate.id === id)
-    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.text === tab.savedText) return
+    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.renaming || tab.text === tab.savedText) return
     const { sessionId, absolutePath, text, version } = tab
     this.state.update((draft) => {
       draft.tabs.filter(candidate => candidate.id === id).forEach((current) => {
@@ -233,9 +263,72 @@ export class KnowledgeController implements KnowledgeInjected {
     })
   }
 
+  rename = async (id: string, name: string): Promise<KnowledgeFailure | undefined> => {
+    const tab = this.state.getSnapshot().tabs.find(candidate => candidate.id === id)
+    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.renaming) return undefined
+    const nextAbsolutePath = replaceFileName(tab.absolutePath, name)
+    const nextId = knowledgeTabId(tab.sessionId, nextAbsolutePath)
+    if (nextId !== id && this.state.getSnapshot().tabs.some(candidate => candidate.id === nextId)) {
+      const failure = { code: 'knowledge/rename-tab-open', message: 'the destination document is already open' }
+      this.state.update((draft) => {
+        const current = draft.tabs.find(candidate => candidate.id === id)
+        /* v8 ignore next -- the tab was found in the same synchronous command and no callback runs before this update. */
+        if (current !== undefined) current.renameFailure = failure
+      })
+      return failure
+    }
+
+    const request = new AbortController()
+    this.renameRequests.set(id, request)
+    const { sessionId, absolutePath, text } = tab
+    let version = tab.version
+    this.state.update((draft) => {
+      const current = draft.tabs.find(candidate => candidate.id === id)
+      /* v8 ignore next -- the tab was found above and this synchronous update precedes the first await. */
+      if (current !== undefined) { current.renaming = true; current.renameFailure = undefined; current.saveFailure = undefined }
+    })
+    try {
+      if (tab.text !== tab.savedText) {
+        const saved = await this.remote.writeText(sessionId, absolutePath, { text, version }, request.signal)
+        if (this.renameRequests.get(id) !== request) return undefined
+        if (!saved.ok) return this.failRename(id, failureOf(saved.error))
+        version = saved.value.version
+        this.state.update((draft) => {
+          const current = draft.tabs.find(candidate => candidate.id === id)
+          if (current !== undefined) { current.savedText = text; current.version = version }
+        })
+      }
+      const result = await this.remote.renameText(sessionId, absolutePath, { name, version }, request.signal)
+      if (this.renameRequests.get(id) !== request) return undefined
+      if (!result.ok) return this.failRename(id, failureOf(result.error))
+      const nextPath = replaceFileName(tab.path, name)
+      const actualId = knowledgeTabId(sessionId, result.value.absolutePath)
+      this.state.update((draft) => {
+        const current = draft.tabs.find(candidate => candidate.id === id)
+        if (current === undefined) return
+        current.id = actualId
+        current.path = nextPath
+        current.absolutePath = result.value.absolutePath
+        current.title = name
+        current.version = result.value.version
+        current.renaming = false
+        current.renameFailure = undefined
+        if (draft.activeId === id) draft.activeId = actualId
+      })
+      return undefined
+    } catch (error: unknown) {
+      if (this.renameRequests.get(id) !== request) return undefined
+      return this.failRename(id, unexpectedFailure(error))
+    } finally {
+      if (this.renameRequests.get(id) === request) this.renameRequests.delete(id)
+    }
+  }
+
   close = (id: string): void => {
     this.requests.get(id)?.abort()
     this.requests.delete(id)
+    this.renameRequests.get(id)?.abort()
+    this.renameRequests.delete(id)
     this.state.update((draft) => {
       const index = draft.tabs.findIndex(tab => tab.id === id)
       if (index < 0) return
@@ -261,8 +354,10 @@ export class KnowledgeController implements KnowledgeInjected {
   dispose(): void {
     for (const request of this.requests.values()) request.abort()
     for (const request of this.createRequests.values()) request.abort()
+    for (const request of this.renameRequests.values()) request.abort()
     this.requests.clear()
     this.createRequests.clear()
+    this.renameRequests.clear()
   }
 
   private load(id: string, sessionId: SessionId, absolutePath: string): void {
@@ -302,5 +397,13 @@ export class KnowledgeController implements KnowledgeInjected {
       const tab = draft.tabs.find(candidate => candidate.id === id)
       if (tab !== undefined) { tab.phase = 'failed'; tab.failure = failure }
     })
+  }
+
+  private failRename(id: string, failure: KnowledgeFailure): KnowledgeFailure {
+    this.state.update((draft) => {
+      const tab = draft.tabs.find(candidate => candidate.id === id)
+      if (tab !== undefined) { tab.renaming = false; tab.renameFailure = failure }
+    })
+    return failure
   }
 }

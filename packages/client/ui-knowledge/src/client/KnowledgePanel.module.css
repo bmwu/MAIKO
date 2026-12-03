@@ -116,6 +116,48 @@
   white-space: nowrap;
 }
 
+.renameArea {
+  display: flex;
+  min-width: 160px;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+}
+
+.renameInput {
+  min-width: 120px;
+  height: 28px;
+  flex: 1;
+  padding: 0 8px;
+  border: 0.5px solid var(--dsw-alias-border-primary);
+  border-radius: var(--dsw-radius-sm);
+  outline: 0;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-raised);
+  font: inherit;
+  font-size: 12px;
+}
+
+.renameInput:focus { border-color: var(--dsw-alias-state-business-primary); }
+.renameInput[aria-invalid='true'] { border-color: var(--dsw-alias-state-error-primary); }
+.renameError { flex: none; color: var(--dsw-alias-state-error-primary); font-size: 11px; }
+
+.renameAction {
+  height: 26px;
+  flex: none;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+}
+
+@media (hover: hover) {
+  .renameAction:not(:disabled):hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+}
+
 .modes {
   display: inline-flex;
   flex: none;

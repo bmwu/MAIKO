@@ -16,6 +16,7 @@ function tab(id: string, text: string, savedText = text, phase: KnowledgeTab['ph
   return {
     id, sessionId: SESSION, path: `${id}.md`, absolutePath: `/work/${id}.md`, title: `${id}.md`, phase,
     mode: 'edit', text, savedText, version: 'v1', failure: undefined, saving: false, saveFailure: undefined,
+    renaming: false, renameFailure: undefined,
   }
 }
 
@@ -29,6 +30,7 @@ function mount(initial: KnowledgeState) {
     store.update((state) => { state.tabs.find(item => item.id === id)!.mode = mode })
   })
   const save = vi.fn()
+  const rename = vi.fn<KnowledgePanelProps['rename']>(async () => undefined)
   const close = vi.fn((id: string) => { store.update((state) => {
     state.tabs = state.tabs.filter(item => item.id !== id)
     if (state.activeId === id) state.activeId = state.tabs[0]?.id
@@ -37,8 +39,8 @@ function mount(initial: KnowledgeState) {
   const useKnowledge: KnowledgePanelProps['useKnowledge'] = selector => selector(useSyncExternalStore(
     listener => store.subscribe(listener), () => store.getSnapshot(),
   ))
-  const props = { useKnowledge, select, setMode, update, save, close, retry, t: makeTranslate(zh) } as KnowledgePanelProps
-  return { store, select, setMode, update, save, close, retry, view: render(<KnowledgePanel {...props} />) }
+  const props = { useKnowledge, select, setMode, update, save, rename, close, retry, t: makeTranslate(zh) } as KnowledgePanelProps
+  return { store, select, setMode, update, save, rename, close, retry, view: render(<KnowledgePanel {...props} />) }
 }
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -84,6 +86,70 @@ describe('KnowledgePanel', () => {
     expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toContain('![Diagram]')
   })
 
+  it('renames the active Markdown tab inline, validates filenames and supports Enter, blur and Escape', async () => {
+    const h = mount({ tabs: [tab('one', '# One')], activeId: 'one' })
+    fireEvent.click(screen.getByRole('button', { name: '重命名' }))
+    let input = screen.getByRole<HTMLInputElement>('textbox', { name: '重命名 one.md' })
+    expect(input.value).toBe('one')
+    fireEvent.change(input, { target: { value: 'folder/name' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByRole('alert').textContent).toContain('请输入不含路径分隔符')
+    expect(h.rename).not.toHaveBeenCalled()
+
+    fireEvent.change(input, { target: { value: 'renamed' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await vi.waitFor(() => { expect(h.rename).toHaveBeenCalledWith('one', 'renamed.md') })
+    await vi.waitFor(() => { expect(screen.queryByRole('textbox', { name: '重命名 one.md' })).toBeNull() })
+
+    fireEvent.doubleClick(screen.getByTitle('/work/one.md'))
+    input = screen.getByRole('textbox', { name: '重命名 one.md' })
+    fireEvent.change(input, { target: { value: 'blurred.md' } })
+    fireEvent.blur(input)
+    await vi.waitFor(() => { expect(h.rename).toHaveBeenLastCalledWith('one', 'blurred.md') })
+
+    fireEvent.click(screen.getByRole('button', { name: '重命名' }))
+    input = screen.getByRole('textbox', { name: '重命名 one.md' })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.queryByRole('textbox', { name: '重命名 one.md' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '重命名' }))
+    input = screen.getByRole('textbox', { name: '重命名 one.md' })
+    fireEvent.blur(input)
+    await vi.waitFor(() => { expect(screen.queryByRole('textbox', { name: '重命名 one.md' })).toBeNull() })
+  })
+
+  it('cancels inline rename on an external tab switch and ignores entry while save or rename is active', () => {
+    const h = mount({ tabs: [tab('one', '# One'), tab('two', '# Two')], activeId: 'one' })
+    fireEvent.click(screen.getByRole('button', { name: '重命名' }))
+    expect(screen.getByRole('textbox', { name: '重命名 one.md' })).toBeTruthy()
+    act(() => { h.store.update((state) => { state.activeId = 'two' }) })
+    expect(screen.queryByRole('textbox', { name: '重命名 one.md' })).toBeNull()
+    act(() => { h.store.update((state) => { state.activeId = 'one'; state.tabs[0]!.saving = true }) })
+    fireEvent.doubleClick(screen.getByTitle('/work/one.md'))
+    expect(screen.queryByRole('textbox', { name: '重命名 one.md' })).toBeNull()
+    act(() => { h.store.update((state) => { state.tabs[0]!.saving = false; state.tabs[0]!.renaming = true }) })
+    fireEvent.doubleClick(screen.getByTitle('/work/one.md'))
+    expect(screen.queryByRole('textbox', { name: '重命名 one.md' })).toBeNull()
+  })
+
+  it('submits rename once while pending, keeps the input on failure and blocks cancellation during the operation', async () => {
+    const h = mount({ tabs: [tab('one', '# One')], activeId: 'one' })
+    const pending = Promise.withResolvers<Awaited<ReturnType<KnowledgePanelProps['rename']>>>()
+    h.rename.mockImplementationOnce(() => pending.promise)
+    fireEvent.click(screen.getByRole('button', { name: '重命名' }))
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: '重命名 one.md' })
+    fireEvent.change(input, { target: { value: 'failed' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(h.rename).toHaveBeenCalledOnce()
+    act(() => { h.store.update((state) => { state.tabs[0]!.renaming = true }) })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.getByRole('textbox', { name: '重命名 one.md' })).toBeTruthy()
+    pending.resolve({ code: 'gateway/internal', message: 'offline' })
+    await vi.waitFor(() => { expect(h.rename).toHaveBeenCalledWith('one', 'failed.md') })
+    expect(screen.getByRole('textbox', { name: '重命名 one.md' })).toBeTruthy()
+  })
+
   it('keeps a dirty tab when discard is refused and closes it after confirmation', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     const h = mount({ tabs: [tab('draft', 'changed', 'saved')], activeId: 'draft' })
@@ -120,5 +186,27 @@ describe('KnowledgePanel', () => {
       state.tabs[0]!.saveFailure = undefined; state.tabs[0]!.saving = true
     }) })
     expect(screen.getAllByText('正在保存…')).toHaveLength(2)
+  })
+
+  it('reports rename progress, collisions, partial moves, open tabs and generic failures', () => {
+    const h = mount({ tabs: [tab('note', '# Note')], activeId: 'note' })
+    act(() => { h.store.update((state) => { state.tabs[0]!.renaming = true }) })
+    expect(screen.getByText('正在重命名…').textContent).toBe('正在重命名…')
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '编辑 note.md' }).disabled).toBe(true)
+
+    const failures = [
+      ['workspace-file/already-exists', 'exists', '同一目录中已存在这个名称。'],
+      ['workspace-file/stale-version', 'stale', '文件已在其他位置被修改'],
+      ['workspace-file/rename-incomplete', 'partial', '新文件已创建，但旧文件未能删除'],
+      ['knowledge/rename-tab-open', 'open', '目标文档已在另一个标签页中打开。'],
+      ['gateway/internal', 'offline', '重命名失败：offline'],
+    ] as const
+    for (const [code, message, expected] of failures) {
+      act(() => { h.store.update((state) => {
+        state.tabs[0]!.renaming = false
+        state.tabs[0]!.renameFailure = { code, message }
+      }) })
+      expect(screen.getByRole('alert').textContent).toContain(expected)
+    }
   })
 })

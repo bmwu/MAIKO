@@ -8,7 +8,7 @@ English | [中文](2026-12-04-maiko-knowledge-document-creation.zh.md)
 
 MAIKO's Knowledge destination could browse, edit, preview, and save Markdown documents, but it could not start a document. Sending users to an unrelated files surface would break the document-first workflow, while calling the raw filesystem from the browser would bypass the Session workspace and collision guarantees already owned by DSH.
 
-Hylo source confirms a useful product behavior: a note starts inside the knowledge surface, receives a collision-free Markdown path, and opens directly in the editor. Hylo's exact flow creates an `Untitled <timestamp>.md` file after the first typed character and later supports rename. MAIKO does not yet have a guarded rename seam, so presenting that exact interaction would create an unfinished identity model.
+Hylo source confirms a useful product behavior: a note starts inside the knowledge surface, receives a collision-free Markdown path, and opens directly in the editor. Hylo's exact flow creates an `Untitled <timestamp>.md` file after the first typed character and later supports rename. MAIKO now has a guarded rename path, but first-character creation still needs an unsaved-tab identity, autosave timing, and recovery rules that this creation feature does not own.
 
 ## Decision
 
@@ -16,7 +16,7 @@ The Workspace files Host service now exposes `createText`. It resolves the selec
 
 The Knowledge sidebar adds one plus button beside Files, Tags, and Images. Its inline form accepts a workspace-relative Markdown path. A bare final name gains `.md`; absolute paths, URL-like prefixes, traversal segments, empty segments, and another extension are refused before the request. A successful empty document opens immediately as a ready edit tab and refreshes the workspace tree and derived catalog generation. Collision and transport failures remain visible in the form.
 
-This intentionally borrows Hylo's in-context note creation and collision safety, but not its deferred first-character creation or automatic Untitled naming. Those behaviors depend on rename and draft-identity decisions that are not yet source-backed in DSH.
+This intentionally borrows Hylo's in-context note creation and collision safety, but not its deferred first-character creation or automatic Untitled naming. Guarded rename now supplies one prerequisite; stable unsaved identity, autosave, and recovery remain separate product decisions.
 
 ## Source confirmation
 
@@ -33,7 +33,7 @@ The Workspace files and Knowledge source must retain 100% statements, branches, 
 
 ## Alternatives considered
 
-**Create an Untitled draft after the first typed character, exactly like Hylo.** This needs a stable unsaved tab identity, guarded rename, and collision-safe late naming. Implementing only the visible delay would leave tabs and files diverging, so it waits for those owning seams.
+**Create an Untitled draft after the first typed character, exactly like Hylo.** Guarded rename now exists, but the flow still needs a stable unsaved tab identity, collision-safe late naming, autosave timing, and recovery. Implementing only the visible delay would leave tabs and files diverging.
 
 **Create through a browser filesystem API.** This removes one Remote method but also bypasses Session workspace resolution, sandbox policy, atomic collision handling, and the same error taxonomy used by guarded saves.
 
@@ -41,4 +41,4 @@ The Workspace files and Knowledge source must retain 100% statements, branches, 
 
 ## Consequences
 
-Users can now create and begin editing a Markdown document without leaving Knowledge, and no existing entry can be overwritten by the create path. The first version is the version returned by the atomic Host publication, so subsequent saves use the existing compare-and-swap replacement contract. Rename, move, delete, deferred Untitled drafts, and rich in-place editing remain separate work rather than implied behavior.
+Users can now create and begin editing a Markdown document without leaving Knowledge, and no existing entry can be overwritten by the create path. The first version is the version returned by the atomic Host publication, so subsequent saves use the existing compare-and-swap replacement contract. Same-directory rename is now available; move, delete, deferred Untitled drafts, and rich in-place editing remain separate work rather than implied behavior.

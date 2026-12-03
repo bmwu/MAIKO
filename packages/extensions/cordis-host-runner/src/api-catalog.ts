@@ -5850,6 +5850,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'metadata for the new file the filesystem published.',
       },
       {
+        signature: '@Remote async renameText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileRenameRequest, signal: AbortSignal, ): Promise<WorkspaceFileRenameResult>',
+        description: 'Rename one observed regular workspace file without changing its directory. The destination must be absent, both paths stay inside the Session workspace, and the source must still carry the version the caller observed. A destination publication whose source removal fails is reported explicitly instead of being presented as a completed rename.',
+        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'existing absolute path or path relative to the workspace root.' }, { name: 'request', description: 'sibling filename and opaque observed source version.' }, { name: 'signal', description: 'caller cancellation, honored before destination publication.' }],
+        returns: 'metadata for the renamed destination, or current metadata for an exact-name no-op.',
+      },
+      {
         signature: '@Remote async list(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceDirectoryListing>',
         description: 'List the direct children of one directory of the Session\'s workspace: one that resolves inside the workspace root, or one whose path, as the backend spells it before following links, descends from the root by child names through a link that resolves outside it.',
         parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'workspace path, absolute or relative to the workspace root.' }, { name: 'signal', description: 'caller cancellation.' }],
@@ -13044,6 +13050,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceFileRange',
     declaration: 'export interface WorkspaceFileRange {\n    readonly offset?: number;\n    readonly limit?: number;\n}',
+  },
+  {
+    name: 'WorkspaceFileRenameRequest',
+    declaration: 'export interface WorkspaceFileRenameRequest {\n    readonly name: string;\n    readonly version: string;\n}',
+  },
+  {
+    name: 'WorkspaceFileRenameResult',
+    declaration: 'export interface WorkspaceFileRenameResult extends WorkspaceFileStat {\n    readonly operation: \'rename\';\n    readonly previousAbsolutePath: string;\n}',
   },
   {
     name: 'WorkspaceFileScope',

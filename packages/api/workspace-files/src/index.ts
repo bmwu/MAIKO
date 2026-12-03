@@ -55,6 +55,8 @@ import type {
   WorkspaceFileText,
   WorkspaceFileCreateRequest,
   WorkspaceFileCreateResult,
+  WorkspaceFileRenameRequest,
+  WorkspaceFileRenameResult,
   WorkspaceFileWriteRequest,
   WorkspaceFileWriteResult,
   WorkspaceFileWatchFrame,
@@ -467,6 +469,104 @@ export class WorkspaceFiles extends TypertRemoteService {
         throw new RemoteError('workspace-file/not-found', `could not create at "${path}"`, { path }, { cause })
       }
       throw new RemoteError('workspace-file/write-failed', `could not create "${path}"`, { path }, { cause })
+    }
+  }
+
+  /**
+   * Rename one observed regular workspace file without changing its directory.
+   * The destination must be absent, both paths stay inside the Session workspace,
+   * and the source must still carry the version the caller observed. A destination
+   * publication whose source removal fails is reported explicitly instead of being
+   * presented as a completed rename.
+   * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+   * @param path - existing absolute path or path relative to the workspace root.
+   * @param request - sibling filename and opaque observed source version.
+   * @param signal - caller cancellation, honored before destination publication.
+   * @returns metadata for the renamed destination, or current metadata for an exact-name no-op.
+   */
+  @Remote
+  async renameText(
+    workspaceFileScope: WorkspaceFileScope,
+    path: string,
+    request: WorkspaceFileRenameRequest,
+    signal: AbortSignal,
+  ): Promise<WorkspaceFileRenameResult> {
+    const name = request.name.trim()
+    if (name.length === 0 || name === '.' || name === '..' || name.includes('\u0000') || /[\\/]/u.test(name)) {
+      throw new RemoteError('gateway/bad-request', 'name must be a filename without path separators', {})
+    }
+    const { workspaceRoot } = workspaceFileScope
+    const root = await this.ctx.fs.resolve(workspaceRoot, { signal })
+    const { target: source, info } = await this.locateFile(workspaceFileScope, path, signal)
+    if (!this.ctx.fs.contains(root, source)) {
+      throw new RemoteError('workspace-file/outside-workspace', `"${path}" is outside the workspace`, { path })
+    }
+    if (info.version !== request.version) {
+      throw new RemoteError('workspace-file/stale-version', `"${path}" changed after it was opened`, { path })
+    }
+
+    const previousAbsolutePath = this.ctx.fs.processPath(source)
+    /* v8 ignore next -- the Windows arm executes only when the provider reports a drive-rooted canonical source. */
+    const paths = previousAbsolutePath.startsWith('/') ? posix : win32
+    if (paths.basename(previousAbsolutePath) === name) {
+      return { operation: 'rename', previousAbsolutePath, ...this.statOf(source, info) }
+    }
+    const destinationPath = paths.join(paths.dirname(previousAbsolutePath), name)
+    const destinationEntry = await this.ctx.fs.lstat(destinationPath, undefined, signal)
+    if (destinationEntry !== undefined) {
+      throw new RemoteError('workspace-file/already-exists', `an entry already exists at "${destinationPath}"`, { path: destinationPath })
+    }
+    const destination = await this.ctx.fs.resolve(destinationPath, { signal })
+    if (!this.ctx.fs.contains(root, destination)) {
+      throw new RemoteError('workspace-file/outside-workspace', `"${destinationPath}" is outside the workspace`, { path: destinationPath })
+    }
+
+    let outcome: Awaited<ReturnType<Context['fs']['moveFile']>>
+    try {
+      outcome = await this.ctx.fs.moveFile(
+        source,
+        destination,
+        {
+          expectedSource: { version: brandString<FsVersion>(request.version) },
+          expectedDestination: { kind: 'createIfAbsent' },
+        },
+        signal,
+        { mode: 'workspace-write', workspaceRoot },
+      )
+    } catch (cause: unknown) {
+      signal.throwIfAborted()
+      const code = typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined
+      if (code === 'FS_STALE_VERSION') {
+        throw new RemoteError('workspace-file/stale-version', `"${path}" changed after it was opened`, { path }, { cause })
+      }
+      if (code === 'FS_NOT_OBSERVED' || code === 'FS_ALREADY_EXISTS' || code === 'FS_SAME_TARGET') {
+        throw new RemoteError(
+          'workspace-file/already-exists', `an entry already exists at "${destinationPath}"`, { path: destinationPath }, { cause },
+        )
+      }
+      if (code === 'FS_NOT_FOUND') {
+        throw new RemoteError('workspace-file/not-found', `no entry at "${path}"`, { path }, { cause })
+      }
+      if (code === 'FS_NOT_REGULAR_FILE') {
+        throw new RemoteError('workspace-file/not-regular-file', `"${path}" is not a regular file`, { path, kind: 'other' }, { cause })
+      }
+      throw new RemoteError(
+        'workspace-file/rename-failed', `could not rename "${path}"`, { path, destination: destinationPath }, { cause },
+      )
+    }
+    if (!outcome.sourceDeleted) {
+      throw new RemoteError(
+        'workspace-file/rename-incomplete',
+        `renamed destination "${destinationPath}" was published but source "${path}" was retained`,
+        { path, destination: destinationPath },
+      )
+    }
+    return {
+      operation: 'rename',
+      previousAbsolutePath,
+      absolutePath: this.ctx.fs.processPath(destination),
+      version: outcome.destination.version,
+      bytes: Buffer.byteLength(outcome.destination.after, 'utf8'),
     }
   }
 

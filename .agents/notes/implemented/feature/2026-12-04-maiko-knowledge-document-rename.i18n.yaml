@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-knowledge-document-rename.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-knowledge-document-rename.md
+/agent-note-knowledge-renames-observed-markdown-files-in-place:
+  en: 55d0f3a1b1821c03
+  zh: 7e78e7995dcc7dbd
+/agent-note-knowledge-renames-observed-markdown-files-in-place/problem:
+  en: 482697fd0fb5a377
+  zh: e2920f90e4e12182
+/agent-note-knowledge-renames-observed-markdown-files-in-place/decision:
+  en: 70cba0851878da47
+  zh: d205d6b92bd1f7ce
+/agent-note-knowledge-renames-observed-markdown-files-in-place/source-confirmation:
+  en: 397fea4979ee3f2c
+  zh: cbb04a6dd301ebcd
+/agent-note-knowledge-renames-observed-markdown-files-in-place/verification:
+  en: e60c0ede5f83157b
+  zh: 68fae3bdeaf3d960
+/agent-note-knowledge-renames-observed-markdown-files-in-place/alternatives-considered:
+  en: 907b5596c9010d30
+  zh: e84fdc29ab26c64e
+/agent-note-knowledge-renames-observed-markdown-files-in-place/consequences:
+  en: fcea8fecd3887005
+  zh: 0f953e197510292b

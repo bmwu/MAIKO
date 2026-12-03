@@ -25,7 +25,9 @@ it('registers the icon, Session tree and main editor over one controller and rem
       dictionaries.set(name, dictionariesByLocale); return () => { dictionaries.delete(name) }
     }),
   }
-  const workspaceFiles = { createText: vi.fn(), readBytes: vi.fn(), writeText: vi.fn(), list: vi.fn(), changes: vi.fn() }
+  const workspaceFiles = {
+    createText: vi.fn(), readBytes: vi.fn(), renameText: vi.fn(), writeText: vi.fn(), list: vi.fn(), changes: vi.fn(),
+  }
   ctx.provide('slots', slots as never)
   ctx.provide('locale', locale as never)
   ctx.provide('remote', { workspaceFiles } as never)
