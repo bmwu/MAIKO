@@ -1,5 +1,5 @@
 ---
-description: "在 Web 中选择 Agent preset 和新任务默认值，查看各模式的说明与声明的配置。创建与修改引导至创造模式。"
+description: "从 MAIKO 的 AI 入口或设置页管理 Agent preset、选择新任务默认值，并查看各 preset 声明的组合。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在 Web 中选择 Agent preset 和新任务默认值，查看各模式的说明与声明的配置。创建与修改引导至创造模式。
+从 MAIKO 的 AI 入口或设置页管理 Agent preset、选择新任务默认值，并查看各 preset 声明的组合。创建与修改引导至创造模式。
 
 ## 目录
 
@@ -24,6 +24,8 @@ kind: "package-reference"
 
 <a id="use-this-package"></a>
 ## 使用此包
+
+MAIKO 全局侧栏中的 **AI** 入口渲染本包规范的 `agent-presets` 设置分区。它不是复制页面，也不拥有第二份状态：两个入口共用同一个列表控制器、Host Remote 命名空间、默认值写入、只读组合查看器和 Creator 入口。从 AI 入口关闭 Creator 流程时，通过共享布局服务返回工作台。
 
 分区标题与说明在预设列表上方组成一组；内置与自定义列表之间的距离大于各列表内部的卡片间距。
 
@@ -78,6 +80,7 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 
 - Web 不创建也不编辑 preset：配置查看器是只读的；通过创造模式安装的 bundle 声明新 preset，或按行 id 覆盖内置 preset，覆盖会替换整个子插件列表。
+- AI 入口目前只管理 Agent preset。DSH 把 Skills 暴露给模型、把 Agent Team 暴露给运行时工具，但尚无可在这里复用的同等人工管理界面；Hindsight 是独立服务，本包尚未接入。
 
 <a id="dev-note"></a>
 ### 开发备注

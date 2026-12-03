@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-ai-agent-presets.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-ai-agent-presets.md
+/agent-note-maiko-ai-reuses-agent-presets:
+  en: 9e2cf50927f54d53
+  zh: d4b3fcc83f85aca4
+/agent-note-maiko-ai-reuses-agent-presets/problem:
+  en: 6e4fba17f13752e2
+  zh: 88f06514691b69d4
+/agent-note-maiko-ai-reuses-agent-presets/decision:
+  en: d82d49b1d8a10622
+  zh: 8ea670d036a77f18
+/agent-note-maiko-ai-reuses-agent-presets/alternatives-considered:
+  en: 8542cb2472d73754
+  zh: 170445468ceea3b1
+/agent-note-maiko-ai-reuses-agent-presets/verification:
+  en: 408f542a37ec24f6
+  zh: 5b13f37766a928f1
+/agent-note-maiko-ai-reuses-agent-presets/consequences:
+  en: c878a2574ad44b51
+  zh: 164004560b370d79

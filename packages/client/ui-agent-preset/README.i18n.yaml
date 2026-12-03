@@ -3,20 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-agent-preset/README.md
 /:
-  en: 03dc41b8fb76229e
-  zh: a66439c4378fc6fc
+  en: 07dc366cad2e7dbf
+  zh: b208584207c1f9f6
 /deepseek-ai-dsh-client-ui-agent-preset:
   en: e1743eaa8f8847d0
   zh: 8cf1ba5beb7ad8ed
 /deepseek-ai-dsh-client-ui-agent-preset/summary:
-  en: 405fc7224ffd6c97
-  zh: 4ff5930a4c5bc64a
+  en: 163bb738681e0df0
+  zh: 6913eb51e1659a3a
 /deepseek-ai-dsh-client-ui-agent-preset/table-of-contents:
   en: d152484eb41ac6b4
   zh: b3ad7867f23dad1c
 /deepseek-ai-dsh-client-ui-agent-preset/use-this-package:
-  en: f112d6ad327249f0
-  zh: 7625fca0c15a3843
+  en: e3e90c48ab094d9d
+  zh: 2a42318b804b137d
 /deepseek-ai-dsh-client-ui-agent-preset/understand-the-implementation:
   en: 0373c5425a952881
   zh: 609c5829283f515d
@@ -30,8 +30,8 @@
   en: 713c6916c3dd7360
   zh: 9c582f94b926d51b
 /deepseek-ai-dsh-client-ui-agent-preset/known-limitations-and-deferred-work:
-  en: 2c5e994e86b1ae4a
-  zh: 8bc5a90d3a2133ba
+  en: b86379341ffe444d
+  zh: bff61c4f855e240b
 /deepseek-ai-dsh-client-ui-agent-preset/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

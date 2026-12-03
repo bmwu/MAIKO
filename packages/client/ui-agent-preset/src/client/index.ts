@@ -29,6 +29,8 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 // Type-only: pulls the settings shell's SlotMap merge (the 'settings.section' entry).
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 // Type-only: pulls the Workspace UI navigation service merge (ctx.uiWorkspace).
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -40,6 +42,8 @@ import { AgentPresetSeat } from './AgentPresetSeat.tsx'
 import type { AgentPresetSeatInjected } from './AgentPresetSeat.tsx'
 import { AgentPresetSection } from './AgentPresetSection.tsx'
 import type { AgentPresetSectionInjected } from './AgentPresetSection.tsx'
+import { AgentPresetPanel, type AgentPresetPanelInjected } from './AgentPresetPanel.tsx'
+import { AiPanelIcon } from './AiPanelIcon.tsx'
 import { AgentPresetSeatController, type AgentPresetStage } from './seat-store.ts'
 import { AgentPresetSectionController } from './section-store.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type AgentPresetSettingsKey } from './locales.ts'
@@ -56,6 +60,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export type { AgentPresetLabelInjected, AgentPresetLabelProps } from './AgentPresetLabel.tsx'
 export type { AgentPresetSeatInjected, AgentPresetSeatProps } from './AgentPresetSeat.tsx'
 export type { AgentPresetSectionInjected, AgentPresetSectionProps } from './AgentPresetSection.tsx'
+export type { AgentPresetPanelInjected, AgentPresetPanelProps } from './AgentPresetPanel.tsx'
 export type { AgentPresetSeatState } from './seat-store.ts'
 export type { AgentPresetSectionState, PresetView } from './section-store.ts'
 export type { AgentPresetOption, AgentPresetSettingsState } from './settings-store.ts'
@@ -63,8 +68,11 @@ export { AGENT_PRESET_SETTINGS_NS, writeDefaultPreset } from './settings-store.t
 
 /** Required services (cordis fiber inject); `uiResponsive` owns the hero chip's `useMediaQuery` prop. */
 export const inject = [
-  'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'configForms', 'uiResponsive',
+  'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'configForms', 'uiResponsive', 'layout',
 ]
+
+/** Global MAIKO destination backed by the existing Agent preset settings section. */
+const AI_PANEL_ID = 'ai' as MainPanelId
 
 /**
  * Mount the roster surfaces: hero chip, session-header label, settings section.
@@ -288,4 +296,12 @@ export function apply(ctx: ClientContext): void {
     locale: 'settings.agentPreset',
     inject: sectionInjected,
   }, AgentPresetSection))
+  ctx.slots.inject('main', () => ctx.slots.register({
+    name: 'main', key: AI_PANEL_ID, locale: 'settings.agentPreset',
+    inject: (): AgentPresetPanelInjected => ({ close: () => { ctx.layout.selectPanel(null) } }),
+  }, AgentPresetPanel))
+  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+    name: 'sidebar.panellist', id: AI_PANEL_ID, order: 30, locale: 'settings.agentPreset',
+    label: () => ctx.locale.bind('settings.agentPreset')('panel'),
+  }, AiPanelIcon))
 }

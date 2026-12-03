@@ -19,6 +19,9 @@ import { AgentPresetLabel } from '../src/client/AgentPresetLabel.tsx'
 import type { AgentPresetLabelInjected } from '../src/client/AgentPresetLabel.tsx'
 import { AgentPresetSection } from '../src/client/AgentPresetSection.tsx'
 import type { AgentPresetSectionInjected } from '../src/client/AgentPresetSection.tsx'
+import { AgentPresetPanel } from '../src/client/AgentPresetPanel.tsx'
+import type { AgentPresetPanelInjected } from '../src/client/AgentPresetPanel.tsx'
+import { AiPanelIcon } from '../src/client/AiPanelIcon.tsx'
 import { AgentPresetSeat } from '../src/client/AgentPresetSeat.tsx'
 import type { AgentPresetSeatInjected } from '../src/client/AgentPresetSeat.tsx'
 import { AgentPresetSeatController } from '../src/client/seat-store.ts'
@@ -35,6 +38,10 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 /** The Developer tools half of `ctx.configForms`, which filters preset choices. */
 function developerTools(enabled = true): { configForms: { developerTools: { enabled: ObservableSnapshot<boolean> } } } {
   return { configForms: { developerTools: { enabled: createSnapshotStore(enabled) } } }
+}
+
+function isPanelFace(value: Record<string, unknown> | undefined): value is Record<string, unknown> & AgentPresetPanelInjected {
+  return value !== undefined && typeof value.close === 'function'
 }
 
 const ROSTER_ONE = {
@@ -79,6 +86,8 @@ async function bench(options: {
   developerToolsEnabled?: boolean
 } = {}) {
   const ctx = new Context()
+  const layout = { selectPanel: vi.fn() }
+  ctx.provide('layout', layout as never)
   // The host's answer, mutable so a spec can move the default the way the
   // settings surface does and watch who re-reads it.
   let ROSTER: { ok: true; value: { presets: AgentPresetRow[] } } = options.presets === undefined
@@ -191,7 +200,7 @@ async function bench(options: {
     await vi.waitFor(() => { expect(ctx.configForms.developerTools.enabled.getSnapshot()).toBe(enabled) })
   }
   return {
-    ctx, slots: ctx.get('slots') as SlotRegistry, calls, moveDefault, remote,
+    ctx, slots: ctx.get('slots') as SlotRegistry, calls, moveDefault, remote, layout,
     settingsRosterStarted: settingsRosterStarted.promise, setDeveloperTools,
   }
 }
@@ -202,6 +211,8 @@ function declareRoot(slots: SlotRegistry): () => void {
     children: {
       'settings.general.item': { kind: 'list', scope: 'root' },
       'settings.section': { kind: 'list', scope: 'root' },
+      'main': { kind: 'keyed', scope: 'root' },
+      'sidebar.panellist': { kind: 'list', scope: 'root' },
       conversation: { kind: 'single', scope: 'root' },
     },
   } as never, () => null)
@@ -350,11 +361,12 @@ describe('ui-agent-preset apply', () => {
   it('declares the services it uses', () => {
     expect(inject).toEqual([
       'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'configForms', 'uiResponsive',
+      'layout',
     ])
   })
 
   it('registers the settings section and no General row', async () => {
-    const { ctx, slots } = await bench()
+    const { ctx, slots, layout } = await bench()
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     declareRoot(slots)
 
@@ -368,6 +380,17 @@ describe('ui-agent-preset apply', () => {
     expect(section.options).toMatchObject({ id: 'agent-presets', order: 20 })
     // The nav label is a locale-following thunk; owners resolve it at read time.
     expect(resolveSlotLabel(section.options.label)).toBe('Agent 预设')
+    const panel = slots.entries('main')[0]!
+    expect(panel.component).toBe(AgentPresetPanel)
+    expect(panel.options).toMatchObject({ key: 'ai' })
+    const panelFace = panel.inject?.()
+    if (!isPanelFace(panelFace)) throw new Error('AI panel returned an invalid injected face')
+    panelFace.close()
+    expect(layout.selectPanel).toHaveBeenCalledExactlyOnceWith(null)
+    const navigation = slots.entries('sidebar.panellist')[0]!
+    expect(navigation.component).toBe(AiPanelIcon)
+    expect(navigation.options).toMatchObject({ id: 'ai', order: 30 })
+    expect(resolveSlotLabel(navigation.options.label)).toBe('AI')
   })
 
   it('registers into a declaration that arrives after apply', async () => {

@@ -27,6 +27,9 @@
       "path": "../ui-conversation/tsconfig.client.json"
     },
     {
+      "path": "../ui-layout"
+    },
+    {
       "path": "../ui-primitives"
     },
     {
@@ -42,10 +45,16 @@
       "path": "../ui-session"
     },
     {
+      "path": "../ui-sidebar"
+    },
+    {
       "path": "../ui-workspace/tsconfig.client.json"
     },
     {
       "path": "../ui-settings/tsconfig.client.json"
+    },
+    {
+      "path": "../ui-settings-general/tsconfig.client.json"
     },
     {
       "path": "../ui-slots"

@@ -1,5 +1,5 @@
 ---
-description: "Choose Agent presets and the new-task default in Web, read what each mode does and what it declares. Authoring is guided to Creator mode."
+description: "Manage Agent presets from MAIKO's AI destination or Settings, choose the new-task default, and inspect each declared composition."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Choose Agent presets and the new-task default in Web, read what each mode does and what it declares. Authoring is guided to Creator mode.
+Manage Agent presets from MAIKO's AI destination or Settings, choose the new-task default, and inspect each declared composition. Authoring is guided to Creator mode.
 
 ## Table of Contents
 
@@ -24,6 +24,8 @@ Choose Agent presets and the new-task default in Web, read what each mode does a
 
 <a id="use-this-package"></a>
 ## Use this package
+
+MAIKO's global **AI** sidebar destination renders this package's canonical `agent-presets` settings section. It is not a copied page or a second state owner: both surfaces use the same roster controller, Host Remote namespaces, default-setting write, read-only composition viewer, and Creator entry. Closing a Creator flow from the AI destination returns to the Workbench through the shared layout service.
 
 The section heading and introduction form one group above the rosters; built-in and custom rosters retain a larger separation than their internal card spacing.
 
@@ -78,6 +80,7 @@ Selection changes affect only later tasks; existing plugins and prompts remain u
 <a id="known-limitations-and-deferred-work"></a>
 
 - Web creates and edits no preset: the configuration viewer is read-only, and a bundle installed through Creator mode declares a new preset or overrides a shipped one by row id, replacing its complete child list.
+- The AI destination currently manages Agent presets only. DSH exposes Skills to models and Agent Teams to runtime tools, but it has no equivalent human-management surfaces to reuse here yet; Hindsight is a separate service and is not connected by this package.
 
 <a id="dev-note"></a>
 ### Dev Note
