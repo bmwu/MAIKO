@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-knowledge-directory-watch.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-knowledge-directory-watch.md
+/agent-note-knowledge-reuses-workspace-directory-watch-ownership:
+  en: 14794811a924650b
+  zh: e285648df72cce1b
+/agent-note-knowledge-reuses-workspace-directory-watch-ownership/problem:
+  en: b018a2a772f7d580
+  zh: 11a7a3154b17721f
+/agent-note-knowledge-reuses-workspace-directory-watch-ownership/decision:
+  en: 090e9ec7e6cceb82
+  zh: 5d2bd8908968e1bf
+/agent-note-knowledge-reuses-workspace-directory-watch-ownership/source-confirmation:
+  en: df6156bfc0f20e86
+  zh: 0a9bed3f91942464
+/agent-note-knowledge-reuses-workspace-directory-watch-ownership/verification:
+  en: d96168debc729d84
+  zh: f2a61927908c5b49
+/agent-note-knowledge-reuses-workspace-directory-watch-ownership/alternatives-considered:
+  en: 39101c8f0b2a7f63
+  zh: 6828ff94566cc67b
+/agent-note-knowledge-reuses-workspace-directory-watch-ownership/consequences:
+  en: 65edcbca82500e81
+  zh: 95b0b62e8d35b20b

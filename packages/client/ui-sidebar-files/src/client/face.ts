@@ -14,15 +14,14 @@
  * search's binding lives in `search-workspace.ts`.
  */
 import type { ClientRemote, RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
+import { DirectoryNode, type WatchWorkspaceDirectory } from '@deepseek-ai/dsh-api-workspace-files/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SidebarRightTabDefinition, SidebarRightTabNavigation } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { childPath, locateFile, relativeFileOf, type DirLevel, type FilesSearchResult, type FilesStoreInstance } from './store.ts'
-import type { WorkspaceFileWatchFrame } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
-import { DirectoryNode } from './directory-node.ts'
 import { FILL_BELOW, FULLSCREEN_QUERY } from './navigator-layout.ts'
 import type { WorkspaceSearchPreferenceBook } from './search-preferences.ts'
 import { enabledPaths, type WorkspaceSearchPreferences } from './search-rules.ts'
@@ -41,43 +40,7 @@ function layoutParent(element: HTMLElement): HTMLElement | null {
   return parent
 }
 
-/**
- * Observe one directory without recursively watching its descendants.
- * @param sessionId - Session owning the directory tree.
- * @param path - absolute directory path.
- * @param signal - node lifetime.
- * @returns readiness and invalidation notifications.
- */
-export type WatchWorkspaceDirectory = (sessionId: SessionId, path: string, signal: AbortSignal) => AsyncIterable<'ready' | 'change'>
-
-/**
- * Bind directory observation to the Remote stream supervisor.
- * @param remote - Client Remote with workspace file streams.
- * @returns a watcher that awaits stream disposal when its node ends.
- */
-export function createWatch(remote: ClientRemote): WatchWorkspaceDirectory {
-  return async function* (sessionId, path, signal) {
-    const aborted = (): boolean => signal.aborted
-    if (aborted()) return
-    const stream = remote.$stream<WorkspaceFileWatchFrame>({
-      name: `directory ${path}`,
-      open: lifetime => remote.workspaceFiles.changes(sessionId, path, lifetime),
-      ended: () => new Error(`Directory watch ended: ${path}`),
-    })
-    const abort = (): void => { void stream.dispose() }
-    signal.addEventListener('abort', abort, { once: true })
-    try {
-      for await (const item of stream) {
-        if (aborted()) return
-        if (item.value.kind === 'ready') item.accept()
-        yield item.value.kind
-      }
-    } finally {
-      signal.removeEventListener('abort', abort)
-      await stream.dispose()
-    }
-  }
-}
+export type { WatchWorkspaceDirectory } from '@deepseek-ai/dsh-api-workspace-files/client'
 
 /**
  * One directory listing, bound to a Remote face.

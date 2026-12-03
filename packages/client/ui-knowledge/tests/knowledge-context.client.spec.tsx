@@ -8,6 +8,8 @@ import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FileTreeInput } from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
+import type { WatchWorkspaceDirectory } from '@deepseek-ai/dsh-api-workspace-files/client'
+import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { KnowledgeContext, type KnowledgeContextProps, type KnowledgeTreeRemote } from '../src/client/KnowledgeContext.tsx'
 import type { KnowledgeInjected, KnowledgeState } from '../src/client/controller.ts'
 import { zh } from '../src/client/locales.ts'
@@ -26,7 +28,33 @@ function sessions(cwd: string | null = ROOT): SessionListState {
   }
 }
 
-function mount(files: KnowledgeTreeRemote, list = sessions(), wide = true) {
+const readyWatch: WatchWorkspaceDirectory = async function* (_sessionId, _path, signal) {
+  if (!signal.aborted) yield 'ready'
+}
+
+type WatchEvent = 'ready' | 'change'
+
+function gatedWatch(gates: Readonly<Record<string, readonly PromiseWithResolvers<WatchEvent>[]>>) {
+  const signals = new Map<string, AbortSignal>()
+  const watch = vi.fn<WatchWorkspaceDirectory>((_sessionId, path, signal) => {
+    signals.set(path, signal)
+    return (async function* () {
+      for (const gate of gates[path] ?? []) {
+        const event = await new Promise<WatchEvent | undefined>((resolve) => {
+          if (signal.aborted) { resolve(undefined); return }
+          const abort = (): void => { resolve(undefined) }
+          signal.addEventListener('abort', abort, { once: true })
+          void gate.promise.then((value) => { signal.removeEventListener('abort', abort); resolve(value) })
+        })
+        if (event === undefined) return
+        yield event
+      }
+    })()
+  })
+  return { watch, signals }
+}
+
+function mount(files: KnowledgeTreeRemote, list = sessions(), wide = true, watch: WatchWorkspaceDirectory = readyWatch) {
   const knowledge = createSnapshotStore<KnowledgeState>({ tabs: [], activeId: undefined })
   const open = vi.fn()
   const create = vi.fn<KnowledgeInjected['create']>().mockResolvedValue(undefined)
@@ -36,7 +64,7 @@ function mount(files: KnowledgeTreeRemote, list = sessions(), wide = true) {
   ))
   const props = {
     wide, useSessions: <T,>(selector: (state: SessionListState) => T) => selector(list),
-    useSectionScroller: () => ({ bindScrollerRef: () => undefined }), useKnowledge, files, open, create,
+    useSectionScroller: () => ({ bindScrollerRef: () => undefined }), useKnowledge, files, watch, open, create,
     renderFactorySlot: (_name: string, input: FileTreeInput) => { tree = input; return <div data-testid="tree" /> },
     t: makeTranslate(zh),
   } as KnowledgeContextProps
@@ -44,6 +72,92 @@ function mount(files: KnowledgeTreeRemote, list = sessions(), wide = true) {
 }
 
 describe('KnowledgeContext', () => {
+  it('refreshes watched root and expanded directories and releases a removed subtree', async () => {
+    const rootReady = Promise.withResolvers<WatchEvent>()
+    const rootChanged = Promise.withResolvers<WatchEvent>()
+    const rootRemoved = Promise.withResolvers<WatchEvent>()
+    const childReady = Promise.withResolvers<WatchEvent>()
+    const childChanged = Promise.withResolvers<WatchEvent>()
+    const nestedReady = Promise.withResolvers<WatchEvent>()
+    const watched = gatedWatch({
+      [ROOT]: [rootReady, rootChanged, rootRemoved],
+      [`${ROOT}/docs`]: [childReady, childChanged],
+      [`${ROOT}/docs/nested`]: [nestedReady],
+    })
+    const rootListings = [
+      { path: '', entries: [{ name: 'docs', type: 'directory' as const }, { name: 'old.md', type: 'file' as const }], truncated: false },
+      { path: '', entries: [{ name: 'docs', type: 'directory' as const }, { name: 'new.md', type: 'file' as const }], truncated: false },
+      { path: '', entries: [{ name: 'new.md', type: 'file' as const }], truncated: false },
+    ]
+    const childListings = [
+      { path: 'docs', entries: [{ name: 'nested', type: 'directory' as const }, { name: 'a.md', type: 'file' as const }], truncated: false },
+      { path: 'docs', entries: [{ name: 'nested', type: 'directory' as const }, { name: 'b.md', type: 'file' as const }], truncated: false },
+    ]
+    const list = vi.fn<KnowledgeTreeRemote['list']>(async (_sessionId, path) => {
+      const value = path === ROOT ? rootListings.shift() : path === `${ROOT}/docs` ? childListings.shift()
+        : { path: 'docs/nested', entries: [{ name: 'deep.md', type: 'file' as const }], truncated: false }
+      if (value === undefined) throw new Error(`unexpected extra listing for ${path}`)
+      return { ok: true, value }
+    })
+    const h = mount({ list }, sessions(), true, watched.watch)
+
+    rootReady.resolve('ready')
+    await waitFor(() => { expect(h.tree?.entries.map(entry => entry.path)).toEqual(['docs', 'old.md']) })
+    act(() => { h.tree!.onToggle({ path: 'docs', name: 'docs', meta: { kind: 'directory' } }, true) })
+    await waitFor(() => { expect(watched.watch).toHaveBeenCalledWith(SESSION, `${ROOT}/docs`, expect.any(AbortSignal)) })
+    childReady.resolve('ready')
+    await waitFor(() => { expect(h.tree?.entries.map(entry => entry.path)).toContain('docs/a.md') })
+    act(() => { h.tree!.onToggle({ path: 'docs/nested', name: 'nested', meta: { kind: 'directory' } }, true) })
+    nestedReady.resolve('ready')
+    await waitFor(() => { expect(h.tree?.entries.map(entry => entry.path)).toContain('docs/nested/deep.md') })
+
+    rootChanged.resolve('change')
+    childChanged.resolve('change')
+    await waitFor(() => {
+      expect(h.tree?.entries.map(entry => entry.path)).toEqual([
+        'docs', 'new.md', 'docs/nested', 'docs/b.md', 'docs/nested/deep.md',
+      ])
+    })
+    expect(h.tree?.expanded).toEqual(['docs', 'docs/nested'])
+    const staleToggle = h.tree!.onToggle
+
+    rootRemoved.resolve('change')
+    await waitFor(() => {
+      expect(h.tree?.entries.map(entry => entry.path)).toEqual(['new.md'])
+      expect(h.tree?.expanded).toEqual([])
+    })
+    expect(watched.signals.get(`${ROOT}/docs`)?.aborted).toBe(true)
+    expect(watched.signals.get(`${ROOT}/docs/nested`)?.aborted).toBe(true)
+    act(() => { staleToggle({ path: 'docs', name: 'docs', meta: { kind: 'directory' } }, false) })
+    h.view.unmount()
+    act(() => { staleToggle({ path: 'docs/nested', name: 'nested', meta: { kind: 'directory' } }, false) })
+  })
+
+  it('falls back to an initial list when directory watching is unsupported', async () => {
+    const unsupported: WatchWorkspaceDirectory = async function* () {
+      throw new RemoteError('workspace-file/watch-unsupported', 'watch unavailable', { path: ROOT })
+    }
+    const list = vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+      ok: true, value: { path: '', entries: [{ name: 'fallback.md', type: 'file' }], truncated: false },
+    })
+    const h = mount({ list }, sessions(), true, unsupported)
+    await waitFor(() => { expect(h.tree?.entries.map(entry => entry.path)).toEqual(['fallback.md']) })
+    expect(list).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['Error', new Error('watch transport failed'), 'watch transport failed'],
+    ['non-Error', 'watch closed', 'watch closed'],
+  ])('surfaces a %s directory watch failure after the fallback read', async (_kind, failure, message) => {
+    const broken: WatchWorkspaceDirectory = async function* () { throw failure }
+    const list = vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+      ok: true, value: { path: '', entries: [{ name: 'kept.md', type: 'file' }], truncated: false },
+    })
+    mount({ list }, sessions(), true, broken)
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain(message) })
+    expect(list).toHaveBeenCalledOnce()
+  })
+
   it('creates a normalized Markdown path, refreshes the tree and keeps validation or collision errors in the form', async () => {
     const list = vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
       ok: true, value: { path: '', entries: [{ name: 'existing.md', type: 'file' }], truncated: false },
@@ -128,12 +242,12 @@ describe('KnowledgeContext', () => {
   })
 
   it('lists the selected main Session root, lazily expands directories and opens only Markdown files', async () => {
-    const files = { list: vi.fn<KnowledgeTreeRemote['list']>(async (_session, path) => ({ ok: true, value: path === '.'
+    const files = { list: vi.fn<KnowledgeTreeRemote['list']>(async (_session, path) => ({ ok: true, value: path === ROOT
       ? { path: '', entries: [{ name: 'docs', type: 'directory' }, { name: 'README.md', type: 'file', size: 12 }, { name: 'logo.png', type: 'file' }], truncated: true }
       : { path: 'docs', entries: [{ name: 'guide.markdown', type: 'file' }], truncated: false } })) }
     const h = mount(files)
     await waitFor(() => { expect(h.tree?.entries).toHaveLength(3) })
-    expect(files.list).toHaveBeenCalledWith(SESSION, '.', expect.any(AbortSignal))
+    expect(files.list).toHaveBeenCalledWith(SESSION, ROOT, expect.any(AbortSignal))
     expect(h.tree?.directories?.['']?.truncated).toBe(true)
     expect(h.tree?.canOpen?.({ path: 'README.md', name: 'README.md' })).toBe(true)
     expect(h.tree?.canOpen?.({ path: 'logo.png', name: 'logo.png' })).toBe(false)
@@ -143,7 +257,7 @@ describe('KnowledgeContext', () => {
     expect(h.open).toHaveBeenCalledWith({ sessionId: SESSION, cwd: ROOT, path: 'README.md' })
     act(() => { h.tree!.onToggle({ path: 'docs', name: 'docs', meta: { kind: 'directory' } }, true) })
     await waitFor(() => { expect(h.tree?.entries.some(entry => entry.path === 'docs/guide.markdown')).toBe(true) })
-    expect(files.list).toHaveBeenLastCalledWith(SESSION, 'docs', expect.any(AbortSignal))
+    expect(files.list).toHaveBeenLastCalledWith(SESSION, `${ROOT}/docs`, expect.any(AbortSignal))
     act(() => { h.tree!.onToggle({ path: 'docs', name: 'docs' }, false) })
     expect(h.tree?.expanded).toEqual([])
     act(() => { h.tree!.onToggle({ path: 'docs', name: 'docs' }, true) })

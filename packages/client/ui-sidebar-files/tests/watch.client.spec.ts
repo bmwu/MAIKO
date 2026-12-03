@@ -4,7 +4,7 @@ import type { ClientRemote } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SupervisedStreamOptions } from '@deepseek-ai/dsh-api-workspace-files/src/client/remote.ts'
 import { FakeRemote } from '../../../api/workspace-files/tests/fake-remote.client.ts'
-import { createWatch } from '../src/client/face.ts'
+import { createDirectoryWatch } from '@deepseek-ai/dsh-api-workspace-files/client'
 
 const SESSION = 'directory-watch-session' as SessionId
 const ROOT = '/work/app'
@@ -14,8 +14,8 @@ function mount() {
   remote.autoReady = false
   const controller = new AbortController()
   const supervise = vi.spyOn(remote, '$stream')
-  // createWatch consumes only the stream supervisor and workspaceFiles.changes.
-  const iterator = createWatch(remote as unknown as ClientRemote)(SESSION, ROOT, controller.signal)[Symbol.asyncIterator]()
+  // createDirectoryWatch consumes only the stream supervisor and workspaceFiles.changes.
+  const iterator = createDirectoryWatch(remote as unknown as ClientRemote)(SESSION, ROOT, controller.signal)[Symbol.asyncIterator]()
   onTestFinished(async () => {
     controller.abort()
     const returned = iterator.return?.()
@@ -25,7 +25,7 @@ function mount() {
   return { remote, controller, iterator, supervise }
 }
 
-describe('createWatch', () => {
+describe('createDirectoryWatch', () => {
   it('opens the requested directory, accepts ready, and forwards changes without accepting them', async () => {
     const h = mount()
     const first = h.iterator.next()

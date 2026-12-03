@@ -12,6 +12,8 @@ import { ChangeFeed } from './change-feed.ts'
 import { createFileResourceProvider } from './provider.ts'
 
 export type { WorkspaceFileParams } from './types.ts'
+export { createDirectoryWatch, DirectoryNode } from './directory-watch.ts'
+export type { DirectoryLevel, WatchWorkspaceDirectory } from './directory-watch.ts'
 
 /** Required browser services: the resource model, the Remote carrier and its namespace. */
 export const inject = ['resources', 'remote', 'remote.workspaceFiles']

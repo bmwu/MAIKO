@@ -8,6 +8,7 @@
   "files": [
     "src/client/index.ts",
     "src/client/change-feed.ts",
+    "src/client/directory-watch.ts",
     "src/client/provider.ts",
     "src/client/remote.ts",
     "src/client/types.ts",

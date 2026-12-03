@@ -1,15 +1,20 @@
 /** Session-backed Markdown tree rendered below the Knowledge destination. */
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type { WorkspaceDirectoryEntry, WorkspaceDirectoryListing } from '@deepseek-ai/dsh-api-workspace-files/types'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode, SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  DirectoryNode,
+  type DirectoryLevel, type WatchWorkspaceDirectory,
+} from '@deepseek-ai/dsh-api-workspace-files/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TreeDirectoryState, TreeEntry } from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ClientRemote } from '@deepseek-ai/dsh-api-remotes/client'
+import { relativizeToCwd, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import {
   isKnowledgeCatalogSnapshot, knowledgeCatalogUrl, knowledgeImageUrl,
   type KnowledgeCatalogSnapshot, type KnowledgeImageEntry,
@@ -36,6 +41,7 @@ export type KnowledgeTreeRemote = Pick<ClientRemote['workspaceFiles'], 'list'>
 /** Tree business input injected by the plugin. */
 export interface KnowledgeContextInjected extends KnowledgeInjected {
   readonly files: KnowledgeTreeRemote
+  readonly watch: WatchWorkspaceDirectory
 }
 
 export type KnowledgeContextProps = PropsRuntime<'sidebar.panel.context'> & PropsRenderFactories & InjectFace<KnowledgeContextInjected> & PropsLocale<'knowledge'>
@@ -53,7 +59,7 @@ function formatBytes(bytes: number | undefined): string {
 
 /** Knowledge tree with lazy directory reads and current-tab highlighting. */
 export function KnowledgeContext({
-  wide, useSessions, useSectionScroller, useKnowledge, files, open, create, renderFactorySlot, t,
+  wide, useSessions, useSectionScroller, useKnowledge, files, watch, open, create, renderFactorySlot, t,
 }: KnowledgeContextProps): ReactNode {
   const sessionId = useSessions(sessions => Object.values(sessions.byId)
     .find(candidate => (candidate.retainedBy.mainView ?? 0) > 0)?.id)
@@ -73,30 +79,13 @@ export function KnowledgeContext({
   const [createFailure, setCreateFailure] = useState<string>()
   const [creating, setCreating] = useState(false)
   const mounted = useRef(true)
+  const rootNode = useRef<DirectoryNode | undefined>(undefined)
   const { bindScrollerRef } = useSectionScroller()
 
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
-
-  const load = useCallback((directory: string, selected: SessionId, signal?: AbortSignal) => {
-    const requestSignal = signal ?? new AbortController().signal
-    setDirectories(previous => ({ ...previous, [directory]: { phase: 'loading' } }))
-    void files.list(selected, directory === '' ? '.' : directory, requestSignal).then((result) => {
-      if (requestSignal.aborted) return
-      setDirectories(previous => ({
-        ...previous,
-        [directory]: result.ok ? { phase: 'ready', listing: result.value } : { phase: 'failed', failure: result.error },
-      }))
-    }).catch((error: unknown) => {
-      if (requestSignal.aborted) return
-      setDirectories(previous => ({
-        ...previous,
-        [directory]: { phase: 'failed', failure: { code: 'unexpected', message: error instanceof Error ? error.message : String(error) } },
-      }))
-    })
-  }, [files])
 
   useEffect(() => {
     setDirectories({})
@@ -109,10 +98,71 @@ export function KnowledgeContext({
     setCreateFailure(undefined)
     setCreating(false)
     if (sessionId === undefined || cwd === undefined) return
-    const controller = new AbortController()
-    load('', sessionId, controller.signal)
-    return () => { controller.abort() }
-  }, [cwd, load, sessionId])
+    const lifetime = new AbortController()
+    const directoryOf = (path: string): string => path.replace(/[/\\]+$/u, '') === cwd.replace(/[/\\]+$/u, '')
+      ? '' : relativizeToCwd(path, cwd).replaceAll('\\', '/')
+    const load = async (path: string, signal: AbortSignal): Promise<DirectoryLevel | undefined> => {
+      const directory = directoryOf(path)
+      setDirectories(previous => previous[directory]?.phase === 'ready'
+        ? previous : { ...previous, [directory]: { phase: 'loading' } })
+      let result: Awaited<ReturnType<KnowledgeTreeRemote['list']>>
+      try {
+        result = await files.list(sessionId, path, signal)
+      } catch (error: unknown) {
+        if (signal.aborted) return undefined
+        setDirectories(previous => ({
+          ...previous,
+          [directory]: { phase: 'failed', failure: { code: 'unexpected', message: error instanceof Error ? error.message : String(error) } },
+        }))
+        return undefined
+      }
+      if (signal.aborted) return undefined
+      if (!result.ok) {
+        setDirectories(previous => ({ ...previous, [directory]: { phase: 'failed', failure: result.error } }))
+        return undefined
+      }
+      const validChildren = new Set(result.value.entries.filter(entry => entry.type === 'directory')
+        .map(entry => pathOf(directory, entry)))
+      const ready: DirectoryRecord = { phase: 'ready', listing: result.value }
+      setDirectories((previous) => {
+        const stale = Object.keys(previous).filter((candidate) => {
+          if (candidate === directory) return false
+          const cut = candidate.lastIndexOf('/')
+          const parent = cut === -1 ? '' : candidate.slice(0, cut)
+          return parent === directory && !validChildren.has(candidate)
+        })
+        if (stale.length === 0) return { ...previous, [directory]: ready }
+        return Object.fromEntries(Object.entries({ ...previous, [directory]: ready })
+          .filter(([candidate]) => !stale.some(path => candidate === path || candidate.startsWith(`${path}/`))))
+      })
+      setExpanded((previous) => {
+        const missing = previous.filter((candidate) => {
+          const cut = candidate.lastIndexOf('/')
+          const parent = cut === -1 ? '' : candidate.slice(0, cut)
+          return parent === directory && !validChildren.has(candidate)
+        })
+        return missing.length === 0 ? previous : previous.filter(candidate =>
+          !missing.some(path => candidate === path || candidate.startsWith(`${path}/`)))
+      })
+      return { entries: result.value.entries, truncated: result.value.truncated }
+    }
+    const failed = (path: string, error: unknown): void => {
+      const directory = directoryOf(path)
+      setDirectories(previous => ({
+        ...previous,
+        [directory]: { phase: 'failed', failure: { code: 'unexpected', message: error instanceof Error ? error.message : String(error) } },
+      }))
+    }
+    const root = new DirectoryNode(
+      cwd, load, (path, signal) => watch(sessionId, path, signal), failed, lifetime.signal,
+    ).open()
+    rootNode.current = root
+    return () => {
+      lifetime.abort()
+      rootNode.current = undefined
+      void root.close()
+    }
+  }, [cwd, files, sessionId, watch])
 
   useEffect(() => {
     if (section === 'tree' || sessionId === undefined || cwd === undefined) return
@@ -177,10 +227,8 @@ export function KnowledgeContext({
       }
       setCreateVisible(false)
       setCreatePath('')
-      setDirectories({})
-      setExpanded([])
       setCatalogGeneration(value => value + 1)
-      load('', sessionId)
+      void rootNode.current?.refresh()
     }).catch((error: unknown) => {
       if (!mounted.current) return
       setCreating(false)
@@ -258,7 +306,7 @@ export function KnowledgeContext({
   else if (root === undefined || root.phase === 'loading') body = <p className={css.notice}>{t('loading')}</p>
   else if (root.phase === 'failed') body = <div className={css.failure} role="alert">
     <span>{t('listFailed', { message: root.failure.message })}</span>
-    <Button className={css.retry} size="sm" variant="outline" onClick={() => { load('', sessionId) }}>{t('retry')}</Button>
+    <Button className={css.retry} size="sm" variant="outline" onClick={() => { void rootNode.current?.refresh() }}>{t('retry')}</Button>
   </div>
   else if (entries.length === 0) body = <p className={css.notice}>{t('emptyTree')}</p>
   else body = renderFactorySlot('sidebar.files.tree', {
@@ -267,10 +315,19 @@ export function KnowledgeContext({
     canOpen: entry => isMarkdownPath(entry.path),
     onOpen: (entry) => { if (isMarkdownPath(entry.path)) open({ sessionId, cwd, path: entry.path }) },
     onToggle: (entry, next) => {
-      setExpanded(previous => next
-        ? [...previous.filter(path => path !== entry.path), entry.path]
-        : previous.filter(path => path !== entry.path))
-      if (next && directories[entry.path] === undefined) load(entry.path, sessionId)
+      const updated = next
+        ? [...expanded.filter(path => path !== entry.path), entry.path]
+        : expanded.filter(path => path !== entry.path && !path.startsWith(`${entry.path}/`))
+      setExpanded(updated)
+      const node = rootNode.current
+      if (node === undefined) return
+      const absolute = resolveWorkspacePath(cwd, entry.path)
+      node.setExpanded(updated.map(path => resolveWorkspacePath(cwd, path)))
+      const cut = entry.path.lastIndexOf('/')
+      const parent = node.find(cut === -1 ? cwd : resolveWorkspacePath(cwd, entry.path.slice(0, cut)))
+      if (next) parent?.expand(absolute, updated.map(path => resolveWorkspacePath(cwd, path))
+        .filter(path => path.startsWith(`${absolute}/`)))
+      else void parent?.collapse(absolute)
     },
   })
 

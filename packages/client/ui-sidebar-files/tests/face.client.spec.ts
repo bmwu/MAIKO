@@ -9,7 +9,7 @@ import type { FilesInjected, TabTypeRegistry, WorkspaceFilesListRemote } from '.
 import { childPath } from '../src/client/store.ts'
 import { createFilesStore } from '../src/client/store.ts'
 import type { DirLevel } from '../src/client/store.ts'
-import { DirectoryNode } from '../src/client/directory-node.ts'
+import { DirectoryNode } from '@deepseek-ai/dsh-api-workspace-files/client'
 import { memoryBook, scriptedSearch } from './search-fixture.client.ts'
 import { scriptedList } from './scripted-list.client.ts'
 import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'

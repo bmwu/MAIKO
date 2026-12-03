@@ -1,7 +1,53 @@
-/** Watch and read ownership for the Files panel's expanded directory tree. */
-import type { DirLevel } from './store.ts'
+/** Shared Client ownership for one watched workspace-directory subtree. */
+import type { ClientRemote } from '@deepseek-ai/dsh-api-gateway/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { WorkspaceDirectoryEntry, WorkspaceFileWatchFrame } from '../types.ts'
 
-/** One open directory and its active child nodes; cached view preferences live in the store. */
+/** The listing shape required by a watched directory node. */
+export interface DirectoryLevel {
+  /** Direct entries returned for this directory. */
+  readonly entries: readonly WorkspaceDirectoryEntry[]
+  /** Whether the Host omitted entries after its configured cap. */
+  readonly truncated: boolean
+}
+
+/** Observe one directory without recursively watching its descendants. */
+export type WatchWorkspaceDirectory = (
+  sessionId: SessionId,
+  path: string,
+  signal: AbortSignal,
+) => AsyncIterable<'ready' | 'change'>
+
+/**
+ * Bind directory observation to the Remote stream supervisor.
+ * @param remote - Client Remote with workspace file streams.
+ * @returns a watcher that awaits stream disposal when its node ends.
+ */
+export function createDirectoryWatch(remote: ClientRemote): WatchWorkspaceDirectory {
+  return async function* (sessionId, path, signal) {
+    const aborted = (): boolean => signal.aborted
+    if (aborted()) return
+    const stream = remote.$stream<WorkspaceFileWatchFrame>({
+      name: `directory ${path}`,
+      open: lifetime => remote.workspaceFiles.changes(sessionId, path, lifetime),
+      ended: () => new Error(`Directory watch ended: ${path}`),
+    })
+    const abort = (): void => { void stream.dispose() }
+    signal.addEventListener('abort', abort, { once: true })
+    try {
+      for await (const item of stream) {
+        if (aborted()) return
+        if (item.value.kind === 'ready') item.accept()
+        yield item.value.kind
+      }
+    } finally {
+      signal.removeEventListener('abort', abort)
+      await stream.dispose()
+    }
+  }
+}
+
+/** One open directory and its active child nodes; callers own view state. */
 export class DirectoryNode {
   /** Open direct-child directories, keyed by absolute path. */
   readonly children = new Map<string, DirectoryNode>()
@@ -15,7 +61,7 @@ export class DirectoryNode {
 
   constructor(
     readonly path: string,
-    private readonly load: (path: string, signal: AbortSignal) => Promise<DirLevel | undefined>,
+    private readonly load: (path: string, signal: AbortSignal) => Promise<DirectoryLevel | undefined>,
     private readonly watch: (path: string, signal: AbortSignal) => AsyncIterable<'ready' | 'change'>,
     private readonly failed: (path: string, error: unknown) => void,
     lifetime: AbortSignal,
@@ -25,7 +71,7 @@ export class DirectoryNode {
   }
 
   /**
-   * Start observation once; readiness triggers the initial listing.
+   * Start observation once.
    * @returns this node.
    */
   open(): this {
@@ -48,8 +94,8 @@ export class DirectoryNode {
   }
 
   /**
-   * Update the expansion preferences used by pending directory listings.
-   * @param expanded - latest expansion preferences from the store.
+   * Update expansion preferences used by pending directory listings.
+   * @param expanded - latest absolute expansion paths.
    */
   setExpanded(expanded: readonly string[]): void {
     this.restore = expanded
@@ -57,9 +103,9 @@ export class DirectoryNode {
   }
 
   /**
-   * Open a direct child using this node's lifetime and automatic-refresh setting.
-   * @param path - absolute direct-child directory path.
-   * @param restore - descendant expansion preferences to restore after listing.
+   * Open a direct child under this node's lifetime.
+   * @param path - absolute direct-child path.
+   * @param restore - descendant paths to restore after listing.
    * @returns the active child, or undefined after cancellation.
    */
   expand(path: string, restore: readonly string[] = []): DirectoryNode | undefined {
@@ -74,9 +120,8 @@ export class DirectoryNode {
   }
 
   /**
-   * Remove a child and its pending restoration preferences.
-   * @param path - absolute direct-child directory path.
-   * @returns once the child subtree's reads and watches have ended.
+   * Remove a child and wait for its subtree to close.
+   * @param path - absolute direct-child path.
    */
   async collapse(path: string): Promise<void> {
     this.restore = this.restore.filter(value => value !== path && !value.startsWith(`${path}/`))
@@ -86,8 +131,8 @@ export class DirectoryNode {
   }
 
   /**
-   * Control subtree rereads without ending subscriptions.
-   * @param enabled - refresh dirty nodes automatically.
+   * Control automatic rereads without ending subscriptions.
+   * @param enabled - whether dirty nodes refresh automatically.
    */
   setAutomatic(enabled: boolean): void {
     this.automatic = enabled
@@ -95,20 +140,20 @@ export class DirectoryNode {
     for (const child of this.children.values()) child.setAutomatic(enabled)
   }
 
-  /** Queue a reread, coalescing with active work. @returns completion of the active read and its coalesced rereads. */
+  /** Queue a reread and coalesce it with active work. @returns the active read sequence. */
   refresh(): Promise<void> {
     this.dirty = true
     this.reading ??= this.read()
     return this.reading
   }
 
-  /** Refresh this node and its open descendants. @returns once their listings settle. */
+  /** Refresh this node and every open descendant. */
   async refreshTree(): Promise<void> {
     await this.refresh()
     await Promise.all([...this.children.values()].map(child => child.refreshTree()))
   }
 
-  /** Cancel the active subtree. @returns once all owned reads and watches have ended. */
+  /** Cancel and settle this subtree. */
   async close(): Promise<void> {
     this.controller.abort()
     await Promise.all([this.task, this.reading, ...[...this.children.values()].map(child => child.close())])

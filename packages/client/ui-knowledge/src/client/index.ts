@@ -1,6 +1,7 @@
 /** Registers the MAIKO Knowledge destination, its real Workspace tree and guarded Markdown editor. */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import { createDirectoryWatch } from '@deepseek-ai/dsh-api-workspace-files/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-files/remote'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -31,10 +32,11 @@ export const inject = ['slots', 'locale', 'remote', 'remote.workspaceFiles']
 /** Mount the Knowledge icon, panel context and main editor with one shared controller. */
 export function apply(ctx: ClientContext): void {
   const controller = new KnowledgeController(ctx.remote.workspaceFiles)
+  const watch = createDirectoryWatch(ctx.remote)
   ctx.effect(() => () => { controller.dispose() }, 'ui-knowledge: controller')
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-knowledge: dictionaries')
   const injectEditor = (): KnowledgeInjected => controller.face()
-  const injectContext = (): KnowledgeContextInjected => ({ ...controller.face(), files: ctx.remote.workspaceFiles })
+  const injectContext = (): KnowledgeContextInjected => ({ ...controller.face(), files: ctx.remote.workspaceFiles, watch })
   ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main', key: PANEL_ID, locale: NS, inject: injectEditor,
   }, KnowledgePanel)), 'ui-knowledge: main panel')
