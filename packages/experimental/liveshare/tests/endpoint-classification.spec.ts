@@ -29,6 +29,13 @@ describe('viewer endpoint classification', () => {
 })
 
 describe('owner-only namespaces', () => {
+  it('keeps every Workspace file read and write endpoint owner-only', () => {
+    const workspaceFiles = Object.entries(VIEWER_ENDPOINT_CLASSES)
+      .filter(([endpoint]) => endpoint.startsWith('workspaceFiles/'))
+    expect(workspaceFiles).not.toHaveLength(0)
+    for (const [endpoint, classOf] of workspaceFiles) expect(classOf, endpoint).toBe('owner-only')
+  })
+
   it('classifies every permission preset endpoint, read or write, as owner-only', () => {
     const presets = Object.entries(VIEWER_ENDPOINT_CLASSES)
       .filter(([endpoint]) => endpoint.startsWith('permissionPresets/'))

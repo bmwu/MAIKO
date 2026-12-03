@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-knowledge-editor.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-knowledge-editor.md
+/agent-note-knowledge-edits-the-active-session-workspace:
+  en: bfa093029d87635e
+  zh: 6f4fa2eca3f6d8ca
+/agent-note-knowledge-edits-the-active-session-workspace/problem:
+  en: f32fe6eaec5e5fbb
+  zh: b4cfc3765788669f
+/agent-note-knowledge-edits-the-active-session-workspace/decision:
+  en: 07434f14e67e88fa
+  zh: 38cdbd4c5ff1aadc
+/agent-note-knowledge-edits-the-active-session-workspace/alternatives-considered:
+  en: 5028d3bf47f4f2ad
+  zh: 6774313dc5e2378b
+/agent-note-knowledge-edits-the-active-session-workspace/verification:
+  en: e9a2be877415bfce
+  zh: e3dad40b48ef6754
+/agent-note-knowledge-edits-the-active-session-workspace/consequences:
+  en: 4a2d820deaf6d893
+  zh: 7318d07fcad4dd9d

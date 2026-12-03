@@ -1,0 +1,46 @@
+.root {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  color: var(--dsw-alias-label-primary);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 10px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.scroller {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 2px 0 12px;
+  scrollbar-gutter: stable;
+}
+
+.notice {
+  margin: 0;
+  padding: 10px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.failure {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.retry {
+  justify-self: start;
+}

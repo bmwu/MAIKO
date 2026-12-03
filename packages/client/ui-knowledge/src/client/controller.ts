@@ -1,0 +1,224 @@
+/** Shared document state and I/O for the knowledge tree and its editor tabs. */
+import type { ClientRemote, RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
+import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+
+/** One open Markdown document. */
+export interface KnowledgeTab {
+  id: string
+  sessionId: SessionId
+  path: string
+  absolutePath: string
+  title: string
+  phase: 'loading' | 'ready' | 'failed'
+  text: string
+  savedText: string
+  version: string | undefined
+  failure: KnowledgeFailure | undefined
+  saving: boolean
+  saveFailure: KnowledgeFailure | undefined
+}
+
+/** Serializable failure facts displayed by the editor. */
+export interface KnowledgeFailure {
+  readonly code: string
+  readonly message: string
+}
+
+/** Root-owned tab state shared by the sidebar context and main panel. */
+export interface KnowledgeState {
+  tabs: KnowledgeTab[]
+  activeId: string | undefined
+}
+
+/** File operations the knowledge editor performs. */
+export type KnowledgeFilesRemote = Pick<ClientRemote['workspaceFiles'], 'readBytes' | 'writeText'>
+
+/** Input from a Session-backed file tree. */
+export interface OpenKnowledgeDocument {
+  readonly sessionId: SessionId
+  readonly cwd: string
+  readonly path: string
+}
+
+/** Business face injected into both knowledge components. */
+export interface KnowledgeInjected {
+  readonly open: (input: OpenKnowledgeDocument) => void
+  readonly select: (id: string) => void
+  readonly update: (id: string, text: string) => void
+  readonly save: (id: string) => void
+  readonly close: (id: string) => void
+  readonly retry: (id: string) => void
+  readonly hooks: { readonly knowledge: SnapshotStore<KnowledgeState> }
+}
+
+const decoder = new TextDecoder('utf-8', { fatal: true })
+
+/** Stable identity for one Session file tab. */
+export function knowledgeTabId(sessionId: SessionId, absolutePath: string): string {
+  return `${sessionId}\u0000${absolutePath}`
+}
+
+/** Whether a tree file belongs in the Markdown editor. */
+export function isMarkdownPath(path: string): boolean {
+  return /\.(?:md|markdown)$/iu.test(path)
+}
+
+function titleOf(path: string): string {
+  const normalized = path.replace(/\\/gu, '/')
+  return normalized.slice(normalized.lastIndexOf('/') + 1) || path
+}
+
+function failureOf(failure: RemoteFailure): KnowledgeFailure {
+  return { code: failure.code, message: failure.message }
+}
+
+function unexpectedFailure(error: unknown): KnowledgeFailure {
+  return { code: 'unexpected', message: error instanceof Error ? error.message : String(error) }
+}
+
+/** Owns tab lifecycle, guarded saves and cancellation for one plugin instance. */
+export class KnowledgeController implements KnowledgeInjected {
+  readonly state = createSnapshotStore<KnowledgeState>({ tabs: [], activeId: undefined })
+  readonly hooks = { knowledge: this.state }
+  private readonly requests = new Map<string, AbortController>()
+
+  constructor(private readonly remote: KnowledgeFilesRemote) {}
+
+  /** Stable public face passed to rendered components without exposing controller internals. */
+  face(): KnowledgeInjected {
+    return {
+      open: this.open, select: this.select, update: this.update, save: this.save,
+      close: this.close, retry: this.retry, hooks: this.hooks,
+    }
+  }
+
+  open = (input: OpenKnowledgeDocument): void => {
+    const absolutePath = resolveWorkspacePath(input.cwd, input.path)
+    const id = knowledgeTabId(input.sessionId, absolutePath)
+    const existing = this.state.getSnapshot().tabs.find(tab => tab.id === id)
+    if (existing !== undefined) {
+      this.state.update((draft) => { draft.activeId = id })
+      return
+    }
+    this.state.update((draft) => {
+      draft.tabs.push({
+        id, sessionId: input.sessionId, path: input.path, absolutePath, title: titleOf(input.path),
+        phase: 'loading', text: '', savedText: '', version: undefined, failure: undefined,
+        saving: false, saveFailure: undefined,
+      })
+      draft.activeId = id
+    })
+    this.load(id, input.sessionId, absolutePath)
+  }
+
+  select = (id: string): void => {
+    if (!this.state.getSnapshot().tabs.some(tab => tab.id === id)) return
+    this.state.update((draft) => { draft.activeId = id })
+  }
+
+  update = (id: string, text: string): void => {
+    this.state.update((draft) => {
+      const tab = draft.tabs.find(candidate => candidate.id === id)
+      if (tab?.phase !== 'ready') return
+      tab.text = text
+      tab.saveFailure = undefined
+    })
+  }
+
+  save = (id: string): void => {
+    const tab = this.state.getSnapshot().tabs.find(candidate => candidate.id === id)
+    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.text === tab.savedText) return
+    const { sessionId, absolutePath, text, version } = tab
+    this.state.update((draft) => {
+      draft.tabs.filter(candidate => candidate.id === id).forEach((current) => {
+        current.saving = true
+        current.saveFailure = undefined
+      })
+    })
+    void this.remote.writeText(sessionId, absolutePath, { text, version }).then((result) => {
+      this.state.update((draft) => {
+        const current = draft.tabs.find(candidate => candidate.id === id)
+        if (current === undefined) return
+        current.saving = false
+        if (!result.ok) { current.saveFailure = failureOf(result.error); return }
+        current.savedText = text
+        current.version = result.value.version
+      })
+    }).catch((error: unknown) => {
+      this.state.update((draft) => {
+        const current = draft.tabs.find(candidate => candidate.id === id)
+        if (current !== undefined) { current.saving = false; current.saveFailure = unexpectedFailure(error) }
+      })
+    })
+  }
+
+  close = (id: string): void => {
+    this.requests.get(id)?.abort()
+    this.requests.delete(id)
+    this.state.update((draft) => {
+      const index = draft.tabs.findIndex(tab => tab.id === id)
+      if (index < 0) return
+      const wasActive = draft.activeId === id
+      draft.tabs.splice(index, 1)
+      if (wasActive) draft.activeId = draft.tabs[Math.min(index, draft.tabs.length - 1)]?.id
+    })
+  }
+
+  retry = (id: string): void => {
+    const tab = this.state.getSnapshot().tabs.find(candidate => candidate.id === id)
+    if (tab === undefined || tab.phase !== 'failed') return
+    this.state.update((draft) => {
+      draft.tabs.filter(candidate => candidate.id === id).forEach((current) => {
+        current.phase = 'loading'
+        current.failure = undefined
+      })
+    })
+    this.load(id, tab.sessionId, tab.absolutePath)
+  }
+
+  dispose(): void {
+    for (const request of this.requests.values()) request.abort()
+    this.requests.clear()
+  }
+
+  private load(id: string, sessionId: SessionId, absolutePath: string): void {
+    const request = new AbortController()
+    this.requests.get(id)?.abort()
+    this.requests.set(id, request)
+    void this.remote.readBytes(sessionId, absolutePath, {}, request.signal).then((result) => {
+      if (this.requests.get(id) !== request) return
+      this.requests.delete(id)
+      if (!result.ok) { this.failLoad(id, failureOf(result.error)); return }
+      let text: string
+      try {
+        text = decoder.decode(result.value.data)
+        if (text.includes('\u0000')) throw new Error('The file contains NUL bytes.')
+      } catch (error: unknown) {
+        this.failLoad(id, { code: 'workspace-file/not-text', message: unexpectedFailure(error).message })
+        return
+      }
+      this.state.update((draft) => {
+        const tab = draft.tabs.find(candidate => candidate.id === id)
+        if (tab === undefined) return
+        tab.phase = 'ready'
+        tab.text = text
+        tab.savedText = text
+        tab.version = result.value.version
+        tab.failure = undefined
+      })
+    }).catch((error: unknown) => {
+      if (this.requests.get(id) !== request) return
+      this.requests.delete(id)
+      this.failLoad(id, unexpectedFailure(error))
+    })
+  }
+
+  private failLoad(id: string, failure: KnowledgeFailure): void {
+    this.state.update((draft) => {
+      const tab = draft.tabs.find(candidate => candidate.id === id)
+      if (tab !== undefined) { tab.phase = 'failed'; tab.failure = failure }
+    })
+  }
+}
