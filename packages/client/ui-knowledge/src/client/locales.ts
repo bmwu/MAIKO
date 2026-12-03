@@ -1,8 +1,10 @@
 /** Typed UI dictionaries for the knowledge destination. */
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
+/** Translation namespace registered by the knowledge destination. */
 export const NS = 'knowledge'
 
+/** Source dictionary that defines the complete knowledge translation key set. */
 export const zh = {
   panel: '知识',
   treeTitle: '知识目录',
@@ -25,8 +27,10 @@ export const zh = {
   writeFailed: '保存失败：{message}',
 } as const
 
+/** Translation keys accepted by every knowledge locale. */
 export type KnowledgeKey = keyof typeof zh
 
+/** English knowledge dictionary. */
 export const en = {
   panel: 'Knowledge', treeTitle: 'Knowledge files', noWorkspace: 'The current session has no workspace.',
   loading: 'Reading…', listFailed: 'Could not read the folder: {message}', retry: 'Retry', emptyTree: 'This folder has no files yet.',
@@ -36,6 +40,7 @@ export const en = {
   stale: 'The file changed elsewhere. Reopen it before merging your edits.', writeFailed: 'Could not save: {message}',
 } satisfies Record<KnowledgeKey, string>
 
+/** Japanese knowledge dictionary. */
 export const ja = {
   ...en, panel: 'ナレッジ', treeTitle: 'ナレッジファイル', noWorkspace: '現在のセッションにはワークスペースがありません。',
   loading: '読み込み中…', listFailed: 'フォルダーを読み込めませんでした：{message}', retry: '再試行', emptyTree: 'このフォルダーにはまだファイルがありません。',
@@ -44,6 +49,7 @@ export const ja = {
   discardConfirm: '「{title}」には未保存の変更があります。閉じますか？', readFailed: '文書を読み込めませんでした：{message}',
   stale: 'ファイルは別の場所で変更されました。再度開いてから編集内容を統合してください。', writeFailed: '保存できませんでした：{message}',
 } satisfies Record<KnowledgeKey, string>
+/** Spanish knowledge dictionary. */
 export const es = {
   ...en, panel: 'Conocimiento', treeTitle: 'Archivos de conocimiento', noWorkspace: 'La sesión actual no tiene espacio de trabajo.',
   loading: 'Leyendo…', listFailed: 'No se pudo leer la carpeta: {message}', retry: 'Reintentar', emptyTree: 'Esta carpeta aún no contiene archivos.',
@@ -52,6 +58,7 @@ export const es = {
   discardConfirm: '“{title}” tiene cambios sin guardar. ¿Quieres cerrarlo?', readFailed: 'No se pudo leer el documento: {message}',
   stale: 'El archivo cambió en otro lugar. Vuelve a abrirlo antes de combinar tus cambios.', writeFailed: 'No se pudo guardar: {message}',
 } satisfies Record<KnowledgeKey, string>
+/** French knowledge dictionary. */
 export const fr = {
   ...en, panel: 'Connaissances', treeTitle: 'Fichiers de connaissances', noWorkspace: 'La session actuelle ne possède aucun espace de travail.',
   loading: 'Lecture…', listFailed: 'Impossible de lire le dossier : {message}', retry: 'Réessayer', emptyTree: 'Ce dossier ne contient encore aucun fichier.',
@@ -60,6 +67,7 @@ export const fr = {
   discardConfirm: '« {title} » contient des modifications non enregistrées. Le fermer ?', readFailed: 'Impossible de lire le document : {message}',
   stale: 'Le fichier a été modifié ailleurs. Rouvrez-le avant de fusionner vos modifications.', writeFailed: 'Impossible d’enregistrer : {message}',
 } satisfies Record<KnowledgeKey, string>
+/** German knowledge dictionary. */
 export const de = {
   ...en, panel: 'Wissen', treeTitle: 'Wissensdateien', noWorkspace: 'Die aktuelle Sitzung hat keinen Arbeitsbereich.',
   loading: 'Wird gelesen…', listFailed: 'Der Ordner konnte nicht gelesen werden: {message}', retry: 'Erneut versuchen', emptyTree: 'Dieser Ordner enthält noch keine Dateien.',
@@ -68,6 +76,7 @@ export const de = {
   discardConfirm: '„{title}“ enthält ungespeicherte Änderungen. Schließen?', readFailed: 'Das Dokument konnte nicht gelesen werden: {message}',
   stale: 'Die Datei wurde an anderer Stelle geändert. Öffne sie erneut, bevor du deine Änderungen zusammenführst.', writeFailed: 'Speichern fehlgeschlagen: {message}',
 } satisfies Record<KnowledgeKey, string>
+/** Russian knowledge dictionary. */
 export const ru = {
   ...en, panel: 'Знания', treeTitle: 'Файлы знаний', noWorkspace: 'У текущего сеанса нет рабочего пространства.',
   loading: 'Чтение…', listFailed: 'Не удалось прочитать папку: {message}', retry: 'Повторить', emptyTree: 'В этой папке пока нет файлов.',
@@ -76,6 +85,7 @@ export const ru = {
   discardConfirm: 'В документе «{title}» есть несохранённые изменения. Закрыть его?', readFailed: 'Не удалось прочитать документ: {message}',
   stale: 'Файл был изменён в другом месте. Откройте его заново перед объединением изменений.', writeFailed: 'Не удалось сохранить: {message}',
 } satisfies Record<KnowledgeKey, string>
+/** Portuguese knowledge dictionary. */
 export const pt = {
   ...en, panel: 'Conhecimento', treeTitle: 'Arquivos de conhecimento', noWorkspace: 'A sessão atual não tem um espaço de trabalho.',
   loading: 'Lendo…', listFailed: 'Não foi possível ler a pasta: {message}', retry: 'Tentar novamente', emptyTree: 'Esta pasta ainda não tem arquivos.',

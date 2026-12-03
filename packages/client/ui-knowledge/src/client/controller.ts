@@ -55,12 +55,21 @@ export interface KnowledgeInjected {
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
-/** Stable identity for one Session file tab. */
+/**
+ * Stable identity for one Session file tab.
+ * @param sessionId Session that owns the workspace file.
+ * @param absolutePath Canonical path of the workspace file.
+ * @returns Stable tab identity scoped to the Session and path.
+ */
 export function knowledgeTabId(sessionId: SessionId, absolutePath: string): string {
   return `${sessionId}\u0000${absolutePath}`
 }
 
-/** Whether a tree file belongs in the Markdown editor. */
+/**
+ * Whether a tree file belongs in the Markdown editor.
+ * @param path Workspace-relative or absolute file path.
+ * @returns Whether the path has a supported Markdown extension.
+ */
 export function isMarkdownPath(path: string): boolean {
   return /\.(?:md|markdown)$/iu.test(path)
 }
@@ -80,13 +89,17 @@ function unexpectedFailure(error: unknown): KnowledgeFailure {
 
 /** Owns tab lifecycle, guarded saves and cancellation for one plugin instance. */
 export class KnowledgeController implements KnowledgeInjected {
+  /** Observable document-tab state shared by the knowledge surfaces. */
   readonly state = createSnapshotStore<KnowledgeState>({ tabs: [], activeId: undefined })
   readonly hooks = { knowledge: this.state }
   private readonly requests = new Map<string, AbortController>()
 
   constructor(private readonly remote: KnowledgeFilesRemote) {}
 
-  /** Stable public face passed to rendered components without exposing controller internals. */
+  /**
+   * Stable public face passed to rendered components without exposing controller internals.
+   * @returns Commands and hooks consumed by the knowledge surfaces.
+   */
   face(): KnowledgeInjected {
     return {
       open: this.open, select: this.select, update: this.update, save: this.save,
@@ -178,6 +191,7 @@ export class KnowledgeController implements KnowledgeInjected {
     this.load(id, tab.sessionId, tab.absolutePath)
   }
 
+  /** Abort outstanding reads and release controller-owned request state. */
   dispose(): void {
     for (const request of this.requests.values()) request.abort()
     this.requests.clear()
