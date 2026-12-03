@@ -95,7 +95,7 @@ describe('KnowledgeContext', () => {
           { tag: 'agent', count: 2, paths: ['notes/a.md', 'notes/b.md'] },
           { tag: 'memory', count: 1, paths: ['notes/b.md'] },
         ],
-        markdownFiles: 3, skippedFiles: 1, incomplete: true,
+        images: [], markdownFiles: 3, skippedFiles: 1, skippedImages: 0, incomplete: true,
       }))
     vi.stubGlobal('fetch', fetcher)
     const h = mount({ list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
@@ -128,12 +128,69 @@ describe('KnowledgeContext', () => {
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
 
+  it('renders the Host-derived image gallery, opens a lightbox and follows linked Markdown documents', async () => {
+    const snapshot = {
+      tags: [],
+      images: [
+        { path: 'assets/photo.png', name: 'photo.png', bytes: 1536, version: 'v 1', linkedDocuments: ['notes/a.md'] },
+        { path: 'media/cover.svg', name: 'cover.svg', linkedDocuments: [] },
+        { path: 'media/small.gif', name: 'small.gif', bytes: 512, linkedDocuments: [] },
+        { path: 'media/medium.webp', name: 'medium.webp', bytes: 20 * 1024, linkedDocuments: [] },
+        { path: 'media/large.avif', name: 'large.avif', bytes: 2 * 1024 * 1024, linkedDocuments: [] },
+        { path: 'media/huge.jpg', name: 'huge.jpg', bytes: 20 * 1024 * 1024, linkedDocuments: [] },
+      ],
+      markdownFiles: 2, skippedFiles: 0, skippedImages: 1, incomplete: true,
+    }
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(snapshot))
+    vi.stubGlobal('fetch', fetcher)
+    const h = mount({ list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+      ok: true, value: { path: '', entries: [], truncated: false },
+    }) })
+
+    fireEvent.click(screen.getByRole('tab', { name: '图片' }))
+    await waitFor(() => { expect(screen.getByRole('button', { name: '查看图片 photo.png' })).toBeTruthy() })
+    expect(screen.getByText('6 张图片')).toBeTruthy()
+    expect(screen.getByText('另有 1 张图片因数量、大小或读取限制未纳入。')).toBeTruthy()
+    for (const size of ['—', '512 B', '20 KB', '2.0 MB', '20 MB']) expect(screen.getByText(size)).toBeTruthy()
+    const thumb = screen.getByRole('button', { name: '查看图片 photo.png' }).querySelector('img')
+    expect(thumb?.getAttribute('src')).toBe('api/knowledge.image?sessionId=tree-session&path=assets%2Fphoto.png&v=v+1')
+
+    fireEvent.click(screen.getByRole('button', { name: '查看图片 photo.png' }))
+    const dialog = screen.getByRole('dialog', { name: '图片详情 photo.png' })
+    expect(dialog.textContent).toContain('大小 1.5 KB')
+    expect(dialog.textContent).toContain('关联文档（1）')
+    fireEvent.click(screen.getByRole('button', { name: 'notes/a.md' }))
+    expect(h.open).toHaveBeenCalledWith({ sessionId: SESSION, cwd: ROOT, path: 'notes/a.md' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '查看图片 cover.svg' }))
+    expect(screen.getByText('还没有 Markdown 文档引用这张图片。')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '关闭图片' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '查看图片 cover.svg' }))
+    const backdrop = screen.getByRole('dialog').parentElement
+    if (backdrop === null) throw new Error('lightbox portal is missing its backdrop')
+    fireEvent.mouseDown(screen.getByRole('dialog'))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    fireEvent.mouseDown(backdrop)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '查看图片 cover.svg' }))
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '刷新图片' }))
+    await waitFor(() => { expect(fetcher).toHaveBeenCalledTimes(2) })
+  })
+
   it('contains invalid and failed catalogs, retries explicitly and renders a real empty state', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(new Response('', { status: 503, statusText: 'Unavailable' }))
       .mockResolvedValueOnce(Response.json({ tags: 'wrong' }))
       .mockRejectedValueOnce('offline')
-      .mockResolvedValueOnce(Response.json({ tags: [], markdownFiles: 0, skippedFiles: 0, incomplete: false }))
+      .mockResolvedValueOnce(Response.json({
+        tags: [], images: [], markdownFiles: 0, skippedFiles: 0, skippedImages: 0, incomplete: false,
+      }))
     vi.stubGlobal('fetch', fetcher)
     const h = mount({ list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
       ok: true, value: { path: '', entries: [], truncated: false },
@@ -141,11 +198,14 @@ describe('KnowledgeContext', () => {
     fireEvent.click(screen.getByRole('tab', { name: '标签' }))
     await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('503 Unavailable') })
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
-    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('标签索引格式无效') })
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('知识索引格式无效') })
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
     await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('offline') })
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
     await waitFor(() => { expect(screen.getByText('知识库中还没有标签。')).toBeTruthy() })
+    fireEvent.click(screen.getByRole('tab', { name: '图片' }))
+    expect(screen.getByText('知识库中还没有图片。')).toBeTruthy()
+    expect(fetcher).toHaveBeenCalledTimes(4)
     h.view.unmount()
   })
 
@@ -162,7 +222,9 @@ describe('KnowledgeContext', () => {
     const first = mount(files)
     fireEvent.click(screen.getByRole('tab', { name: '标签' }))
     first.view.unmount()
-    success.resolve(Response.json({ tags: [], markdownFiles: 0, skippedFiles: 0, incomplete: false }))
+    success.resolve(Response.json({
+      tags: [], images: [], markdownFiles: 0, skippedFiles: 0, skippedImages: 0, incomplete: false,
+    }))
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
 
     const second = mount(files)

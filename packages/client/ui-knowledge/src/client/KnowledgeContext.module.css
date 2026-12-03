@@ -159,10 +159,195 @@
   background: var(--dsw-alias-state-business-tertiary);
 }
 
+.imageView {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.imageToolbar {
+  display: flex;
+  min-height: 30px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 8px 4px 12px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+}
+
+.imageToolbar .catalogRefresh { margin: 0; }
+
+.imageGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px 8px 12px;
+}
+
+.imageCard {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 0 0 7px;
+  overflow: hidden;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-lg);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  font: inherit;
+  text-align: left;
+}
+
+.imageThumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.imageThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.imageLinkBadge {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  corner-shape: round;
+  color: var(--dsw-alias-label-primary-inverted);
+  background: var(--dsw-alias-bg-mask-1);
+  font-size: 10px;
+  text-align: center;
+}
+
+.imageName,
+.imageSize {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 7px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.imageName { margin-top: 6px; font-size: 11px; }
+.imageSize { color: var(--dsw-alias-label-tertiary); font-size: 10px; }
+
+.lightboxBackdrop {
+  position: fixed;
+  z-index: 1100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  background: var(--dsw-alias-bg-mask-1);
+}
+
+.lightbox {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+
+  display: grid;
+  width: min(920px, 92vw);
+  max-height: 90vh;
+  grid-template-rows: auto minmax(220px, 1fr) auto;
+  overflow: hidden;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-panel);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.lightboxHeader {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.lightboxHeader div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.lightboxHeader strong,
+.lightboxHeader span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lightboxHeader span { color: var(--dsw-alias-label-tertiary); font-size: 11px; }
+
+.lightboxClose {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.lightboxMedia {
+  display: grid;
+  min-height: 0;
+  place-items: center;
+  overflow: auto;
+  padding: 20px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.lightboxMedia img {
+  max-width: 100%;
+  max-height: 62vh;
+  object-fit: contain;
+}
+
+.lightboxDetails {
+  display: flex;
+  max-height: 180px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  overflow: auto;
+  padding: 10px 14px 14px;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+}
+
+.lightboxDetails strong { width: 100%; color: var(--dsw-alias-label-secondary); }
+.lightboxDetails p { width: 100%; margin: 0; }
+
+.lightboxDetails button {
+  padding: 4px 7px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-state-business-tertiary);
+  font: inherit;
+}
+
 @media (hover: hover) {
   .sectionTab:not(.sectionTabActive):hover,
   .catalogRefresh:hover,
   .tagRow:hover,
   .documentRow:hover,
-  .tagBack:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+  .tagBack:hover,
+  .lightboxClose:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+
+  .imageCard:hover { border-color: var(--dsw-alias-state-business-primary); }
 }

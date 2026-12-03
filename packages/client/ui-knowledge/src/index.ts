@@ -2,9 +2,13 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { registerKnowledgeCatalog } from './catalog.ts'
 
-export { extractKnowledgeTags, handleKnowledgeCatalog, scanKnowledgeCatalog } from './catalog.ts'
-export { isKnowledgeCatalogSnapshot, knowledgeCatalogUrl, KNOWLEDGE_CATALOG_PATH } from './catalog-types.ts'
-export type { KnowledgeCatalogSnapshot, KnowledgeTagEntry } from './catalog-types.ts'
+export {
+  extractKnowledgeImageNames, extractKnowledgeTags, handleKnowledgeCatalog, handleKnowledgeImage, scanKnowledgeCatalog,
+} from './catalog.ts'
+export {
+  isKnowledgeCatalogSnapshot, knowledgeCatalogUrl, knowledgeImageUrl, KNOWLEDGE_CATALOG_PATH, KNOWLEDGE_IMAGE_PATH,
+} from './catalog-types.ts'
+export type { KnowledgeCatalogSnapshot, KnowledgeImageEntry, KnowledgeTagEntry } from './catalog-types.ts'
 
 /** Host services required by the derived catalog route. */
 export const inject = ['connection', 'workspaceFiles', 'fs']

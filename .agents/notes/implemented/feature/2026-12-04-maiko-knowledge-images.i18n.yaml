@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-knowledge-images.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-knowledge-images.md
+/agent-note-knowledge-images-mirror-hylo-s-gallery-over-the-session-workspace:
+  en: d29b60483f36f86f
+  zh: 7dcdd2ac77d744f1
+/agent-note-knowledge-images-mirror-hylo-s-gallery-over-the-session-workspace/problem:
+  en: ef583f532d0d2164
+  zh: 618c2a9ff705bde2
+/agent-note-knowledge-images-mirror-hylo-s-gallery-over-the-session-workspace/decision:
+  en: aa102eeacb6450e1
+  zh: c77d3f03081cbf64
+/agent-note-knowledge-images-mirror-hylo-s-gallery-over-the-session-workspace/source-confirmation:
+  en: 7a679a69938ae2b7
+  zh: f34b51d7d5218898
+/agent-note-knowledge-images-mirror-hylo-s-gallery-over-the-session-workspace/alternatives-considered:
+  en: 997c352066b1ef85
+  zh: d7759b69830d4909
+/agent-note-knowledge-images-mirror-hylo-s-gallery-over-the-session-workspace/verification:
+  en: b2d31311ad4aba6a
+  zh: 011b2bb07daaa380
+/agent-note-knowledge-images-mirror-hylo-s-gallery-over-the-session-workspace/consequences:
+  en: 7b2cd57f68739c8a
+  zh: 76faa13b9c707f1b

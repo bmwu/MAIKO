@@ -43,3 +43,10 @@ This file records issues deliberately skipped so they do not block the next inde
 - Impact: the new Workbench projection, client Loader composition, privacy stream, IM catalog signal and bundle row tests are green, but the full pre-existing IM bundle suite cannot provide a green recovery-chain aggregate on this checkout.
 - Why deferred: this is an independent persisted-delivery recovery defect or fixture drift, not a reason to bypass, weaken or hand-complete the state machine while shipping the separately covered Workbench projection.
 - Acceptance: trace the seeded delivery through `ImSessionHost.start` / `release` / `recover`, the Agent preset mount and model adapter selection; repair the owning cause, then prove the recovered turn runs only after IM tools and session commands have settled.
+
+## B-007 — Repository-wide lint finds pre-existing Agent preset assertions
+
+- Observed: `pnpm run lint` reports nine `typescript(no-unnecessary-type-assertion)` findings in `packages/client/ui-agent-preset/tests/agent-preset-panel.client.spec.tsx`; that file is unchanged by the Knowledge Images feature. Focused type-aware lint over every changed TypeScript and TSX source/test file passes.
+- Impact: Knowledge Images has green focused lint, typecheck, package coverage and the complete GUI inventory, but the repository-wide lint aggregate is not green on this checkout.
+- Why deferred: removing assertions in an unrelated Agent preset test would mix an independent cleanup into the feature commit and violate the task-scoped commit boundary.
+- Acceptance: remove only the redundant assertions, run the focused Agent preset suite, then rerun `pnpm run lint` and confirm the repository-wide aggregate passes.

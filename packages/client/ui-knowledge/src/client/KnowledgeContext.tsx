@@ -3,6 +3,7 @@ import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/
 import type { WorkspaceDirectoryEntry, WorkspaceDirectoryListing } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TreeDirectoryState, TreeEntry } from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
@@ -10,7 +11,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ClientRemote } from '@deepseek-ai/dsh-api-remotes/client'
 import {
-  isKnowledgeCatalogSnapshot, knowledgeCatalogUrl, type KnowledgeCatalogSnapshot,
+  isKnowledgeCatalogSnapshot, knowledgeCatalogUrl, knowledgeImageUrl,
+  type KnowledgeCatalogSnapshot, type KnowledgeImageEntry,
 } from '../catalog-types.ts'
 import type { KnowledgeFailure, KnowledgeInjected } from './controller.ts'
 import { isMarkdownPath } from './controller.ts'
@@ -21,7 +23,7 @@ type DirectoryRecord =
   | { readonly phase: 'ready'; readonly listing: WorkspaceDirectoryListing }
   | { readonly phase: 'failed'; readonly failure: KnowledgeFailure }
 
-type KnowledgeSection = 'tree' | 'tags'
+type KnowledgeSection = 'tree' | 'tags' | 'images'
 
 type CatalogRecord =
   | { readonly sessionId: SessionId; readonly generation: number; readonly phase: 'loading' }
@@ -42,6 +44,13 @@ function pathOf(directory: string, entry: WorkspaceDirectoryEntry): string {
   return directory === '' ? entry.name : `${directory}/${entry.name}`
 }
 
+function formatBytes(bytes: number | undefined): string {
+  if (bytes === undefined) return '—'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`
+}
+
 /** Knowledge tree with lazy directory reads and current-tab highlighting. */
 export function KnowledgeContext({
   wide, useSessions, useSectionScroller, useKnowledge, files, open, renderFactorySlot, t,
@@ -58,6 +67,7 @@ export function KnowledgeContext({
   catalogRef.current = catalog ?? null
   const [catalogGeneration, setCatalogGeneration] = useState(0)
   const [selectedTag, setSelectedTag] = useState<string>()
+  const [selectedImagePath, setSelectedImagePath] = useState<string>()
   const { bindScrollerRef } = useSectionScroller()
 
   const load = useCallback((directory: string, selected: SessionId, signal?: AbortSignal) => {
@@ -83,6 +93,7 @@ export function KnowledgeContext({
     setExpanded([])
     setCatalog(undefined)
     setSelectedTag(undefined)
+    setSelectedImagePath(undefined)
     if (sessionId === undefined || cwd === undefined) return
     const controller = new AbortController()
     load('', sessionId, controller.signal)
@@ -90,7 +101,7 @@ export function KnowledgeContext({
   }, [cwd, load, sessionId])
 
   useEffect(() => {
-    if (section !== 'tags' || sessionId === undefined || cwd === undefined) return
+    if (section === 'tree' || sessionId === undefined || cwd === undefined) return
     const currentCatalog = catalogRef.current
     if (currentCatalog !== null && currentCatalog.sessionId === sessionId
       && currentCatalog.generation === catalogGeneration) return
@@ -112,6 +123,18 @@ export function KnowledgeContext({
     return () => { controller.abort() }
   }, [catalogGeneration, cwd, section, sessionId, t])
 
+  const selectedImage = catalog?.phase === 'ready'
+    ? catalog.value.images.find(image => image.path === selectedImagePath)
+    : undefined
+  useEffect(() => {
+    if (selectedImage === undefined) return
+    const close = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setSelectedImagePath(undefined)
+    }
+    window.addEventListener('keydown', close)
+    return () => { window.removeEventListener('keydown', close) }
+  }, [selectedImage])
+
   const entries = useMemo(() => Object.entries(directories).flatMap(([directory, record]) =>
     record.phase === 'ready' ? record.listing.entries.map(entry => ({
       path: pathOf(directory, entry), name: entry.name,
@@ -127,21 +150,21 @@ export function KnowledgeContext({
   if (!wide) return null
   let body: ReactNode
   if (sessionId === undefined || cwd === undefined) body = <p className={css.notice}>{t('noWorkspace')}</p>
-  else if (section === 'tags') {
+  else if (section !== 'tree') {
     if (catalog === undefined || catalog.sessionId !== sessionId || catalog.phase === 'loading') {
-      body = <p className={css.notice}>{t('loadingTags')}</p>
+      body = <p className={css.notice}>{t(section === 'tags' ? 'loadingTags' : 'loadingImages')}</p>
     } else if (catalog.phase === 'failed') {
       body = <div className={css.failure} role="alert">
         <span>{t('catalogFailed', { message: catalog.failure })}</span>
         <Button className={css.retry} size="sm" variant="outline"
           onClick={() => { setCatalogGeneration(value => value + 1) }}>{t('retry')}</Button>
       </div>
-    } else {
+    } else if (section === 'tags') {
       const selected = catalog.value.tags.find(tag => tag.tag === selectedTag)
       body = <div className={css.tagView}>
         <button type="button" className={css.catalogRefresh}
           onClick={() => { setCatalogGeneration(value => value + 1) }}>{t('refreshTags')}</button>
-        {catalog.value.incomplete && <p className={css.catalogNotice}>{t('catalogIncomplete', {
+        {catalog.value.skippedFiles > 0 && <p className={css.catalogNotice}>{t('catalogIncomplete', {
           files: catalog.value.markdownFiles, skipped: catalog.value.skippedFiles,
         })}</p>}
         {selected === undefined
@@ -160,6 +183,33 @@ export function KnowledgeContext({
             {selected.paths.map(path => <button key={path} type="button" className={css.documentRow}
               aria-current={active?.sessionId === sessionId && active.path === path ? 'page' : undefined}
               onClick={() => { open({ sessionId, cwd, path }) }}>{path}</button>)}
+          </div>}
+      </div>
+    } else {
+      body = <div className={css.imageView}>
+        <div className={css.imageToolbar}>
+          <span>{t('imageCount', { count: catalog.value.images.length })}</span>
+          <button type="button" className={css.catalogRefresh}
+            onClick={() => { setCatalogGeneration(value => value + 1) }}>{t('refreshImages')}</button>
+        </div>
+        {catalog.value.skippedImages > 0 && <p className={css.catalogNotice}>{t('imageCatalogIncomplete', {
+          count: catalog.value.skippedImages,
+        })}</p>}
+        {catalog.value.images.length === 0
+          ? <p className={css.notice}>{t('emptyImages')}</p>
+          : <div className={css.imageGrid} aria-label={t('images')}>
+            {catalog.value.images.map((image: KnowledgeImageEntry) => <button key={image.path} type="button"
+              className={css.imageCard} aria-label={t('openImage', { name: image.name })}
+              onClick={() => { setSelectedImagePath(image.path) }}>
+              <span className={css.imageThumb}>
+                <img src={knowledgeImageUrl(sessionId, image.path, image.version)} alt="" loading="lazy" decoding="async" />
+                {image.linkedDocuments.length > 0 && <span className={css.imageLinkBadge}>
+                  {image.linkedDocuments.length}
+                </span>}
+              </span>
+              <span className={css.imageName}>{image.name}</span>
+              <span className={css.imageSize}>{formatBytes(image.bytes)}</span>
+            </button>)}
           </div>}
       </div>
     }
@@ -183,12 +233,36 @@ export function KnowledgeContext({
     },
   })
 
-  return <section className={css.root} aria-label={t('treeTitle')}>
-    <header className={css.header} role="tablist" aria-label={t('knowledgeViews')}>
-      {(['tree', 'tags'] as const).map(view => <button key={view} type="button" role="tab"
-        aria-selected={section === view} className={`${css.sectionTab} ${section === view ? css.sectionTabActive : ''}`}
-        onClick={() => { setSection(view); setSelectedTag(undefined) }}>{t(view)}</button>)}
-    </header>
-    <div ref={bindScrollerRef} className={css.scroller}>{body}</div>
-  </section>
+  return <>
+    <section className={css.root} aria-label={t('treeTitle')}>
+      <header className={css.header} role="tablist" aria-label={t('knowledgeViews')}>
+        {(['tree', 'tags', 'images'] as const).map(view => <button key={view} type="button" role="tab"
+          aria-selected={section === view} className={`${css.sectionTab} ${section === view ? css.sectionTabActive : ''}`}
+          onClick={() => { setSection(view); setSelectedTag(undefined); setSelectedImagePath(undefined) }}>{t(view)}</button>)}
+      </header>
+      <div ref={bindScrollerRef} className={css.scroller}>{body}</div>
+    </section>
+    {selectedImage !== undefined && sessionId !== undefined && cwd !== undefined && createPortal(
+      <div className={css.lightboxBackdrop} role="presentation"
+        onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedImagePath(undefined) }}>
+        <section className={css.lightbox} role="dialog" aria-modal="true" aria-label={t('imageDetails', { name: selectedImage.name })}>
+          <header className={css.lightboxHeader}>
+            <div><strong>{selectedImage.name}</strong><span>{selectedImage.path}</span></div>
+            <button type="button" className={css.lightboxClose} aria-label={t('closeImage')}
+              onClick={() => { setSelectedImagePath(undefined) }}>×</button>
+          </header>
+          <div className={css.lightboxMedia}>
+            <img src={knowledgeImageUrl(sessionId, selectedImage.path, selectedImage.version)} alt={selectedImage.name} />
+          </div>
+          <div className={css.lightboxDetails}>
+            <span>{t('imageSize', { size: formatBytes(selectedImage.bytes) })}</span>
+            <strong>{t('linkedDocuments', { count: selectedImage.linkedDocuments.length })}</strong>
+            {selectedImage.linkedDocuments.length === 0
+              ? <p>{t('noLinkedDocuments')}</p>
+              : selectedImage.linkedDocuments.map(path => <button key={path} type="button"
+                onClick={() => { setSelectedImagePath(undefined); open({ sessionId, cwd, path }) }}>{path}</button>)}
+          </div>
+        </section>
+      </div>, document.body)}
+  </>
 }

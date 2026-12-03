@@ -3,11 +3,11 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-workspace-files'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type { FsTarget } from '@deepseek-ai/dsh-fs'
-import type {} from '@deepseek-ai/dsh-fs'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { parseDocument } from 'yaml'
 import {
-  KNOWLEDGE_CATALOG_PATH, type KnowledgeCatalogSnapshot, type KnowledgeTagEntry,
+  knowledgeImageUrl, KNOWLEDGE_CATALOG_PATH, KNOWLEDGE_IMAGE_PATH,
+  type KnowledgeCatalogSnapshot, type KnowledgeImageEntry, type KnowledgeTagEntry,
 } from './catalog-types.ts'
 
 /** Deployment bounds for one on-demand catalog scan. */
@@ -16,6 +16,8 @@ export interface KnowledgeCatalogLimits {
   readonly maxMarkdownFiles: number
   readonly maxFileBytes: number
   readonly maxTotalBytes: number
+  readonly maxImages: number
+  readonly maxImageBytes: number
   readonly concurrency: number
 }
 
@@ -24,17 +26,42 @@ const DEFAULT_LIMITS: KnowledgeCatalogLimits = {
   maxMarkdownFiles: 5_000,
   maxFileBytes: 2 * 1024 * 1024,
   maxTotalBytes: 64 * 1024 * 1024,
+  maxImages: 2_000,
+  maxImageBytes: 10 * 1024 * 1024,
   concurrency: 8,
 }
 
 const SKIPPED_DIRECTORIES = new Set(['node_modules', 'vendor', 'dist', 'build', 'coverage'])
 const TAG_RUN = /(^|\s)#([\p{L}\p{N}\p{M}_\-/]+)/gu
 const FENCE = /^ {0,3}(`{3,}|~{3,})/u
+const IMAGE_REFERENCE = new RegExp(
+  String.raw`!\[[^\]]*\]\(\s*(?:<([^>]+)>|((?:[^()\s]|\([^()\s]*\))+))`
+    + String.raw`(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]`,
+  'gu',
+)
+const IMAGE_CONTENT_TYPES = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.avif': 'image/avif', '.svg': 'image/svg+xml',
+} as const
+type ImageExtension = keyof typeof IMAGE_CONTENT_TYPES
+const IMAGE_BASE_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+}
+const IMAGE_NO_STORE = { ...IMAGE_BASE_HEADERS, 'Cache-Control': 'private, no-store' }
+const IMAGE_VERSIONED = { ...IMAGE_BASE_HEADERS, 'Cache-Control': 'private, max-age=31536000, immutable' }
 
 interface MarkdownFile {
   readonly path: string
   readonly target: FsTarget
   readonly size: number | undefined
+}
+
+interface ImageFile {
+  readonly path: string
+  readonly name: string
+  readonly size: number | undefined
+  readonly version: string | undefined
 }
 
 function normalizeTag(value: string): string {
@@ -100,6 +127,43 @@ function visibleMarkdown(body: string): string {
   }).join('')
 }
 
+function imageExtension(name: string): ImageExtension | undefined {
+  const dot = name.lastIndexOf('.')
+  if (dot < 0) return undefined
+  const extension = name.slice(dot).toLowerCase()
+  return Object.hasOwn(IMAGE_CONTENT_TYPES, extension) ? extension as ImageExtension : undefined
+}
+
+function withoutFencedCode(body: string): string {
+  let fence: { readonly marker: string; readonly length: number } | undefined
+  return body.split(/(?<=\n)/u).map((line) => {
+    const marker = FENCE.exec(line)
+    if (marker !== null) {
+      const run = marker[0].trimStart()
+      if (fence === undefined) fence = { marker: run.charAt(0), length: run.length }
+      else if (run[0] === fence.marker && run.length >= fence.length) fence = undefined
+      return ' '.repeat(line.length)
+    }
+    return fence === undefined ? line : ' '.repeat(line.length)
+  }).join('')
+}
+
+function localImageName(reference: string): string {
+  const trimmed = reference.trim().replaceAll('\\', '/')
+  if (trimmed === '' || /^(?:https?:)?\/\//iu.test(trimmed)) return ''
+  let candidate = trimmed
+  try {
+    const base = new URL('https://knowledge.invalid/')
+    const parsed = new URL(trimmed, base)
+    if (parsed.origin !== base.origin) return ''
+    candidate = parsed.searchParams.get('name') ?? decodeURIComponent(parsed.pathname)
+  } catch {
+    // Keep the literal path when URL parsing or percent decoding fails.
+  }
+  const name = candidate.split('/').filter(Boolean).at(-1)?.trim() ?? ''
+  return imageExtension(name) === undefined ? '' : name
+}
+
 /**
  * Extract normalized, document-unique tags using Hylo-compatible frontmatter and inline rules.
  * @param text Markdown source to inspect.
@@ -113,6 +177,21 @@ export function extractKnowledgeTags(text: string): string[] {
     if (inline !== '') tags.push(inline)
   }
   return [...new Set(tags.map(normalizeTag).filter(tag => tag !== ''))]
+}
+
+/**
+ * Extract document-unique local image basenames using Hylo's Markdown and wiki-embed forms.
+ * @param text Markdown source to inspect.
+ * @returns Image basenames in document order, excluding remote and fenced-code references.
+ */
+export function extractKnowledgeImageNames(text: string): string[] {
+  const { body } = frontmatter(text)
+  const names: string[] = []
+  for (const match of withoutFencedCode(body).matchAll(IMAGE_REFERENCE)) {
+    const name = localImageName(String(match[1] ?? match[2] ?? match[3]))
+    if (name !== '') names.push(name)
+  }
+  return [...new Set(names)]
 }
 
 function skippedDirectory(name: string): boolean {
@@ -137,8 +216,10 @@ export async function scanKnowledgeCatalog(
   const root = await ctx.fs.resolve(workspaceRoot, { signal })
   const directories: Array<{ readonly path: string; readonly target: FsTarget }> = [{ path: '', target: root }]
   const markdown: MarkdownFile[] = []
+  const imageFiles: ImageFile[] = []
   let entries = 0
   let skippedFiles = 0
+  let skippedImages = 0
   let incomplete = false
   for (const directory of directories) {
     signal.throwIfAborted()
@@ -158,6 +239,13 @@ export async function scanKnowledgeCatalog(
       } else if (child.type === 'file' && /\.(?:md|markdown)$/iu.test(child.name)) {
         if (markdown.length >= limits.maxMarkdownFiles) { incomplete = true; skippedFiles += 1 }
         else markdown.push({ path, target: child.target, size: child.size })
+      } else if (child.type === 'file' && imageExtension(child.name) !== undefined) {
+        if (imageFiles.length >= limits.maxImages || (child.size !== undefined && child.size > limits.maxImageBytes)) {
+          incomplete = true
+          skippedImages += 1
+        } else {
+          imageFiles.push({ path, name: child.name, size: child.size, version: child.version })
+        }
       }
     }
     if (entries >= limits.maxEntries) break
@@ -178,6 +266,7 @@ export async function scanKnowledgeCatalog(
   }
 
   const pathsByTag = new Map<string, string[]>()
+  const documentsByImage = new Map<string, string[]>()
   const queue = admitted.values()
   const worker = async (): Promise<void> => {
     for (;;) {
@@ -193,6 +282,11 @@ export async function scanKnowledgeCatalog(
           paths.push(file.path)
           pathsByTag.set(tag, paths)
         }
+        for (const name of extractKnowledgeImageNames(text)) {
+          const paths = documentsByImage.get(name) ?? []
+          paths.push(file.path)
+          documentsByImage.set(name, paths)
+        }
       } catch (_error) {
         signal.throwIfAborted()
         skippedFiles += 1
@@ -205,7 +299,16 @@ export async function scanKnowledgeCatalog(
     tag, count: paths.length, paths: paths.toSorted((left, right) => left.localeCompare(right)),
   }))
     .sort((left, right) => right.count - left.count || left.tag.localeCompare(right.tag))
-  return { tags, markdownFiles: admitted.length, skippedFiles, incomplete }
+  const images: KnowledgeImageEntry[] = imageFiles
+    .toSorted((left, right) => left.path.localeCompare(right.path))
+    .map(image => ({
+      path: image.path,
+      name: image.name,
+      ...(image.size === undefined ? {} : { bytes: image.size }),
+      ...(image.version === undefined ? {} : { version: image.version }),
+      linkedDocuments: documentsByImage.get(image.name)?.toSorted((left, right) => left.localeCompare(right)) ?? [],
+    }))
+  return { tags, images, markdownFiles: admitted.length, skippedFiles, skippedImages, incomplete }
 }
 
 /**
@@ -228,15 +331,89 @@ export async function handleKnowledgeCatalog(ctx: Context, request: Request): Pr
   }
 }
 
+function safeImagePath(path: string): boolean {
+  return path !== '' && !path.startsWith('/') && !path.includes('\\') && !path.includes('\0')
+    && path.split('/').every(part => part !== '' && part !== '.' && part !== '..')
+}
+
+/**
+ * Serve one catalogued Workspace image through the authenticated Connection boundary.
+ * @param ctx Host context exposing Workspace files and the shared filesystem service.
+ * @param request Authenticated GET or HEAD request carrying a Session and relative path.
+ * @param maxBytes Inclusive complete-image read cap.
+ * @returns Versioned image response, redirect, or a bounded public error response.
+ */
+export async function handleKnowledgeImage(
+  ctx: Context,
+  request: Request,
+  maxBytes = DEFAULT_LIMITS.maxImageBytes,
+): Promise<Response> {
+  const fail = (status: number, message: string): Response =>
+    new Response(request.method === 'HEAD' ? null : message, { status, headers: IMAGE_NO_STORE })
+  const parameters = new URL(request.url).searchParams
+  const sessionId = parameters.get('sessionId')
+  const path = parameters.get('path')
+  const extension = path === null ? undefined : imageExtension(path)
+  if (sessionId === null || sessionId === '' || path === null || extension === undefined || !safeImagePath(path)) {
+    return fail(400, 'Invalid Knowledge image address.')
+  }
+  try {
+    const scope = await ctx.workspaceFiles.scopeOf(sessionId as SessionId, request.signal)
+    if (scope === undefined) return fail(404, 'Session workspace unavailable.')
+    const target = await ctx.fs.resolve(path, { cwd: scope.workspaceRoot, signal: request.signal })
+    const info = await ctx.fs.stat(target, request.signal)
+    if (info === undefined) return fail(404, 'Image unavailable.')
+    if (info.type !== 'file') return fail(403, 'Image is not a regular file.')
+    if (info.size !== undefined && info.size > maxBytes) return fail(413, 'Image exceeds byte limit.')
+    if (parameters.get('v') !== info.version) {
+      return new Response(null, {
+        status: 302,
+        headers: { ...IMAGE_NO_STORE, Location: knowledgeImageUrl(sessionId as SessionId, path, info.version) },
+      })
+    }
+    const headers: Record<string, string> = { ...IMAGE_VERSIONED, 'Content-Type': IMAGE_CONTENT_TYPES[extension] }
+    if (request.method === 'HEAD') {
+      if (info.size !== undefined) headers['Content-Length'] = String(info.size)
+      return new Response(null, { headers })
+    }
+    const bytes = await ctx.fs.readBytes(target, request.signal, maxBytes)
+    headers['Content-Length'] = String(bytes.byteLength)
+    return new Response(bytes.slice(), { headers })
+  } catch (error: unknown) {
+    request.signal.throwIfAborted()
+    const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+      ? error.code
+      : undefined
+    if (code !== undefined) {
+      const status: Readonly<Record<string, number>> = {
+        FS_NOT_FOUND: 404,
+        FS_NOT_REGULAR_FILE: 403,
+        FS_PERMISSION_DENIED: 403,
+        FS_SANDBOX_DENIED: 403,
+        FS_TOO_LARGE: 413,
+        FS_ABORTED: 499,
+      }
+      return fail(status[code] ?? 500, 'Knowledge image unavailable.')
+    }
+    return fail(500, 'Knowledge image unavailable.')
+  }
+}
+
 /**
  * Register the catalog route inside Connection's authentication fence.
  * @param ctx Host context that owns the route lifecycle.
  */
 export function registerKnowledgeCatalog(ctx: Context): void {
-  ctx.connection.fetch.register({
+  ctx.effect(() => ctx.connection.fetch.register({
     path: KNOWLEDGE_CATALOG_PATH,
     methods: ['GET'],
     requestBody: 'buffered',
     fetch: request => handleKnowledgeCatalog(ctx, request),
-  })
+  }), 'ui-knowledge: catalog route')
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: KNOWLEDGE_IMAGE_PATH,
+    methods: ['GET', 'HEAD'],
+    requestBody: 'buffered',
+    fetch: request => handleKnowledgeImage(ctx, request),
+  }), 'ui-knowledge: image route')
 }
