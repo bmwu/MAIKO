@@ -3,35 +3,35 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-agent-preset/README.md
 /:
-  en: 2b2038621277bdb1
-  zh: 779ebb25c83880c7
+  en: ba94f5a913ad9f84
+  zh: c2954314c48e7b44
 /deepseek-ai-dsh-client-ui-agent-preset:
   en: e1743eaa8f8847d0
   zh: 8cf1ba5beb7ad8ed
 /deepseek-ai-dsh-client-ui-agent-preset/summary:
-  en: a915307d88dfe2b1
-  zh: 4f96d3aebaea6389
+  en: 18d79b56e389d4b7
+  zh: b172837029c5c3c7
 /deepseek-ai-dsh-client-ui-agent-preset/table-of-contents:
   en: d152484eb41ac6b4
   zh: b3ad7867f23dad1c
 /deepseek-ai-dsh-client-ui-agent-preset/use-this-package:
-  en: 52662943119f6197
-  zh: f665b91b926a7a9d
+  en: 6738202c8f83ccb4
+  zh: 0ed9d7ca34a3875e
 /deepseek-ai-dsh-client-ui-agent-preset/understand-the-implementation:
-  en: 5cf9c134cc08fa42
-  zh: c089a88710164000
+  en: 893183787b1826df
+  zh: 3a0d0a6911323e19
 /deepseek-ai-dsh-client-ui-agent-preset/further-exploration:
   en: bbae8d79844bc481
   zh: 4302107fd1f460e6
 /deepseek-ai-dsh-client-ui-agent-preset/model-experience:
-  en: a8b5063709559f43
-  zh: b40f5bbfc1ea6943
+  en: 9c0b5116b9cdbf9e
+  zh: e8ecafd1f82b428c
 /deepseek-ai-dsh-client-ui-agent-preset/model-experience/kv-cache-effect:
   en: 84337348bae0f123
   zh: 513ebeaf0dcb5c56
 /deepseek-ai-dsh-client-ui-agent-preset/known-limitations-and-deferred-work:
-  en: 699574fd2fec4b12
-  zh: 6fac04635b06f1bf
+  en: 22f7ed961286fb65
+  zh: 70f3341d6cc07709
 /deepseek-ai-dsh-client-ui-agent-preset/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

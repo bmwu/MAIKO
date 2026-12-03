@@ -310,6 +310,107 @@
   justify-self: end;
 }
 
+.runtimeCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 16px;
+  padding: 14px 16px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.runtimeIdentity {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.runtimeText {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.runtimeRoute {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runtimeSession,
+.runtimeReasoning,
+.runtimeCatalog {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.runtimeBadge {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  corner-shape: round;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.runtimeBadge[data-routable='true'] {
+  border-color: var(--dsw-alias-state-success-primary);
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.runtimeBadge[data-routable='false'] {
+  border-color: var(--dsw-alias-state-warn-primary);
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.runtimeReasoning,
+.runtimeCatalog,
+.runtimeFailures {
+  grid-column: 1 / -1;
+}
+
+.runtimeFailures {
+  color: var(--dsw-alias-state-warn-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.runtimeFailures summary {
+  cursor: pointer;
+}
+
+.runtimeFailures ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.runtimeFailures li {
+  display: flex;
+  flex-direction: column;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.runtimeAction {
+  grid-column: 2;
+  justify-self: end;
+}
+
 @media (max-width: 767px) {
   .page {
     padding: 24px 20px 40px;
@@ -339,5 +440,23 @@
 
   .teamStats {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .runtimeCard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .runtimeIdentity {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .runtimeBadge {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .runtimeAction {
+    grid-column: 1;
+    justify-self: start;
   }
 }

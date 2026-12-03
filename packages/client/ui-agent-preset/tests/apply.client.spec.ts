@@ -160,6 +160,13 @@ async function bench(options: {
   const remote = new TestRemote(ctx, { settings, skills })
   const openResource = vi.fn()
   ctx.provide('sidebarRight', { openResource } as never)
+  const loadRuntime = vi.fn(async () => ({
+    current: { provider: 'deepseek', model: 'chat' }, routable: true,
+    groups: [{ id: 'deepseek', name: 'DeepSeek', models: [{ id: 'chat', name: 'Chat' }] }],
+    failures: [], status: 'ready' as const, pending: null, error: null,
+  }))
+  const modelDirectories = { directoryFor: vi.fn(() => ({ load: loadRuntime })) }
+  ctx.provide('modelDirectories', modelDirectories as never)
   // The roster and the switch are the AgentPresets Remote namespace; the
   // shared double carries no generated namespaces, so this spec stages its
   // own. Registered twice on purpose: the nested key satisfies the plugin's
@@ -210,6 +217,7 @@ async function bench(options: {
   return {
     ctx, slots: ctx.get('slots') as SlotRegistry, calls, moveDefault, remote, layout,
     settingsRosterStarted: settingsRosterStarted.promise, setDeveloperTools, skills, openResource,
+    modelDirectories, loadRuntime,
   }
 }
 
@@ -369,7 +377,7 @@ describe('ui-agent-preset apply', () => {
   it('declares the services it uses', () => {
     expect(inject).toEqual([
       'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'configForms', 'uiResponsive',
-      'layout', 'remote.skills', 'sidebarRight',
+      'layout', 'remote.skills', 'sidebarRight', 'modelDirectories',
     ])
   })
 
@@ -418,7 +426,7 @@ describe('ui-agent-preset apply', () => {
   })
 
   it('uses the Session Skill Remote and opens only provider-owned Skill sources', async () => {
-    const { ctx, slots, skills, openResource, layout } = await bench()
+    const { ctx, slots, skills, openResource, layout, modelDirectories, loadRuntime } = await bench()
     const sessionId = brandString<SessionId>('skills')
     ctx.provide('sessions', sessionsDouble(ctx, {
       current: 'skills', byId: { skills: { id: 'skills', blank: false } },
@@ -433,6 +441,17 @@ describe('ui-agent-preset apply', () => {
     })
     await expect(panelFace.listSkills(sessionId, new AbortController().signal))
       .rejects.toThrow('gateway/internal: catalog offline')
+    await expect(panelFace.loadRuntime(sessionId, new AbortController().signal)).resolves.toMatchObject({
+      current: { provider: 'deepseek', model: 'chat' }, routable: true,
+    })
+    const cancelled = new AbortController()
+    cancelled.abort(new Error('cancelled runtime read'))
+    await expect(panelFace.loadRuntime(sessionId, cancelled.signal)).rejects.toThrow('cancelled runtime read')
+    await expect(panelFace.loadRuntime(sessionId, { aborted: true, reason: undefined } as AbortSignal))
+      .rejects.toThrow('runtime catalog read cancelled')
+    expect(modelDirectories.directoryFor).toHaveBeenCalledTimes(3)
+    expect(modelDirectories.directoryFor).toHaveBeenLastCalledWith(sessionId)
+    expect(loadRuntime).toHaveBeenCalledTimes(3)
     panelFace.openSkill(sessionId, { name: 'virtual', description: 'No source', modelInvocable: true })
     expect(openResource).not.toHaveBeenCalled()
     panelFace.openSkill(sessionId, {

@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-ai-runtime-overview.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-ai-runtime-overview.md
+/agent-note-maiko-exposes-the-selected-session-runtime:
+  en: 31c2049f974f2f7e
+  zh: 6f3914f2a2197cf5
+/agent-note-maiko-exposes-the-selected-session-runtime/problem:
+  en: 4c7c996a35866102
+  zh: 25d021688c0851ae
+/agent-note-maiko-exposes-the-selected-session-runtime/decision:
+  en: dd8d315d38502ddc
+  zh: 96a0e167fb974958
+/agent-note-maiko-exposes-the-selected-session-runtime/alternatives-considered:
+  en: b3cbd6f5b7932417
+  zh: c03c649ea003491c
+/agent-note-maiko-exposes-the-selected-session-runtime/verification:
+  en: 4794256c8c0e3daa
+  zh: a1f06ad4c713989b
+/agent-note-maiko-exposes-the-selected-session-runtime/consequences:
+  en: 1586e369e4595acb
+  zh: 65e0f7321dcc5ddf

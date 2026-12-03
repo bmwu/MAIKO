@@ -54,6 +54,13 @@ describe('real Loader composition', () => {
     } as never)
     const layout = { selectPanel: vi.fn() }
     runtime.ctx.provide('layout', layout as never)
+    const modelDirectories = { directoryFor: vi.fn(() => ({ load: vi.fn(async () => ({
+      current: { provider: 'deepseek', model: 'reasoner', reasoningEffort: 'high' },
+      retainedEffort: '高', routable: true, status: 'ready' as const, pending: null, error: null,
+      groups: [{ id: 'deepseek', name: 'DeepSeek', models: [{ id: 'reasoner', name: 'Reasoner' }] }],
+      failures: [],
+    })) })) }
+    runtime.ctx.provide('modelDirectories', modelDirectories as never)
     const pluginNavigation = { openBundle: vi.fn(), openList: vi.fn() }
     runtime.ctx.provide('pluginNavigation', pluginNavigation)
     const openResource = vi.fn()
@@ -136,7 +143,10 @@ describe('real Loader composition', () => {
     expect(openResource).toHaveBeenCalledWith(expect.stringContaining('dsh-resource://file/session/skill-session/'))
     expect(panel.view.getByText('已开启')).toBeTruthy()
     expect(panel.view.getByText('进行中')).toBeTruthy()
-    panel.view.getByRole('button', { name: '打开会话' }).click()
+    expect(await panel.view.findByText('DeepSeek · Reasoner')).toBeTruthy()
+    expect(panel.view.getByText('可用')).toBeTruthy()
+    expect(modelDirectories.directoryFor).toHaveBeenCalledWith(sessionId)
+    panel.view.getAllByRole('button', { name: '打开会话' })[0]!.click()
     expect(layout.selectPanel).toHaveBeenCalledWith(null)
     panel.view.getByRole('button', { name: '管理记忆' }).click()
     expect(pluginNavigation.openBundle).toHaveBeenCalledWith('@maiko/hindsight-memory')

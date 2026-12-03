@@ -38,6 +38,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 // Type-only: pulls the Workspace UI navigation service merge (ctx.uiWorkspace).
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+// Type-only: pulls the canonical per-Session model directory service.
+import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-plugin-manager/types'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { AgentPresetLabel } from './AgentPresetLabel.tsx'
@@ -74,7 +76,7 @@ export { AGENT_PRESET_SETTINGS_NS, writeDefaultPreset } from './settings-store.t
 /** Required services (cordis fiber inject); `uiResponsive` owns the hero chip's `useMediaQuery` prop. */
 export const inject = [
   'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'configForms', 'uiResponsive', 'layout',
-  'remote.skills', 'sidebarRight',
+  'remote.skills', 'sidebarRight', 'modelDirectories',
 ]
 
 /** Global MAIKO destination backed by the existing Agent preset settings section. */
@@ -328,6 +330,11 @@ export function apply(ctx: ClientContext): void {
         const result = await ctx.remote.skills.list({ sessionId }, signal)
         if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`)
         return result.value.skills
+      },
+      loadRuntime: async (sessionId, signal) => {
+        const directory = await ctx.modelDirectories.directoryFor(sessionId).load()
+        if (signal.aborted) throw signal.reason ?? new Error('runtime catalog read cancelled')
+        return directory
       },
       openSkill: (sessionId: SessionId, skill: SkillEntry) => {
         if (skill.path === undefined) return

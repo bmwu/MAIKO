@@ -5,8 +5,10 @@ import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/c
 import type { SkillEntry } from '@deepseek-ai/dsh-api-remotes/client'
 import type { TeamProjection } from '@deepseek-ai/dsh-agent-team/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import {
-  Button, IconDatabaseOutlineMedium, IconSkillOutlineMedium, IconUsersOutlineRegular, PluginArtworkSubagent,
+  Button, IconDatabaseOutlineMedium, IconHubOutlineMedium, IconSkillOutlineMedium, IconUsersOutlineRegular,
+  PluginArtworkSubagent,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -32,6 +34,7 @@ export interface AgentPresetPanelInjected {
   readonly close: () => void
   readonly openBundle: (packageName: string) => void
   readonly listSkills: (sessionId: SessionId, signal: AbortSignal) => Promise<readonly SkillEntry[]>
+  readonly loadRuntime: (sessionId: SessionId, signal: AbortSignal) => Promise<ModelDirectoryState>
   readonly openSkill: (sessionId: SessionId, skill: SkillEntry) => void
   readonly openConversation: (sessionId: SessionId) => void
 }
@@ -48,6 +51,14 @@ type SkillCatalogState =
   | { readonly phase: 'failed'; readonly skills: readonly SkillEntry[]; readonly error: string }
 
 const EMPTY_SKILLS: SkillCatalogState = { phase: 'idle', skills: [], error: null }
+
+type RuntimeCatalogState =
+  | { readonly phase: 'idle'; readonly directory: null; readonly error: null }
+  | { readonly phase: 'loading'; readonly directory: null; readonly error: null }
+  | { readonly phase: 'ready'; readonly directory: ModelDirectoryState; readonly error: null }
+  | { readonly phase: 'failed'; readonly directory: null; readonly error: string }
+
+const EMPTY_RUNTIME: RuntimeCatalogState = { phase: 'idle', directory: null, error: null }
 
 interface TeamCounts {
   readonly pending: number
@@ -66,7 +77,7 @@ function teamCounts(team: TeamProjection): TeamCounts {
 /** Render Agent presets and the source-backed memory, Skills, and native CLI entry points. */
 export function AgentPresetPanel({
   close, openBundle, renderFactorySlot, useSessions, useSkillCatalogRevision,
-  listSkills, openSkill, openConversation, t,
+  listSkills, loadRuntime, openSkill, openConversation, t,
 }: AgentPresetPanelProps): ReactNode {
   const selectedSession = useSessions(state => Object.values(state.byId)
     .find(session => (session.retainedBy.mainView ?? 0) > 0))
@@ -79,6 +90,8 @@ export function AgentPresetPanel({
   const [skillCatalog, setSkillCatalog] = useState<SkillCatalogState>(EMPTY_SKILLS)
   const [skillQuery, setSkillQuery] = useState('')
   const [skillRetry, setSkillRetry] = useState(0)
+  const [runtimeCatalog, setRuntimeCatalog] = useState<RuntimeCatalogState>(EMPTY_RUNTIME)
+  const [runtimeRetry, setRuntimeRetry] = useState(0)
 
   useEffect(() => {
     setSkillQuery('')
@@ -94,6 +107,20 @@ export function AgentPresetPanel({
     })
     return () => { abort.abort() }
   }, [listSkills, sessionId, skillCatalogRevision, skillRetry])
+
+  useEffect(() => {
+    if (sessionId === undefined) { setRuntimeCatalog(EMPTY_RUNTIME); return }
+    const abort = new AbortController()
+    setRuntimeCatalog({ phase: 'loading', directory: null, error: null })
+    void loadRuntime(sessionId, abort.signal).then((directory) => {
+      if (!abort.signal.aborted) setRuntimeCatalog({ phase: 'ready', directory, error: null })
+    }).catch((error: unknown) => {
+      if (!abort.signal.aborted) setRuntimeCatalog({
+        phase: 'failed', directory: null, error: error instanceof Error ? error.message : String(error),
+      })
+    })
+    return () => { abort.abort() }
+  }, [loadRuntime, sessionId, runtimeRetry])
 
   const visibleSkills = useMemo(() => {
     const query = skillQuery.trim().toLocaleLowerCase()
@@ -130,6 +157,51 @@ export function AgentPresetPanel({
       </li>)}
     </ul>}
   </>
+
+  let runtimeBody: ReactNode
+  if (sessionId === undefined) runtimeBody = <p className={css.skillNotice}>{t('runtimeNoSession')}</p>
+  else if (runtimeCatalog.phase === 'idle' || runtimeCatalog.phase === 'loading') {
+    runtimeBody = <p className={css.skillNotice}>{t('runtimeLoading')}</p>
+  } else if (runtimeCatalog.phase === 'failed') runtimeBody = <div className={css.skillFailure} role="alert">
+    <span>{t('runtimeFailed', { message: runtimeCatalog.error })}</span>
+    <Button variant="outline" size="sm" onClick={() => { setRuntimeRetry(value => value + 1) }}>{t('runtimeRetry')}</Button>
+  </div>
+  else {
+    const { directory } = runtimeCatalog
+    const current = directory.current
+    const provider = current === null ? undefined : directory.groups.find(group => group.id === current.provider)
+    const model = current === null ? undefined : provider?.models.find(item => item.id === current.model)
+    const modelCount = directory.groups.reduce((count, group) => count + group.models.length, 0)
+    const reasoningEffort = directory.retainedEffort ?? current?.reasoningEffort
+    const routeStatus = directory.routable === true ? 'runtimeRoutable'
+      : directory.routable === false ? 'runtimeUnroutable' : 'runtimeChecking'
+    runtimeBody = <div className={css.runtimeCard}>
+      <div className={css.runtimeIdentity}>
+        <span className={css.teamArtwork} aria-hidden="true"><IconHubOutlineMedium size={22} /></span>
+        <span className={css.runtimeText}>
+          <strong className={css.runtimeRoute}>{current === null
+            ? t('runtimeUnresolved')
+            : `${provider?.name ?? current.provider} · ${model?.name ?? current.model}`}</strong>
+          <span className={css.runtimeSession}>{selectedSession?.displayTitle}</span>
+        </span>
+        <span className={css.runtimeBadge} data-routable={directory.routable}>{t(routeStatus)}</span>
+      </div>
+      {reasoningEffort === undefined ? null : <p className={css.runtimeReasoning}>
+        {t('runtimeReasoning', { effort: reasoningEffort })}
+      </p>}
+      <p className={css.runtimeCatalog}>{t('runtimeCatalogSummary', {
+        providers: String(directory.groups.length), models: String(modelCount),
+      })}</p>
+      {directory.failures.length === 0 ? null : <details className={css.runtimeFailures}>
+        <summary>{t('runtimeProviderFailures', { count: String(directory.failures.length) })}</summary>
+        <ul>{directory.failures.map(failure => <li key={failure.id}>
+          <strong>{failure.name}</strong><span>{failure.message}</span>
+        </li>)}</ul>
+      </details>}
+      <Button className={css.runtimeAction} variant="outline" size="sm"
+        onClick={() => { openConversation(sessionId) }}>{t('runtimeOpen')}</Button>
+    </div>
+  }
 
   const teamCount = team === undefined ? undefined : teamCounts(team)
   let teamBody: ReactNode
@@ -198,6 +270,13 @@ export function AgentPresetPanel({
         <p className={css.sectionIntro}>{t('teamIntro')}</p>
       </div>
       {teamBody}
+    </section>
+    <section className={css.cliSection} aria-labelledby="maiko-ai-runtime-heading">
+      <div className={css.sectionHeader}>
+        <h2 id="maiko-ai-runtime-heading" className={css.sectionTitle}>{t('runtimeHeading')}</h2>
+        <p className={css.sectionIntro}>{t('runtimeIntro')}</p>
+      </div>
+      {runtimeBody}
     </section>
     <section className={css.cliSection} aria-labelledby="maiko-ai-cli-heading">
       <div className={css.sectionHeader}>

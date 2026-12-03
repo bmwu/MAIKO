@@ -20,10 +20,18 @@ const copy: Record<string, string> = {
   teamLoading: 'Loading Team', teamEnabledDescription: 'Team enabled', teamDisabledDescription: 'Team disabled',
   teamOn: 'On', teamOff: 'Off', teamPending: 'Pending', teamActive: 'In progress', teamCompleted: 'Completed',
   teamFailed: 'Board warning: {message}',
+  runtimeHeading: 'Runtime', runtimeIntro: 'Runtime intro', runtimeNoSession: 'Select a Runtime conversation',
+  runtimeLoading: 'Loading Runtime', runtimeFailed: 'Runtime failed: {message}', runtimeRetry: 'Retry Runtime',
+  runtimeUnresolved: 'Unresolved route', runtimeRoutable: 'Available', runtimeUnroutable: 'Unavailable',
+  runtimeChecking: 'Checking', runtimeReasoning: 'Reasoning: {effort}',
+  runtimeCatalogSummary: '{providers} providers / {models} models', runtimeProviderFailures: '{count} provider failures',
+  runtimeOpen: 'Open runtime conversation',
 }
 
 const t = (key: string, params?: Record<string, string>) => (copy[key] ?? key)
   .replace('{name}', params?.['name'] ?? '').replace('{message}', params?.['message'] ?? '')
+  .replace('{effort}', params?.['effort'] ?? '').replace('{providers}', params?.['providers'] ?? '')
+  .replace('{models}', params?.['models'] ?? '').replace('{count}', params?.['count'] ?? '')
 
 function sessionsHook(state: SessionListState): AgentPresetPanelProps['useSessions'] {
   return function select<S>(selector: (value: SessionListState) => S): S {
@@ -42,7 +50,11 @@ function panelProps(overrides: Partial<AgentPresetPanelProps> = {}): AgentPreset
       <button type="button" onClick={props.close}>{props.id}</button>),
     useSessions: sessionsHook(sessions),
     useSkillCatalogRevision: selector => selector(0),
-    listSkills: vi.fn(async () => []), openSkill: vi.fn(), openConversation: vi.fn(), t,
+    listSkills: vi.fn(async () => []),
+    loadRuntime: vi.fn(async () => ({
+      current: null, routable: null, groups: [], failures: [], status: 'ready', pending: null, error: null,
+    })),
+    openSkill: vi.fn(), openConversation: vi.fn(), t,
     ...overrides,
   } as AgentPresetPanelProps
 }
@@ -60,8 +72,10 @@ it('renders the canonical Agent preset section and forwards its leave action', (
   expect(screen.getByRole('heading', { name: 'AI CLIs' })).toBeDefined()
   expect(screen.getByRole('heading', { name: 'Skills' })).toBeDefined()
   expect(screen.getByRole('heading', { name: 'Agent Teams' })).toBeDefined()
+  expect(screen.getByRole('heading', { name: 'Runtime' })).toBeDefined()
   expect(screen.getByText('Select a conversation')).toBeDefined()
   expect(screen.getByText('Select a Team conversation')).toBeDefined()
+  expect(screen.getByText('Select a Runtime conversation')).toBeDefined()
   expect(screen.getAllByText('CLI description')).toHaveLength(2)
   screen.getByRole('button', { name: 'Manage memory' }).click()
   expect(props.openBundle).toHaveBeenCalledWith('@maiko/hindsight-memory')
@@ -128,6 +142,82 @@ it('keeps Team loading, disabled, and child ownership states source-aligned', ()
   expect(screen.getByText('Root-managed')).toBeDefined()
   screen.getByRole('button', { name: 'Open conversation' }).click()
   expect(openConversation).toHaveBeenCalledExactlyOnceWith(sessionId)
+})
+
+it('renders the selected conversation runtime from the canonical model directory', async () => {
+  const sessionId = 'session-runtime' as never
+  const loadRuntime = vi.fn(async () => ({
+    current: { provider: 'deepseek', model: 'reasoner', reasoningEffort: 'high' },
+    retainedEffort: 'High', routable: true, status: 'ready' as const, pending: null, error: null,
+    groups: [{ id: 'deepseek', name: 'DeepSeek', models: [{ id: 'reasoner', name: 'Reasoner' }] }, {
+      id: 'local', name: 'Local', models: [{ id: 'small', name: 'Small' }, { id: 'large', name: 'Large' }],
+    }],
+    failures: [{ id: 'offline', name: 'Offline Provider', message: 'catalog offline' }],
+  }))
+  const openConversation = vi.fn()
+  render(<AgentPresetPanel {...panelProps({
+    useSessions: sessionsHook({
+      ids: [sessionId], phase: 'ready', projectionsBySession: {},
+      byId: { [sessionId]: { id: sessionId, displayTitle: 'Runtime task', running: false, blank: false, updatedAt: 1, retainedBy: { mainView: 1 } } },
+    }),
+    loadRuntime, openConversation,
+  } as never)} />)
+
+  expect(await screen.findByText('DeepSeek · Reasoner')).toBeDefined()
+  const section = screen.getByRole('heading', { name: 'Runtime' }).closest('section')
+  if (section === null) throw new Error('Runtime section missing')
+  expect(within(section).getByText('Runtime task')).toBeDefined()
+  expect(within(section).getByText('Available')).toBeDefined()
+  expect(within(section).getByText('Reasoning: High')).toBeDefined()
+  expect(within(section).getByText('2 providers / 3 models')).toBeDefined()
+  expect(within(section).getByText('1 provider failures')).toBeDefined()
+  expect(loadRuntime).toHaveBeenCalledWith(sessionId, expect.any(AbortSignal))
+  within(section).getByRole('button', { name: 'Open runtime conversation' }).click()
+  expect(openConversation).toHaveBeenCalledExactlyOnceWith(sessionId)
+})
+
+it('keeps runtime failure retryable and reports an unroutable saved selection', async () => {
+  const sessionId = 'session-runtime-retry' as never
+  const loadRuntime = vi.fn()
+    .mockRejectedValueOnce(new Error('catalog disconnected'))
+    .mockRejectedValueOnce('transport disconnected')
+    .mockResolvedValueOnce({
+      current: { provider: 'removed', model: 'old-model', reasoningEffort: 'max' }, routable: false,
+      groups: [], failures: [], status: 'ready', pending: null, error: null,
+    })
+  render(<AgentPresetPanel {...panelProps({
+    useSessions: sessionsHook({
+      ids: [sessionId], phase: 'ready', projectionsBySession: {},
+      byId: { [sessionId]: { id: sessionId, displayTitle: 'Saved route', running: false, blank: false, updatedAt: 1, retainedBy: { mainView: 1 } } },
+    }),
+    loadRuntime,
+  } as never)} />)
+
+  expect((await screen.findByRole('alert')).textContent).toContain('Runtime failed: catalog disconnected')
+  screen.getByRole('button', { name: 'Retry Runtime' }).click()
+  expect((await screen.findByRole('alert')).textContent).toContain('Runtime failed: transport disconnected')
+  screen.getByRole('button', { name: 'Retry Runtime' }).click()
+  expect(await screen.findByText('removed · old-model')).toBeDefined()
+  expect(screen.getByText('Unavailable')).toBeDefined()
+  expect(screen.getByText('Reasoning: max')).toBeDefined()
+  expect(loadRuntime).toHaveBeenCalledTimes(3)
+})
+
+it('ignores a Runtime failure that settles after the selected view unmounts', async () => {
+  const sessionId = 'session-runtime-late' as never
+  const pending = Promise.withResolvers<never>()
+  const view = render(<AgentPresetPanel {...panelProps({
+    useSessions: sessionsHook({
+      ids: [sessionId], phase: 'ready', projectionsBySession: {},
+      byId: { [sessionId]: { id: sessionId, displayTitle: 'Late runtime', running: false, blank: false, updatedAt: 1, retainedBy: { mainView: 1 } } },
+    }),
+    loadRuntime: vi.fn(() => pending.promise),
+  } as never)} />)
+
+  expect(screen.getByText('Loading Runtime')).toBeDefined()
+  view.unmount()
+  await act(async () => { pending.reject(new Error('late runtime failure')); await Promise.resolve() })
+  expect(screen.queryByText(/late runtime failure/)).toBeNull()
 })
 
 it('loads, filters, labels, and opens the selected conversation Skill catalog', async () => {
