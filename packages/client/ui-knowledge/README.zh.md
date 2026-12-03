@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-按知识目录树、派生标签目录或图片画廊浏览当前 Session 的工作区，并在可编辑、可预览的标签页中打开 Markdown 文件。保存只替换编辑器加载过的版本，因此外部修改会被报告，而不会被覆盖。MAIKO 的文档优先工作流应选择此界面；需要浏览其他资源时，使用现有文件页。
+按知识目录树、派生标签目录或图片画廊浏览当前 Session 的工作区，并在可编辑、可预览的标签页中新建或打开 Markdown 文件。保存只替换编辑器加载过的版本，因此外部修改会被报告，而不会被覆盖。MAIKO 的文档优先工作流应选择此界面；需要浏览其他资源时，使用现有文件页。
 
 ## 目录
 
@@ -28,6 +28,8 @@ kind: "package-reference"
 MAIKO Web bundle 无配置字段地挂载此客户端插件。知识目的地跟随主视图保留的 Session，并在导航行下显示其工作区。
 
 ### 打开和编辑文档
+
+点击知识视图旁的加号可以新建文档。输入工作区相对路径；末级名称没有扩展名时自动补 `.md`，绝对路径、`..`、空路径段和非 Markdown 扩展名会被拒绝。创建通过 Host 的原子 `createIfAbsent` 边界完成，因此已有条目或并发创建者都不会被覆盖。空文档创建成功后会立即在独立编辑标签页中打开，并从工作区根刷新目录树。
 
 目录每次展开一层。Markdown 文件（`.md` 与 `.markdown`，不区分大小写）在独立标签页中打开；其他条目仍然可见，但不能在此编辑器中打开。文档打开后直接进入编辑态，Command/Ctrl+S 或“保存”按钮会写入完整 UTF-8 文本。“预览”使用 DSH 共享的安全 Markdown 渲染器直接渲染当前草稿，不要求先保存。每个标签页独立保留编辑/预览选择，切换标签不会丢失。Markdown 相对图片按源文档所在目录解析，并通过已有认证文件路由加载；不支持或格式错误的地址不会被重写。
 
@@ -61,7 +63,7 @@ MAIKO Web bundle 无配置字段地挂载此客户端插件。知识目的地跟
 <details>
 <summary>实现细节 — 点击展开</summary>
 
-一个控制器在插件生命周期内管理标签页状态和每个标签页的编辑/预览选择。侧边栏上下文通过 `workspaceFiles.list` 读取直接子级，并把展示委托给 `sidebar.files.tree`。“标签”和“图片”视图从 [Host 目录](src/catalog.ts)请求一个 Session 作用域快照，校验[线协议](src/catalog-types.ts)，再通过同一个控制器打开关联 Markdown 路径。Host 图片路由会再次解析选中的 Session，检查相对图片路径与字节上限，然后先重定向到当前不可变文件系统版本，再提供图片字节。打开 Markdown 行会通过 `readBytes` 读取准确字节；主面板编辑解码后的文本，通过 `MarkdownText` 预览草稿，并通过带比较并交换版本保护的 `writeText` 保存。[控制器](src/client/controller.ts)、[侧栏视图](src/client/KnowledgeContext.tsx)、[编辑器与预览](src/client/KnowledgePanel.tsx)和[注册](src/client/index.ts)分别拥有准确行为。
+一个控制器在插件生命周期内管理标签页状态和每个标签页的编辑/预览选择。侧边栏上下文通过 `workspaceFiles.list` 读取直接子级，通过 `workspaceFiles.createText` 新建文档，并把目录树展示委托给 `sidebar.files.tree`。“标签”和“图片”视图从 [Host 目录](src/catalog.ts)请求一个 Session 作用域快照，校验[线协议](src/catalog-types.ts)，再通过同一个控制器打开关联 Markdown 路径。Host 图片路由会再次解析选中的 Session，检查相对图片路径与字节上限，然后先重定向到当前不可变文件系统版本，再提供图片字节。打开 Markdown 行会通过 `readBytes` 读取准确字节；主面板编辑解码后的文本，通过 `MarkdownText` 预览草稿，并通过带比较并交换版本保护的 `writeText` 保存。[控制器](src/client/controller.ts)、[侧栏视图](src/client/KnowledgeContext.tsx)、[编辑器与预览](src/client/KnowledgePanel.tsx)和[注册](src/client/index.ts)分别拥有准确行为。
 
 </details>
 
@@ -92,7 +94,7 @@ MAIKO Web bundle 无配置字段地挂载此客户端插件。知识目的地跟
 
 - **仅编辑 Markdown。**非 Markdown 文件仍显示在目录树中，但需要使用已有预览与文件界面。
 - **一个 Session 工作区。**目录树跟随主视图保留的 Session；它不能选择独立 vault，也不能浏览该工作区之上。
-- **源码编辑加预览。**界面不提供富文本原位编辑、重命名、创建、删除或移动操作。图片画廊只读；在 DSH 提供受保护的二进制修改与删除 seam 之前，上传、选择与批量删除保持延后。
+- **源码编辑加预览。**界面不提供富文本原位编辑、重命名、删除或移动操作。图片画廊只读；在 DSH 提供受保护的二进制修改与删除 seam 之前，上传、选择与批量删除保持延后。
 - **按需派生目录。**标签、图片元数据与关联文档在首次使用、显式刷新或 Session 切换时重建。它不是 Hylo 的持久化 SQLite 与 watcher 索引，因此成功快照打开后不会跟随外部修改。扫描上限为 20,000 个条目、5,000 篇 Markdown、每篇 Markdown 2 MiB、总纳入 Markdown 64 MiB、2,000 张图片、每张展示图片 10 MiB；界面会报告遗漏。
 - **不自动合并。**版本过期的保存会保留草稿并要求用户重新打开；它不会合并外部修改。
 

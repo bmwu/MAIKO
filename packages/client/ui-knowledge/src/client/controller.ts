@@ -37,7 +37,7 @@ export interface KnowledgeState {
 }
 
 /** File operations the knowledge editor performs. */
-export type KnowledgeFilesRemote = Pick<ClientRemote['workspaceFiles'], 'readBytes' | 'writeText'>
+export type KnowledgeFilesRemote = Pick<ClientRemote['workspaceFiles'], 'createText' | 'readBytes' | 'writeText'>
 
 /** Input from a Session-backed file tree. */
 export interface OpenKnowledgeDocument {
@@ -46,9 +46,16 @@ export interface OpenKnowledgeDocument {
   readonly path: string
 }
 
+/** Input for one collision-safe Markdown document creation. */
+export interface CreateKnowledgeDocument extends OpenKnowledgeDocument {
+  /** Complete initial document text. */
+  readonly text: string
+}
+
 /** Business face injected into both knowledge components. */
 export interface KnowledgeInjected {
   readonly open: (input: OpenKnowledgeDocument) => void
+  readonly create: (input: CreateKnowledgeDocument) => Promise<KnowledgeFailure | undefined>
   readonly select: (id: string) => void
   readonly setMode: (id: string, mode: KnowledgeTabMode) => void
   readonly update: (id: string, text: string) => void
@@ -79,6 +86,23 @@ export function isMarkdownPath(path: string): boolean {
   return /\.(?:md|markdown)$/iu.test(path)
 }
 
+/**
+ * Normalize a user-entered workspace-relative Markdown path.
+ * A bare filename gains `.md`; absolute paths, traversal and other extensions are refused.
+ * @param input - User-entered workspace-relative path or bare document name.
+ * @returns Normalized Markdown path, or undefined when the input is unsafe or unsupported.
+ */
+export function normalizeKnowledgeDocumentPath(input: string): string | undefined {
+  const path = input.trim().replaceAll('\\', '/')
+  if (path.length === 0 || path.includes('\u0000') || path.startsWith('/') || /^[a-z][a-z\d+.-]*:/iu.test(path)) return undefined
+  const segments = path.split('/')
+  if (segments.some(segment => segment.length === 0 || segment === '.' || segment === '..' || segment === '~')) return undefined
+  const name = path.slice(path.lastIndexOf('/') + 1)
+  if (isMarkdownPath(name)) return path
+  if (name.includes('.')) return undefined
+  return `${path}.md`
+}
+
 function titleOf(path: string): string {
   const normalized = path.replace(/\\/gu, '/')
   return normalized.slice(normalized.lastIndexOf('/') + 1) || path
@@ -98,6 +122,7 @@ export class KnowledgeController implements KnowledgeInjected {
   readonly state = createSnapshotStore<KnowledgeState>({ tabs: [], activeId: undefined })
   readonly hooks = { knowledge: this.state }
   private readonly requests = new Map<string, AbortController>()
+  private readonly createRequests = new Map<string, AbortController>()
 
   constructor(private readonly remote: KnowledgeFilesRemote) {}
 
@@ -107,7 +132,7 @@ export class KnowledgeController implements KnowledgeInjected {
    */
   face(): KnowledgeInjected {
     return {
-      open: this.open, select: this.select, setMode: this.setMode, update: this.update, save: this.save,
+      open: this.open, create: this.create, select: this.select, setMode: this.setMode, update: this.update, save: this.save,
       close: this.close, retry: this.retry, hooks: this.hooks,
     }
   }
@@ -129,6 +154,35 @@ export class KnowledgeController implements KnowledgeInjected {
       draft.activeId = id
     })
     this.load(id, input.sessionId, absolutePath)
+  }
+
+  create = async (input: CreateKnowledgeDocument): Promise<KnowledgeFailure | undefined> => {
+    const absolutePath = resolveWorkspacePath(input.cwd, input.path)
+    const id = knowledgeTabId(input.sessionId, absolutePath)
+    const request = new AbortController()
+    this.createRequests.get(id)?.abort()
+    this.createRequests.set(id, request)
+    try {
+      const result = await this.remote.createText(input.sessionId, absolutePath, { text: input.text }, request.signal)
+      if (this.createRequests.get(id) !== request) return undefined
+      if (!result.ok) return failureOf(result.error)
+      this.state.update((draft) => {
+        const existing = draft.tabs.find(tab => tab.id === id)
+        if (existing !== undefined) { draft.activeId = id; return }
+        draft.tabs.push({
+          id, sessionId: input.sessionId, path: input.path, absolutePath, title: titleOf(input.path),
+          mode: 'edit', phase: 'ready', text: input.text, savedText: input.text, version: result.value.version,
+          failure: undefined, saving: false, saveFailure: undefined,
+        })
+        draft.activeId = id
+      })
+      return undefined
+    } catch (error: unknown) {
+      if (this.createRequests.get(id) !== request) return undefined
+      return unexpectedFailure(error)
+    } finally {
+      if (this.createRequests.get(id) === request) this.createRequests.delete(id)
+    }
   }
 
   select = (id: string): void => {
@@ -206,7 +260,9 @@ export class KnowledgeController implements KnowledgeInjected {
   /** Abort outstanding reads and release controller-owned request state. */
   dispose(): void {
     for (const request of this.requests.values()) request.abort()
+    for (const request of this.createRequests.values()) request.abort()
     this.requests.clear()
+    this.createRequests.clear()
   }
 
   private load(id: string, sessionId: SessionId, absolutePath: string): void {

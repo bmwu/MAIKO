@@ -5844,6 +5844,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'metadata for the replacement the filesystem published.',
       },
       {
+        signature: '@Remote async createText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileCreateRequest, signal: AbortSignal, ): Promise<WorkspaceFileCreateResult>',
+        description: 'Create one UTF-8 workspace file without replacing any entry that already owns the path. The target and every resolved ancestor must stay inside the Session workspace. Missing parent directories may be created atomically by the filesystem backend.',
+        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'absolute path or path relative to the workspace root.' }, { name: 'request', description: 'complete initial text.' }, { name: 'signal', description: 'caller cancellation, honored before atomic publication.' }],
+        returns: 'metadata for the new file the filesystem published.',
+      },
+      {
         signature: '@Remote async list(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceDirectoryListing>',
         description: 'List the direct children of one directory of the Session\'s workspace: one that resolves inside the workspace root, or one whose path, as the backend spells it before following links, descends from the root by child names through a link that resolves outside it.',
         parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'workspace path, absolute or relative to the workspace root.' }, { name: 'signal', description: 'caller cancellation.' }],
@@ -13022,6 +13028,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceFileChange',
     declaration: 'export type WorkspaceFileChange = {\n    readonly absolutePath: string;\n    readonly version: string;\n} | {\n    readonly absolutePath: string;\n    readonly absent: true;\n};',
+  },
+  {
+    name: 'WorkspaceFileCreateRequest',
+    declaration: 'export interface WorkspaceFileCreateRequest {\n    readonly text: string;\n}',
+  },
+  {
+    name: 'WorkspaceFileCreateResult',
+    declaration: 'export interface WorkspaceFileCreateResult extends WorkspaceFileStat {\n    readonly operation: \'create\';\n}',
   },
   {
     name: 'WorkspaceFileDiff',

@@ -3,20 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/api/workspace-files/README.md
 /:
-  en: 301fbca191adf46f
-  zh: 82997578a9ebaeaa
+  en: 55ffd1a4948e1ea4
+  zh: 2967bcacf63ff1eb
 /deepseek-ai-dsh-api-workspace-files:
   en: d2885c72d12d9924
   zh: e111f03d02383229
 /deepseek-ai-dsh-api-workspace-files/summary:
-  en: 057874b37639bf92
-  zh: df21aeaab116fef2
+  en: 8954d5830d8b3034
+  zh: 1533093c275d8c9b
 /deepseek-ai-dsh-api-workspace-files/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-api-workspace-files/use-this-package:
-  en: 18f277a404975980
-  zh: cd053957b7622d1d
+  en: 0706c456f96bbfad
+  zh: 6d75d0c30dc62080
 /deepseek-ai-dsh-api-workspace-files/use-this-package/addressing-and-paths:
   en: 56dd0a68c75fcc65
   zh: 714b15cd114b6c6d
@@ -29,6 +29,9 @@
 /deepseek-ai-dsh-api-workspace-files/use-this-package/guarded-text-replacement:
   en: b2bb0568a29b4d1e
   zh: bf6fb3ce2b6b040e
+/deepseek-ai-dsh-api-workspace-files/use-this-package/guarded-text-creation:
+  en: 9e89f8770b56e4e5
+  zh: e5642a381c2ce9f8
 /deepseek-ai-dsh-api-workspace-files/use-this-package/file-read-and-directory-checks:
   en: ad31392bbb93729b
   zh: 2d109b34f29848b7
@@ -39,11 +42,11 @@
   en: 8bd2d820a512d461
   zh: 0614ddd842ae7526
 /deepseek-ai-dsh-api-workspace-files/use-this-package/configuration:
-  en: 04e11719bda02b67
-  zh: 7eb1b6ec91c73931
+  en: 2a0f71b95e89b8ae
+  zh: 8a85c6783188c5ba
 /deepseek-ai-dsh-api-workspace-files/use-this-package/failures:
-  en: ad2baca35cf1a30f
-  zh: f981d058647f3041
+  en: fdf957c99a48f151
+  zh: 0ffc245b3c4ea16d
 /deepseek-ai-dsh-api-workspace-files/use-this-package/client-file-resources:
   en: 9b4bf7a30016f856
   zh: 30127a6ada65e715
@@ -54,8 +57,8 @@
   en: 7be0a2f52f44b0e3
   zh: 472f4dbdbb8b914c
 /deepseek-ai-dsh-api-workspace-files/understand-the-implementation/source-map:
-  en: 6cf06c6c0b24a5c6
-  zh: c609240b56be032c
+  en: 0b240193d71ab07e
+  zh: a8e302562ffe3469
 /deepseek-ai-dsh-api-workspace-files/further-exploration:
   en: 71f00fb919d12181
   zh: 1e3819cd90dfca31

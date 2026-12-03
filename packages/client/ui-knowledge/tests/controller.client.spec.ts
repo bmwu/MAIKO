@@ -2,7 +2,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { KnowledgeController, isMarkdownPath, knowledgeTabId, type KnowledgeFilesRemote } from '../src/client/controller.ts'
+import {
+  KnowledgeController, isMarkdownPath, knowledgeTabId, normalizeKnowledgeDocumentPath, type KnowledgeFilesRemote,
+} from '../src/client/controller.ts'
 
 const SESSION = 'knowledge-session' as SessionId
 const ROOT = '/work/notes'
@@ -17,8 +19,13 @@ function writeValue(version: string) {
   return { absolutePath: `${ROOT}/guide.md`, version, bytes: 1, operation: 'update' as const }
 }
 
+function createValue(path: string, version = 'v1') {
+  return { absolutePath: `${ROOT}/${path}`, version, bytes: 0, operation: 'create' as const }
+}
+
 function remote(overrides: Partial<KnowledgeFilesRemote> = {}): KnowledgeFilesRemote {
   return {
+    createText: vi.fn(async () => ({ ok: true as const, value: createValue('new.md') })),
     readBytes: vi.fn(async () => ({ ok: true as const, value: readValue('# Guide\n') })),
     writeText: vi.fn(async () => ({ ok: true as const, value: writeValue('v2') })),
     ...overrides,
@@ -28,6 +35,66 @@ function remote(overrides: Partial<KnowledgeFilesRemote> = {}): KnowledgeFilesRe
 async function settle(): Promise<void> { await Promise.resolve(); await Promise.resolve() }
 
 describe('KnowledgeController', () => {
+  it('creates a collision-safe Markdown file as a ready edit tab without reading it back', async () => {
+    const files = remote()
+    const controller = new KnowledgeController(files)
+
+    await expect(controller.create({ sessionId: SESSION, cwd: ROOT, path: 'notes/new.md', text: '# New\n' }))
+      .resolves.toBeUndefined()
+
+    expect(files.createText).toHaveBeenCalledWith(
+      SESSION, `${ROOT}/notes/new.md`, { text: '# New\n' }, expect.any(AbortSignal),
+    )
+    expect(files.readBytes).not.toHaveBeenCalled()
+    expect(controller.state.getSnapshot()).toMatchObject({
+      tabs: [{
+        path: 'notes/new.md', title: 'new.md', mode: 'edit', phase: 'ready', text: '# New\n',
+        savedText: '# New\n', version: 'v1', saving: false,
+      }],
+    })
+  })
+
+  it('returns creation refusals, contains transport failures and keeps an already open tab singular', async () => {
+    const createText = vi.fn<KnowledgeFilesRemote['createText']>()
+      .mockResolvedValueOnce({ ok: false, error: new RemoteError('workspace-file/already-exists', 'exists', { path: `${ROOT}/taken.md` }) })
+      .mockRejectedValueOnce('carrier closed')
+      .mockResolvedValueOnce({ ok: true, value: createValue('guide.md', 'v2') })
+    const controller = new KnowledgeController(remote({ createText }))
+
+    await expect(controller.create({ sessionId: SESSION, cwd: ROOT, path: 'taken.md', text: '' }))
+      .resolves.toEqual({ code: 'workspace-file/already-exists', message: 'exists' })
+    await expect(controller.create({ sessionId: SESSION, cwd: ROOT, path: 'offline.md', text: '' }))
+      .resolves.toEqual({ code: 'unexpected', message: 'carrier closed' })
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+    await expect(controller.create({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', text: '' })).resolves.toBeUndefined()
+    expect(controller.state.getSnapshot().tabs).toHaveLength(1)
+    expect(controller.state.getSnapshot().activeId).toBe(knowledgeTabId(SESSION, `${ROOT}/guide.md`))
+  })
+
+  it('supersedes same-path creation and aborts an outstanding creation on disposal', async () => {
+    const first = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['createText']>>>()
+    let firstSignal: AbortSignal | undefined
+    const createText = vi.fn<KnowledgeFilesRemote['createText']>()
+      .mockImplementationOnce((_session, _path, _request, signal) => { firstSignal = signal; return first.promise })
+      .mockResolvedValueOnce({ ok: true, value: createValue('same.md', 'v2') })
+      .mockImplementationOnce((_session, _path, _request, signal) => new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => { reject(new Error('aborted')) }, { once: true })
+      }))
+    const controller = new KnowledgeController(remote({ createText }))
+    const superseded = controller.create({ sessionId: SESSION, cwd: ROOT, path: 'same.md', text: 'one' })
+    const winner = controller.create({ sessionId: SESSION, cwd: ROOT, path: 'same.md', text: 'two' })
+    expect(firstSignal?.aborted).toBe(true)
+    first.resolve({ ok: true, value: createValue('same.md') })
+    await expect(superseded).resolves.toBeUndefined()
+    await expect(winner).resolves.toBeUndefined()
+    expect(controller.state.getSnapshot().tabs[0]?.text).toBe('two')
+
+    const disposed = controller.create({ sessionId: SESSION, cwd: ROOT, path: 'later.md', text: '' })
+    controller.dispose()
+    await expect(disposed).resolves.toBeUndefined()
+  })
+
   it('opens exact UTF-8 bytes once, edits and saves with the observed version while preserving a newer draft', async () => {
     const save = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['writeText']>>>()
     const files = remote({ writeText: vi.fn(() => save.promise) })
@@ -232,4 +299,16 @@ describe('KnowledgeController', () => {
 it('recognizes Markdown paths and creates Session-scoped tab identities', () => {
   expect([isMarkdownPath('a.md'), isMarkdownPath('A.MARKDOWN'), isMarkdownPath('a.txt')]).toEqual([true, true, false])
   expect(knowledgeTabId(SESSION, '/a.md')).toBe(`${SESSION}\u0000/a.md`)
+  expect([
+    normalizeKnowledgeDocumentPath('  notes/会议记录  '),
+    normalizeKnowledgeDocumentPath('notes\\guide.MARKDOWN'),
+    normalizeKnowledgeDocumentPath('notes/a.txt'),
+    normalizeKnowledgeDocumentPath('/absolute.md'),
+    normalizeKnowledgeDocumentPath('../escape.md'),
+    normalizeKnowledgeDocumentPath('https://example.com/a.md'),
+    normalizeKnowledgeDocumentPath('notes//empty.md'),
+    normalizeKnowledgeDocumentPath('~/home.md'),
+    normalizeKnowledgeDocumentPath('bad\u0000name'),
+    normalizeKnowledgeDocumentPath('   '),
+  ]).toEqual(['notes/会议记录.md', 'notes/guide.MARKDOWN', undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined])
 })

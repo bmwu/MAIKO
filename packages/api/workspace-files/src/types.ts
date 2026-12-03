@@ -72,6 +72,18 @@ export interface WorkspaceFileWriteRequest {
   readonly version: string
 }
 
+/** Full UTF-8 content for one new workspace file. */
+export interface WorkspaceFileCreateRequest {
+  /** Initial complete text. The Host refuses content above its complete-file byte cap. */
+  readonly text: string
+}
+
+/** Metadata of a file after a successful guarded creation. */
+export interface WorkspaceFileCreateResult extends WorkspaceFileStat {
+  /** Guarded creation publishes only when no entry already owns the path. */
+  readonly operation: 'create'
+}
+
 /** Metadata of a file after a successful guarded replacement. */
 export interface WorkspaceFileWriteResult extends WorkspaceFileStat {
   /** A guarded replacement never creates a file; this discriminator keeps the outcome explicit. */
@@ -247,6 +259,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     }
     /** The file changed after the caller observed it, so its replacement was not applied. */
     'workspace-file/stale-version': { readonly path: string }
+    /** Guarded creation found an entry at the requested path and preserved it. */
+    'workspace-file/already-exists': { readonly path: string }
     /** The filesystem refused an otherwise valid guarded replacement. */
     'workspace-file/write-failed': { readonly path: string }
   }

@@ -2,7 +2,7 @@
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type { WorkspaceDirectoryEntry, WorkspaceDirectoryListing } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ReactNode, SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -15,7 +15,7 @@ import {
   type KnowledgeCatalogSnapshot, type KnowledgeImageEntry,
 } from '../catalog-types.ts'
 import type { KnowledgeFailure, KnowledgeInjected } from './controller.ts'
-import { isMarkdownPath } from './controller.ts'
+import { isMarkdownPath, normalizeKnowledgeDocumentPath } from './controller.ts'
 import css from './KnowledgeContext.module.css'
 
 type DirectoryRecord =
@@ -53,7 +53,7 @@ function formatBytes(bytes: number | undefined): string {
 
 /** Knowledge tree with lazy directory reads and current-tab highlighting. */
 export function KnowledgeContext({
-  wide, useSessions, useSectionScroller, useKnowledge, files, open, renderFactorySlot, t,
+  wide, useSessions, useSectionScroller, useKnowledge, files, open, create, renderFactorySlot, t,
 }: KnowledgeContextProps): ReactNode {
   const sessionId = useSessions(sessions => Object.values(sessions.byId)
     .find(candidate => (candidate.retainedBy.mainView ?? 0) > 0)?.id)
@@ -68,7 +68,17 @@ export function KnowledgeContext({
   const [catalogGeneration, setCatalogGeneration] = useState(0)
   const [selectedTag, setSelectedTag] = useState<string>()
   const [selectedImagePath, setSelectedImagePath] = useState<string>()
+  const [createVisible, setCreateVisible] = useState(false)
+  const [createPath, setCreatePath] = useState('')
+  const [createFailure, setCreateFailure] = useState<string>()
+  const [creating, setCreating] = useState(false)
+  const mounted = useRef(true)
   const { bindScrollerRef } = useSectionScroller()
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   const load = useCallback((directory: string, selected: SessionId, signal?: AbortSignal) => {
     const requestSignal = signal ?? new AbortController().signal
@@ -94,6 +104,10 @@ export function KnowledgeContext({
     setCatalog(undefined)
     setSelectedTag(undefined)
     setSelectedImagePath(undefined)
+    setCreateVisible(false)
+    setCreatePath('')
+    setCreateFailure(undefined)
+    setCreating(false)
     if (sessionId === undefined || cwd === undefined) return
     const controller = new AbortController()
     load('', sessionId, controller.signal)
@@ -146,6 +160,33 @@ export function KnowledgeContext({
     ...(record.phase === 'ready' && record.listing.truncated ? { truncated: true as const } : {}),
   } satisfies TreeDirectoryState])), [directories, t])
   const root = directories['']
+
+  const submitCreate = (event: SyntheticEvent<HTMLFormElement>): void => {
+    event.preventDefault()
+    if (sessionId === undefined || cwd === undefined || creating) return
+    const path = normalizeKnowledgeDocumentPath(createPath)
+    if (path === undefined) { setCreateFailure(t('createInvalidPath')); return }
+    setCreating(true)
+    setCreateFailure(undefined)
+    void create({ sessionId, cwd, path, text: '' }).then((failure) => {
+      if (!mounted.current) return
+      setCreating(false)
+      if (failure !== undefined) {
+        setCreateFailure(failure.code === 'workspace-file/already-exists' ? t('createExists') : t('createFailed', { message: failure.message }))
+        return
+      }
+      setCreateVisible(false)
+      setCreatePath('')
+      setDirectories({})
+      setExpanded([])
+      setCatalogGeneration(value => value + 1)
+      load('', sessionId)
+    }).catch((error: unknown) => {
+      if (!mounted.current) return
+      setCreating(false)
+      setCreateFailure(t('createFailed', { message: error instanceof Error ? error.message : String(error) }))
+    })
+  }
 
   if (!wide) return null
   let body: ReactNode
@@ -235,11 +276,30 @@ export function KnowledgeContext({
 
   return <>
     <section className={css.root} aria-label={t('treeTitle')}>
-      <header className={css.header} role="tablist" aria-label={t('knowledgeViews')}>
-        {(['tree', 'tags', 'images'] as const).map(view => <button key={view} type="button" role="tab"
-          aria-selected={section === view} className={`${css.sectionTab} ${section === view ? css.sectionTabActive : ''}`}
-          onClick={() => { setSection(view); setSelectedTag(undefined); setSelectedImagePath(undefined) }}>{t(view)}</button>)}
+      <header className={css.header}>
+        <span className={css.sectionTabs} role="tablist" aria-label={t('knowledgeViews')}>
+          {(['tree', 'tags', 'images'] as const).map(view => <button key={view} type="button" role="tab"
+            aria-selected={section === view} className={`${css.sectionTab} ${section === view ? css.sectionTabActive : ''}`}
+            onClick={() => { setSection(view); setSelectedTag(undefined); setSelectedImagePath(undefined) }}>{t(view)}</button>)}
+        </span>
+        {section === 'tree' && sessionId !== undefined && cwd !== undefined && <button type="button" className={css.createToggle}
+          aria-label={t('newDocument')} aria-expanded={createVisible}
+          onClick={() => { setCreateVisible(value => !value); setCreateFailure(undefined) }}>＋</button>}
       </header>
+      {createVisible && section === 'tree' && <form className={css.createForm} onSubmit={submitCreate}>
+        <label className={css.createLabel} htmlFor="knowledge-create-path">{t('newDocumentPath')}</label>
+        <input id="knowledge-create-path" autoFocus className={css.createInput} value={createPath}
+          placeholder={t('newDocumentPlaceholder')} disabled={creating}
+          onChange={(event) => { setCreatePath(event.target.value); setCreateFailure(undefined) }} />
+        <span className={css.createActions}>
+          <button type="button" className={css.createCancel} disabled={creating}
+            onClick={() => { setCreateVisible(false); setCreatePath(''); setCreateFailure(undefined) }}>{t('cancelCreate')}</button>
+          <Button type="submit" variant="primary" size="sm" disabled={creating || createPath.trim().length === 0}>
+            {creating ? t('creating') : t('createDocument')}
+          </Button>
+        </span>
+        {createFailure !== undefined && <span className={css.createError} role="alert">{createFailure}</span>}
+      </form>}
       <div ref={bindScrollerRef} className={css.scroller}>{body}</div>
     </section>
     {selectedImage !== undefined && sessionId !== undefined && cwd !== undefined && createPortal(

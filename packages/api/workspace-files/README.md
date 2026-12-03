@@ -1,5 +1,5 @@
 ---
-description: "Workspace file service for the web GUI: bounded reads, guarded text replacement and target-scoped filesystem watches, plus directory listing rooted at the Session workspace root and name or path search inside it."
+description: "Workspace file service for the web GUI: bounded reads, guarded text creation and replacement, target-scoped filesystem watches, workspace-rooted directory listing, and name or path search."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Preview Session-readable files in the web client and safely replace observed UTF-8 workspace files. The service reads text pages, byte windows or complete files, resolves related paths, reports metadata, follows file or direct-directory changes, and searches entries by name or relative path. Guarded replacement requires a version from `read` or `stat` and updates only an existing regular file inside the Session workspace. Reads and file watches may target outside paths; directory listing, directory watches, search, and replacement remain rooted in the workspace, while listings may follow links that resolve outside it.
+Preview Session-readable files in the web client and safely create or replace UTF-8 workspace files. The service reads text pages, byte windows or complete files, resolves related paths, reports metadata, follows file or direct-directory changes, and searches entries by name or relative path. Guarded creation publishes only to an absent path; guarded replacement requires a version from `read` or `stat`. Both mutations stay inside the Session workspace. Reads and file watches may target outside paths; directory listing, directory watches, search, and mutation remain workspace-rooted, while listings may follow links that resolve outside it.
 
 ## Table of Contents
 
@@ -31,6 +31,7 @@ Mount the package beside `dsh-fs`, `dsh-sandbox-policy`, the Session store, and 
 |---|---|---|
 | `stat(path)` | `WorkspaceFileStat { absolutePath, version, bytes? }` | Identity, version, and size of one regular file, without content |
 | `read(path, { offset?, limit? })` | `WorkspaceFileText` = stat + `{ offset, text, lines, eof }` | One window of lines from a UTF-8 text file; `lines` counts them, so one empty line and a page past the end read differently |
+| `createText(path, { text })` | `WorkspaceFileCreateResult` = stat + `{ operation: 'create' }` | Atomically create an in-workspace UTF-8 file only when the path is absent |
 | `writeText(path, { text, version })` | `WorkspaceFileWriteResult` = stat + `{ operation: 'update' }` | Atomically replace an existing in-workspace text file if its observed version is still current |
 | `readBytes(path, { range?, baseFile? })` | `WorkspaceFileBytes` = stat + `{ offset, data, eof }` | Complete file or bounded byte range as `Uint8Array`; optionally resolve from another file's directory |
 | `list(path)` | `WorkspaceDirectoryListing { path, entries, truncated }` | Direct children of one directory |
@@ -55,6 +56,10 @@ Pass the required options object as `{}` for a complete file under `maxFileBytes
 
 `writeText(path, { text, version })` replaces the complete UTF-8 file through `ctx.fs.writeText` with `replaceIfVersion`. `version` is the opaque token returned by `read` or `stat`; if the file changed before publication, the call fails with `workspace-file/stale-version` and leaves the newer content untouched. The replacement may not exceed `maxFileBytes`. The endpoint never creates a file, follows a final symlink, writes a directory, or writes a target resolved outside the Session workspace. It runs under a `workspace-write` policy rooted at that workspace and returns the new version and UTF-8 byte size only after atomic publication succeeds.
 
+### Guarded text creation
+
+`createText(path, { text })` publishes a complete UTF-8 file through `ctx.fs.writeText` with `createIfAbsent`. It rejects an existing file, directory, or link as `workspace-file/already-exists`, including a creator that wins after the initial absence check, and never replaces the winner. The requested path and resolved ancestors must remain inside the Session workspace; missing parent directories may be created by the filesystem backend. Initial text may not exceed `maxFileBytes`. The call runs under the same `workspace-write` policy as replacement and returns the canonical path, new version, and byte size only after atomic publication succeeds.
+
 ### File-read and directory checks
 
 Every path-taking operation first uses `lstat` to reject a missing path or the wrong file kind; the file-reading operations also refuse a final symlink, even one pointing back inside the workspace. `list` instead follows a final link — a directory symlink on any platform, including a Windows junction — and requires it to resolve to a directory, so a linked directory lists like its target. The directory then passes the workspace check in either of two ways: it resolves inside the workspace root, or the path the filesystem backend resolved descends from the root by child names. The second way admits a link in the workspace that resolves outside it, and the directories below that link. It compares the backend's spelling of the root with its spelling of the directory, each absolute, with a home prefix expanded and no link followed, so the request string itself is never parsed. A spelling with a `..` segment does not qualify, because after a link that segment names the parent of the link's target. An absolute path outside the root, `~`, and a `..` traversal that resolves outside the root are `workspace-file/outside-workspace`. A listing names a directory inside the root by its resolved position and a directory outside it by its child names below the root. `changes` applies the same check to a watched directory. File operations then resolve and read through the composed filesystem without an additional workspace-containment check. The configured page, window, complete-file, and listing caps still apply. Text pages additionally reject invalid UTF-8 and NUL bytes; byte reads do not decode content. An empty read or listing path is a `gateway/bad-request`.
@@ -77,7 +82,7 @@ Each call obtains `subprocess` on demand and runs packaged `rg --files --sort=pa
 | Field | Default | Meaning |
 |---|---|---|
 | `maxBytes` | `2097152` (2 MiB) | Inclusive byte cap on one page's text and on one byte window; a larger page or window fails |
-| `maxFileBytes` | `33554432` (32 MiB) | Inclusive cap for complete-file `readBytes` and `writeText` replacement text; larger values fail with `too-large` |
+| `maxFileBytes` | `33554432` (32 MiB) | Inclusive cap for complete-file `readBytes`, `createText` initial text, and `writeText` replacement text; larger values fail with `too-large` |
 | `maxLines` | `5000` | Default and largest page size in lines; a larger `limit` is refused |
 | `maxEntries` | `2000` | Cap on returned directory entries; the rest is dropped and reported cut |
 | `search.maxResults` | `512` | Returned match cap; additional matches set `truncated` |
@@ -90,7 +95,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 
 ### Failures
 
-Each failure is one `RemoteError` code with typed details, declared in [`src/types.ts`](src/types.ts): `workspace-file/not-found`, `workspace-file/outside-workspace` (directory listing, watching, or replacement), `workspace-file/watch-unsupported` (watch initialization failed), `workspace-file/too-large` (with `limit`, the applicable page, window, complete-file, or replacement cap), `workspace-file/not-text`, `workspace-file/not-regular-file` (`kind`: `directory`, `symlink`, or `other`), `workspace-file/not-directory` (`kind`: `file`, `symlink`, or `other`), `workspace-file/stale-version`, and `workspace-file/write-failed`. Callers branch on the code, never on message text.
+Each failure is one `RemoteError` code with typed details, declared in [`src/types.ts`](src/types.ts): `workspace-file/not-found`, `workspace-file/outside-workspace` (directory listing, watching, or mutation), `workspace-file/watch-unsupported` (watch initialization failed), `workspace-file/too-large` (with `limit`, the applicable page, window, complete-file, or mutation cap), `workspace-file/not-text`, `workspace-file/not-regular-file` (`kind`: `directory`, `symlink`, or `other`), `workspace-file/not-directory` (`kind`: `file`, `symlink`, or `other`), `workspace-file/stale-version`, `workspace-file/already-exists`, and `workspace-file/write-failed`. Callers branch on the code, never on message text.
 
 ### Client file resources
 
@@ -120,7 +125,7 @@ Complete-file reads delegate size enforcement to `fs.readBytes` and return raw b
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `WorkspaceFiles`: the `workspaceFiles` service and Remote namespace, `Config`, path checks, the page cutter, `read`, `readBytes`, `writeText`, `stat`, `list`, `search` |
+| [`src/index.ts`](src/index.ts) | `WorkspaceFiles`: the `workspaceFiles` service and Remote namespace, `Config`, path checks, the page cutter, `read`, `readBytes`, `createText`, `writeText`, `stat`, `list`, `search` |
 | [`src/search.ts`](src/search.ts) | rg arguments, file-ancestor inference, sorting and bounded search |
 | [`src/changes.ts`](src/changes.ts) | `WorkspaceChangeFeed`: target watchers, matching `fs/observed` notifications, and one queue per generation |
 | [`src/descent.ts`](src/descent.ts) | `workspaceDescent`: whether the backend's spelling of a directory is the root's spelling followed by child names |

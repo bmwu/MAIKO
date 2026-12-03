@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Browse the current Session's workspace as a knowledge tree, derived tag catalog, or image gallery, then open Markdown files in editable, previewable tabs. Saves replace only the version that the editor loaded, so an external change is reported instead of overwritten. Choose this surface for MAIKO's document-first workflow; use the existing files page when browsing other resources.
+Browse the current Session's workspace as a knowledge tree, derived tag catalog, or image gallery, then create or open Markdown files in editable, previewable tabs. Saves replace only the version that the editor loaded, so an external change is reported instead of overwritten. Choose this surface for MAIKO's document-first workflow; use the existing files page when browsing other resources.
 
 ## Table of Contents
 
@@ -28,6 +28,8 @@ Browse the current Session's workspace as a knowledge tree, derived tag catalog,
 The MAIKO Web bundle mounts this Client plugin without configuration fields. The Knowledge destination follows the Session retained by the main view and shows its workspace below the navigation row.
 
 ### Open and edit documents
+
+Select the plus button beside the knowledge views to create a document. Enter a workspace-relative path; a bare final name gains `.md`, while absolute paths, `..`, empty segments, and non-Markdown extensions are refused. Creation uses the Host's atomic `createIfAbsent` boundary, so an existing entry or concurrent creator is preserved. A successful empty document opens immediately in its own edit tab and the tree refreshes from the workspace root.
 
 Expand directories one level at a time. Markdown files (`.md` and `.markdown`, case-insensitive) open in independent tabs; other entries stay visible but do not open in this editor. A document opens directly in edit mode, and Command/Ctrl+S or the Save button writes the complete UTF-8 text. **Preview** renders the current draft through DSH's shared safe Markdown renderer without saving it first. Edit/preview choice belongs to each tab and survives tab switching. Relative Markdown images resolve beside the source document through the existing authenticated file route; unsupported or malformed destinations are not rewritten.
 
@@ -61,7 +63,7 @@ The composition must also mount the Host Connection, filesystem and Workspace se
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-One controller owns tab state and each tab's edit/preview choice for the plugin lifetime. The sidebar context reads direct children from `workspaceFiles.list` and delegates presentation to `sidebar.files.tree`. Its Tags and Images views request one Session-scoped snapshot from the [Host catalog](src/catalog.ts), validate the [wire contract](src/catalog-types.ts), and open linked Markdown paths through the same controller. The Host image route resolves the selected Session again, checks the relative image path and byte cap, then redirects to the current immutable filesystem version before serving bytes. Opening a Markdown row reads exact bytes with `readBytes`; the main panel edits the decoded text, previews the draft through `MarkdownText`, and saves through `writeText` with compare-and-swap version protection. [Controller](src/client/controller.ts), [sidebar views](src/client/KnowledgeContext.tsx), [editor and preview](src/client/KnowledgePanel.tsx), and [registration](src/client/index.ts) own the exact behavior.
+One controller owns tab state and each tab's edit/preview choice for the plugin lifetime. The sidebar context reads direct children from `workspaceFiles.list`, creates documents through `workspaceFiles.createText`, and delegates tree presentation to `sidebar.files.tree`. Its Tags and Images views request one Session-scoped snapshot from the [Host catalog](src/catalog.ts), validate the [wire contract](src/catalog-types.ts), and open linked Markdown paths through the same controller. The Host image route resolves the selected Session again, checks the relative image path and byte cap, then redirects to the current immutable filesystem version before serving bytes. Opening a Markdown row reads exact bytes with `readBytes`; the main panel edits the decoded text, previews the draft through `MarkdownText`, and saves through `writeText` with compare-and-swap version protection. [Controller](src/client/controller.ts), [sidebar views](src/client/KnowledgeContext.tsx), [editor and preview](src/client/KnowledgePanel.tsx), and [registration](src/client/index.ts) own the exact behavior.
 
 </details>
 
@@ -92,7 +94,7 @@ None; opening and saving documents do not change model requests.
 
 - **Markdown-only editing.** Non-Markdown files remain visible in the tree but need the existing preview and files surfaces.
 - **One Session workspace.** The tree follows the Session retained by the main view; it does not select an independent vault or browse above that workspace.
-- **Source editor plus preview.** The surface does not provide rich in-place editing, rename, create, delete, or move operations. The image gallery is read-only: upload, selection, and bulk delete stay deferred until DSH exposes guarded binary mutation and delete seams.
+- **Source editor plus preview.** The surface does not provide rich in-place editing, rename, delete, or move operations. The image gallery is read-only: upload, selection, and bulk delete stay deferred until DSH exposes guarded binary mutation and delete seams.
 - **On-demand derived catalog.** Tags, image metadata, and linked documents are rebuilt on first use, explicit refresh, or Session change. This is not Hylo's persistent SQLite and watcher index, so a successful open snapshot does not follow external changes. Scans are bounded to 20,000 entries, 5,000 Markdown files, 2 MiB per Markdown file, 64 MiB of admitted Markdown, 2,000 images, and 10 MiB per served image; the UI reports omissions.
 - **No automatic merge.** A stale save preserves the draft and asks the user to reopen; it does not merge external changes.
 

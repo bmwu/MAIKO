@@ -504,6 +504,18 @@ scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope 
 @Remote async writeText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileWriteRequest, signal: AbortSignal, ): Promise<WorkspaceFileWriteResult>
 
 /**
+ * Create one UTF-8 workspace file without replacing any entry that already owns the path.
+ * The target and every resolved ancestor must stay inside the Session workspace. Missing
+ * parent directories may be created atomically by the filesystem backend.
+ * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+ * @param path - absolute path or path relative to the workspace root.
+ * @param request - complete initial text.
+ * @param signal - caller cancellation, honored before atomic publication.
+ * @returns metadata for the new file the filesystem published.
+ */
+@Remote async createText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileCreateRequest, signal: AbortSignal, ): Promise<WorkspaceFileCreateResult>
+
+/**
  * List the direct children of one directory of the Session's workspace: one
  * that resolves inside the workspace root, or one whose path, as the backend
  * spells it before following links, descends from the root by child names

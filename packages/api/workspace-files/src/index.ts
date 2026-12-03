@@ -1,6 +1,6 @@
 /**
  * Workspace file service: bounded file previews, guarded workspace text
- * replacement, workspace directory listings, workspace-wide name and path search, and the
+ * creation and replacement, workspace directory listings, workspace-wide name and path search, and the
  * filesystem-observation change feed, exposed as `workspaceFiles`.
  *
  * File reads follow the composed filesystem's read access, including paths
@@ -12,9 +12,10 @@
  * from the root by child names, which admits a link in the workspace that
  * resolves outside it. Searches stay
  * inside the root and report workspace-relative paths. File-kind checks and
- * configured read caps apply to every preview. Text replacement is a narrower
- * authority: it accepts only an existing regular file contained by the Session
- * workspace and requires the version the caller observed before editing.
+ * configured read caps apply to every preview. Text mutation is a narrower
+ * authority: creation publishes only an absent path, replacement accepts only
+ * an existing regular file, both stay inside the Session workspace, and replacement
+ * requires the version the caller observed before editing.
  *
  * A page is cut from `streamText`, which decodes and rejects non-UTF-8 as it
  * goes, so the file is read only up to the first character past the page and
@@ -52,6 +53,8 @@ import type {
   WorkspaceFileSearchResult,
   WorkspaceFileStat,
   WorkspaceFileText,
+  WorkspaceFileCreateRequest,
+  WorkspaceFileCreateResult,
   WorkspaceFileWriteRequest,
   WorkspaceFileWriteResult,
   WorkspaceFileWatchFrame,
@@ -401,6 +404,69 @@ export class WorkspaceFiles extends TypertRemoteService {
         throw new RemoteError('workspace-file/not-regular-file', `"${path}" is not a regular file`, { path, kind: 'other' }, { cause })
       }
       throw new RemoteError('workspace-file/write-failed', `could not replace "${path}"`, { path }, { cause })
+    }
+  }
+
+  /**
+   * Create one UTF-8 workspace file without replacing any entry that already owns the path.
+   * The target and every resolved ancestor must stay inside the Session workspace. Missing
+   * parent directories may be created atomically by the filesystem backend.
+   * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+   * @param path - absolute path or path relative to the workspace root.
+   * @param request - complete initial text.
+   * @param signal - caller cancellation, honored before atomic publication.
+   * @returns metadata for the new file the filesystem published.
+   */
+  @Remote
+  async createText(
+    workspaceFileScope: WorkspaceFileScope,
+    path: string,
+    request: WorkspaceFileCreateRequest,
+    signal: AbortSignal,
+  ): Promise<WorkspaceFileCreateResult> {
+    if (path.length === 0) throw new RemoteError('gateway/bad-request', 'path is required', {})
+    const bytes = Buffer.byteLength(request.text, 'utf8')
+    if (bytes > this.config.maxFileBytes) {
+      throw new RemoteError(
+        'workspace-file/too-large',
+        `initial content for "${path}" exceeds the ${this.config.maxFileBytes} byte full-file cap`,
+        { path, limit: this.config.maxFileBytes },
+      )
+    }
+    const { workspaceRoot } = workspaceFileScope
+    const root = await this.ctx.fs.resolve(workspaceRoot, { signal })
+    const entry = await this.ctx.fs.lstat(path, { cwd: workspaceRoot }, signal)
+    if (entry !== undefined) {
+      throw new RemoteError('workspace-file/already-exists', `an entry already exists at "${path}"`, { path })
+    }
+    const target = await this.ctx.fs.resolve(path, { cwd: workspaceRoot, signal })
+    if (!this.ctx.fs.contains(root, target)) {
+      throw new RemoteError('workspace-file/outside-workspace', `"${path}" is outside the workspace`, { path })
+    }
+    try {
+      const outcome = await this.ctx.fs.writeText(
+        target,
+        request.text,
+        { kind: 'createIfAbsent' },
+        signal,
+        { mode: 'workspace-write', workspaceRoot },
+      )
+      return {
+        operation: 'create',
+        absolutePath: this.ctx.fs.processPath(target),
+        version: outcome.version,
+        bytes: Buffer.byteLength(outcome.after, 'utf8'),
+      }
+    } catch (cause: unknown) {
+      signal.throwIfAborted()
+      const code = typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined
+      if (code === 'FS_NOT_OBSERVED' || code === 'FS_ALREADY_EXISTS' || code === 'FS_NOT_REGULAR_FILE') {
+        throw new RemoteError('workspace-file/already-exists', `an entry already exists at "${path}"`, { path }, { cause })
+      }
+      if (code === 'FS_NOT_FOUND') {
+        throw new RemoteError('workspace-file/not-found', `could not create at "${path}"`, { path }, { cause })
+      }
+      throw new RemoteError('workspace-file/write-failed', `could not create "${path}"`, { path }, { cause })
     }
   }
 

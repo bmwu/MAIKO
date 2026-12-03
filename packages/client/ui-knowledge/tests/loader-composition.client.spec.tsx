@@ -29,6 +29,7 @@ let root: string | undefined
 
 function isKnowledgeFace(value: Record<string, unknown>): value is Record<string, unknown> & KnowledgeInjected {
   return typeof value.open === 'function' && typeof value.select === 'function'
+    && typeof value.create === 'function'
     && typeof value.setMode === 'function' && typeof value.update === 'function' && typeof value.save === 'function'
     && typeof value.close === 'function' && typeof value.retry === 'function'
     && typeof value.hooks === 'object' && value.hooks !== null
@@ -46,6 +47,7 @@ describe('real Loader composition', () => {
     runtime = await SlotTestRuntime.create()
     const workspaceFiles = {
       list: vi.fn(),
+      createText: vi.fn(),
       readBytes: vi.fn(async () => ({ ok: true as const, value: {
         absolutePath: '/work/wiki/guide.md', version: 'v1', bytes: 8,
         offset: 0, data: encoder.encode('# Guide\n'), eof: true,

@@ -9,7 +9,7 @@ import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/c
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FileTreeInput } from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 import { KnowledgeContext, type KnowledgeContextProps, type KnowledgeTreeRemote } from '../src/client/KnowledgeContext.tsx'
-import type { KnowledgeState } from '../src/client/controller.ts'
+import type { KnowledgeInjected, KnowledgeState } from '../src/client/controller.ts'
 import { zh } from '../src/client/locales.ts'
 
 const SESSION = 'tree-session' as SessionId
@@ -29,20 +29,104 @@ function sessions(cwd: string | null = ROOT): SessionListState {
 function mount(files: KnowledgeTreeRemote, list = sessions(), wide = true) {
   const knowledge = createSnapshotStore<KnowledgeState>({ tabs: [], activeId: undefined })
   const open = vi.fn()
+  const create = vi.fn<KnowledgeInjected['create']>().mockResolvedValue(undefined)
   let tree: FileTreeInput | undefined
   const useKnowledge: KnowledgeContextProps['useKnowledge'] = selector => selector(useSyncExternalStore(
     listener => knowledge.subscribe(listener), () => knowledge.getSnapshot(),
   ))
   const props = {
     wide, useSessions: <T,>(selector: (state: SessionListState) => T) => selector(list),
-    useSectionScroller: () => ({ bindScrollerRef: () => undefined }), useKnowledge, files, open,
+    useSectionScroller: () => ({ bindScrollerRef: () => undefined }), useKnowledge, files, open, create,
     renderFactorySlot: (_name: string, input: FileTreeInput) => { tree = input; return <div data-testid="tree" /> },
     t: makeTranslate(zh),
   } as KnowledgeContextProps
-  return { open, knowledge, get tree() { return tree }, view: render(<KnowledgeContext {...props} />) }
+  return { open, create, knowledge, get tree() { return tree }, view: render(<KnowledgeContext {...props} />) }
 }
 
 describe('KnowledgeContext', () => {
+  it('creates a normalized Markdown path, refreshes the tree and keeps validation or collision errors in the form', async () => {
+    const list = vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+      ok: true, value: { path: '', entries: [{ name: 'existing.md', type: 'file' }], truncated: false },
+    })
+    const h = mount({ list })
+    await waitFor(() => { expect(h.tree?.entries).toHaveLength(1) })
+    fireEvent.click(screen.getByRole('button', { name: '新建 Markdown 文档' }))
+    const input = screen.getByRole('textbox', { name: '文档路径' })
+    fireEvent.change(input, { target: { value: '../escape.md' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+    expect(screen.getByRole('alert').textContent).toContain('不能使用绝对路径或 ..')
+    expect(h.create).not.toHaveBeenCalled()
+
+    h.create.mockResolvedValueOnce({ code: 'workspace-file/already-exists', message: 'exists' })
+    fireEvent.change(input, { target: { value: 'notes/会议记录' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('这个路径已经存在，请换一个名称。') })
+    expect(h.create).toHaveBeenCalledWith({ sessionId: SESSION, cwd: ROOT, path: 'notes/会议记录.md', text: '' })
+
+    h.create.mockResolvedValueOnce(undefined)
+    fireEvent.change(input, { target: { value: 'notes/新文档' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+    await waitFor(() => { expect(screen.queryByRole('textbox', { name: '文档路径' })).toBeNull() })
+    expect(h.create).toHaveBeenLastCalledWith({ sessionId: SESSION, cwd: ROOT, path: 'notes/新文档.md', text: '' })
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('supports cancelling the form and reports generic remote or thrown creation failures', async () => {
+    const files = { list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+      ok: true, value: { path: '', entries: [], truncated: false },
+    }) }
+    const h = mount(files)
+    fireEvent.click(screen.getByRole('button', { name: '新建 Markdown 文档' }))
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('textbox', { name: '文档路径' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '新建 Markdown 文档' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建 Markdown 文档' }))
+    expect(screen.queryByRole('textbox', { name: '文档路径' })).toBeNull()
+
+    h.create.mockResolvedValueOnce({ code: 'workspace-file/write-failed', message: 'disk denied' })
+    fireEvent.click(screen.getByRole('button', { name: '新建 Markdown 文档' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '文档路径' }), { target: { value: 'remote' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('disk denied') })
+
+    h.create.mockRejectedValueOnce(new Error('transport down'))
+    fireEvent.change(screen.getByRole('textbox', { name: '文档路径' }), { target: { value: 'error' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('transport down') })
+    h.create.mockRejectedValueOnce('carrier down')
+    fireEvent.change(screen.getByRole('textbox', { name: '文档路径' }), { target: { value: 'string' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('carrier down') })
+  })
+
+  it('disables duplicate submission and drops late creation settlements after unmount', async () => {
+    const files = { list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+      ok: true, value: { path: '', entries: [], truncated: false },
+    }) }
+    const success = Promise.withResolvers<Awaited<ReturnType<KnowledgeInjected['create']>>>()
+    const first = mount(files)
+    first.create.mockImplementationOnce(() => success.promise)
+    fireEvent.click(screen.getByRole('button', { name: '新建 Markdown 文档' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '文档路径' }), { target: { value: 'later' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+    await waitFor(() => { expect(screen.getByRole('button', { name: '正在创建…' }).hasAttribute('disabled')).toBe(true) })
+    fireEvent.submit(screen.getByRole('button', { name: '正在创建…' }).closest('form')!)
+    expect(first.create).toHaveBeenCalledOnce()
+    first.view.unmount()
+    success.resolve(undefined)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+
+    const failed = Promise.withResolvers<Awaited<ReturnType<KnowledgeInjected['create']>>>()
+    const second = mount(files)
+    second.create.mockImplementationOnce(() => failed.promise)
+    fireEvent.click(screen.getByRole('button', { name: '新建 Markdown 文档' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '文档路径' }), { target: { value: 'failed' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+    second.view.unmount()
+    failed.reject(new Error('late failure'))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+  })
+
   it('lists the selected main Session root, lazily expands directories and opens only Markdown files', async () => {
     const files = { list: vi.fn<KnowledgeTreeRemote['list']>(async (_session, path) => ({ ok: true, value: path === '.'
       ? { path: '', entries: [{ name: 'docs', type: 'directory' }, { name: 'README.md', type: 'file', size: 12 }, { name: 'logo.png', type: 'file' }], truncated: true }

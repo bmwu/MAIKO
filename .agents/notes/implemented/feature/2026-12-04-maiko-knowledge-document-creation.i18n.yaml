@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-knowledge-document-creation.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-knowledge-document-creation.md
+/agent-note-knowledge-documents-use-guarded-workspace-creation:
+  en: 1541e34a37826c73
+  zh: a43430ac56454d69
+/agent-note-knowledge-documents-use-guarded-workspace-creation/problem:
+  en: c7ffe01b3fa5f17f
+  zh: fa89b00980e0dd83
+/agent-note-knowledge-documents-use-guarded-workspace-creation/decision:
+  en: 7190166cb35b00c4
+  zh: 843cf7bd5bb0db1c
+/agent-note-knowledge-documents-use-guarded-workspace-creation/source-confirmation:
+  en: 7086e6fd9c76ef7d
+  zh: 2e5aaf6d6fab6bff
+/agent-note-knowledge-documents-use-guarded-workspace-creation/verification:
+  en: e7bdf16a942b6604
+  zh: 2cc6bf7665075656
+/agent-note-knowledge-documents-use-guarded-workspace-creation/alternatives-considered:
+  en: b35829413e45a0bf
+  zh: ebe361c04b7f0c97
+/agent-note-knowledge-documents-use-guarded-workspace-creation/consequences:
+  en: 5980b36d5673517f
+  zh: 380d74d7a7713143

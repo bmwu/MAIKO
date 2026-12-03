@@ -14,9 +14,9 @@ import { KnowledgeIcon } from './KnowledgeIcon.tsx'
 import { KnowledgePanel } from './KnowledgePanel.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type KnowledgeKey } from './locales.ts'
 
-export { KnowledgeController, isMarkdownPath, knowledgeTabId } from './controller.ts'
+export { KnowledgeController, isMarkdownPath, knowledgeTabId, normalizeKnowledgeDocumentPath } from './controller.ts'
 export type {
-  KnowledgeFailure, KnowledgeFilesRemote, KnowledgeInjected, KnowledgeState, KnowledgeTab, KnowledgeTabMode,
+  CreateKnowledgeDocument, KnowledgeFailure, KnowledgeFilesRemote, KnowledgeInjected, KnowledgeState, KnowledgeTab, KnowledgeTabMode,
   OpenKnowledgeDocument,
 } from './controller.ts'
 
