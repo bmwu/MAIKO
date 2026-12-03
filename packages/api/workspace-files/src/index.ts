@@ -28,9 +28,9 @@
 import { posix, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-fs'
-import { FsVersion } from '@deepseek-ai/dsh-fs'
-import type { FsDirEntry, FsInfo, FsPathInfo, FsTarget } from '@deepseek-ai/dsh-fs'
+import type { FsDirEntry, FsInfo, FsPathInfo, FsTarget, FsVersion } from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
@@ -378,7 +378,7 @@ export class WorkspaceFiles extends TypertRemoteService {
       const outcome = await this.ctx.fs.writeText(
         target,
         request.text,
-        { kind: 'replaceIfVersion', version: FsVersion(request.version) },
+        { kind: 'replaceIfVersion', version: brandString<FsVersion>(request.version) },
         signal,
         { mode: 'workspace-write', workspaceRoot },
       )

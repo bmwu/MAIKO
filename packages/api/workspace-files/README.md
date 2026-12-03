@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to preview files readable through a Session's filesystem from the web client and to replace observed UTF-8 workspace files safely. It reads text by page, reads bounded byte windows or complete files, resolves related files from a base file's directory, and reports file metadata. A guarded replacement requires the version returned by `read` or `stat` and writes only an existing regular file contained by the Session workspace. Follow changes to a file or a directory's direct entries. Search the workspace for entries by name or relative path. File reads and watches may target paths outside the workspace. Directory listings and watches start at the workspace root and follow workspace links that resolve outside it; search and replacement stay inside the root.
+Preview Session-readable files in the web client and safely replace observed UTF-8 workspace files. The service reads text pages, byte windows or complete files, resolves related paths, reports metadata, follows file or direct-directory changes, and searches entries by name or relative path. Guarded replacement requires a version from `read` or `stat` and updates only an existing regular file inside the Session workspace. Reads and file watches may target outside paths; directory listing, directory watches, search, and replacement remain rooted in the workspace, while listings may follow links that resolve outside it.
 
 ## Table of Contents
 
