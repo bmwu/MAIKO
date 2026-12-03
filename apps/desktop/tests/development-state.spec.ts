@@ -5,12 +5,20 @@ import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { prepareDevelopmentState } from '../scripts/development-state.ts'
 
-const filesystem = vi.hoisted(() => ({
+interface FilesystemFaults {
+  crossDevice: boolean
+  failCopy: boolean
+  readlinkFailure: unknown
+  readdirFailure: unknown
+  renameFailure: unknown
+}
+
+const filesystem = vi.hoisted<FilesystemFaults>(() => ({
   crossDevice: false,
   failCopy: false,
-  readlinkFailure: undefined as unknown,
-  readdirFailure: undefined as unknown,
-  renameFailure: undefined as unknown,
+  readlinkFailure: undefined,
+  readdirFailure: undefined,
+  renameFailure: undefined,
 }))
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>()
