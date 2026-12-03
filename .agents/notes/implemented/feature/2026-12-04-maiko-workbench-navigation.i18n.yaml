@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-workbench-navigation.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-workbench-navigation.md
+/agent-note-workbench-is-an-explicit-navigation-destination:
+  en: 559176b38fbd8a8b
+  zh: 85882eaeeb0d4d9c
+/agent-note-workbench-is-an-explicit-navigation-destination/problem:
+  en: c63081c1672405fa
+  zh: 06d7fb018b66c22c
+/agent-note-workbench-is-an-explicit-navigation-destination/decision:
+  en: 341153ab1edab6f6
+  zh: 7359695d99b83873
+/agent-note-workbench-is-an-explicit-navigation-destination/verification:
+  en: 10c96d670954d693
+  zh: c7487a49168ba259
+/agent-note-workbench-is-an-explicit-navigation-destination/consequences:
+  en: 039786745e14b13b
+  zh: 4759b676b5638360

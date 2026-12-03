@@ -12,9 +12,9 @@ This file records issues deliberately skipped so they do not block the next inde
 ## B-002 — Local runtime cannot build the flock Node-API addon
 
 - Observed: the bundled Node 24.22.3 runtime has no headers at `dependencies/node/include/node`.
-- Impact: the full Desktop unit inventory reaches 15 macOS notarization-proxy tests that lazily build the flock addon and fails before those scenarios execute. The product-identity, startup, path, publishing, and other focused suites do not require this addon.
+- Impact: the full Desktop unit inventory reaches 15 macOS notarization-proxy tests that lazily build the flock addon and fails before those scenarios execute. The root build graph also requires this addon before the client and Web build, so an assembled `DSH_SNAPSHOT=replay pnpm run test:web` cannot start on this machine. The product-identity, startup, path, publishing, focused UI suites, and full `test:gui` inventory do not require this addon.
 - Why deferred: this is a local toolchain provisioning issue, not a product-code failure.
-- Acceptance: provide matching Node-API headers (or a prebuilt addon), then rerun `pnpm exec vitest run apps/desktop/tests` with the supported Node runtime.
+- Acceptance: provide matching Node-API headers (or a prebuilt addon), then rerun `pnpm exec vitest run apps/desktop/tests` and `DSH_SNAPSHOT=replay pnpm run test:web` with the supported Node runtime.
 
 ## B-003 — MAIKO brand artwork is not yet defined
 

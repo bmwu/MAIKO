@@ -72,6 +72,34 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
       <div
         class="scrollArea"
       >
+        <nav
+          aria-label="Global panels"
+          class="panelList"
+        >
+          <div
+            class="panelEntry panelEntryActive"
+          >
+            <button
+              aria-current="page"
+              aria-label="Workbench"
+              class="panelRow"
+              type="button"
+            >
+              <span
+                aria-hidden="true"
+                class="panelGlyph"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="14aad2e6"
+                  data-icon="dsw-icon-layers-outline-regular"
+                  height="18"
+                  width="18"
+                />
+              </span>
+            </button>
+          </div>
+        </nav>
         <div
           class="regionArea"
         >
@@ -245,6 +273,39 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
         class="scrollArea"
         data-sidebar-scrollport=""
       >
+        <nav
+          aria-label="Global panels"
+          class="panelList"
+        >
+          <div
+            class="panelEntry panelEntryWide panelEntryActive"
+          >
+            <button
+              aria-current="page"
+              aria-label="Workbench"
+              class="panelRow"
+              type="button"
+            >
+              <span
+                aria-hidden="true"
+                class="panelGlyph"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="14aad2e6"
+                  data-icon="dsw-icon-layers-outline-regular"
+                  height="16"
+                  width="16"
+                />
+              </span>
+              <span
+                class="panelTitle wide"
+              >
+                Workbench
+              </span>
+            </button>
+          </div>
+        </nav>
         <div
           class="regionArea"
         >
@@ -377,6 +438,34 @@ exports[`sidebar shell snapshots > renders the collapsed rail after the crossfad
       <div
         class="scrollArea"
       >
+        <nav
+          aria-label="Global panels"
+          class="panelList"
+        >
+          <div
+            class="panelEntry panelEntryActive"
+          >
+            <button
+              aria-current="page"
+              aria-label="Workbench"
+              class="panelRow"
+              type="button"
+            >
+              <span
+                aria-hidden="true"
+                class="panelGlyph"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="14aad2e6"
+                  data-icon="dsw-icon-layers-outline-regular"
+                  height="18"
+                  width="18"
+                />
+              </span>
+            </button>
+          </div>
+        </nav>
         <div
           class="regionArea"
         >
@@ -550,6 +639,39 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
         class="scrollArea"
         data-sidebar-scrollport=""
       >
+        <nav
+          aria-label="Global panels"
+          class="panelList"
+        >
+          <div
+            class="panelEntry panelEntryWide panelEntryActive"
+          >
+            <button
+              aria-current="page"
+              aria-label="Workbench"
+              class="panelRow"
+              type="button"
+            >
+              <span
+                aria-hidden="true"
+                class="panelGlyph"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="14aad2e6"
+                  data-icon="dsw-icon-layers-outline-regular"
+                  height="16"
+                  width="16"
+                />
+              </span>
+              <span
+                class="panelTitle wide"
+              >
+                Workbench
+              </span>
+            </button>
+          </div>
+        </nav>
         <div
           class="regionArea"
         >
@@ -723,6 +845,39 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
         class="scrollArea"
         data-sidebar-scrollport=""
       >
+        <nav
+          aria-label="全局面板"
+          class="panelList"
+        >
+          <div
+            class="panelEntry panelEntryWide panelEntryActive"
+          >
+            <button
+              aria-current="page"
+              aria-label="工作台"
+              class="panelRow"
+              type="button"
+            >
+              <span
+                aria-hidden="true"
+                class="panelGlyph"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="14aad2e6"
+                  data-icon="dsw-icon-layers-outline-regular"
+                  height="16"
+                  width="16"
+                />
+              </span>
+              <span
+                class="panelTitle wide"
+              >
+                工作台
+              </span>
+            </button>
+          </div>
+        </nav>
         <div
           class="regionArea"
         >

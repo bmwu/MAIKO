@@ -22,7 +22,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import clsx from 'clsx'
 import {
-  FishLogo, IconAppsAddOutlineRegular, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
+  FishLogo, IconAppsAddOutlineRegular, IconLayersOutlineRegular, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
   IconPanelLeftOutlineRegular, IconPinFillRegular, focusWithoutRing, isBehindModal, isDarwinDesktop, Menu, ShortcutKeys, Toast,
   Tooltip, useModalLayer, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -105,6 +105,35 @@ function PanelRow({
           <IconPinFillRegular size={14} />
         </button>
       </Tooltip>}
+    </div>
+  )
+}
+
+type WorkbenchRowProps =
+  Pick<SidebarSectionOwnerProps, 'wide'>
+  & Pick<PropsRuntime<'sidebar'>, 'usePanelInfo'>
+  & Pick<InjectFace<SidebarRootInjected>, 'selectPanel'>
+  & { readonly label: string }
+
+/** The Conversation and project browser are a first-class destination, not an unnamed absence of a global panel. */
+function WorkbenchRow({ wide, label, usePanelInfo, selectPanel }: WorkbenchRowProps) {
+  const active = usePanelInfo(info => info.activePanelId === null)
+  return (
+    <div className={clsx(css.panelEntry, wide && css.panelEntryWide, active && css.panelEntryActive)}>
+      <Tooltip label={label} delayMs={500} disabled={wide}>
+        <button
+          type="button"
+          className={css.panelRow}
+          aria-label={label}
+          aria-current={active ? 'page' : undefined}
+          onClick={() => { selectPanel(null) }}
+        >
+          <span className={css.panelGlyph} aria-hidden="true">
+            <IconLayersOutlineRegular size={wide ? 16 : 18} />
+          </span>
+          {wide && <span className={clsx(css.panelTitle, css.wide)}>{label}</span>}
+        </button>
+      </Tooltip>
     </div>
   )
 }
@@ -384,43 +413,47 @@ export function SidebarRoot({
           className={css.scrollArea}
           data-sidebar-scrollport={wide ? '' : undefined}
         >
-          {panels.length > 0 && (
-            <nav className={css.panelList} aria-label={t('panels.label')}>
-              {panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
-                <PanelRow
-                  key={id}
-                  id={id}
-                  label={label}
-                  wide={wide}
-                  unpinLabel={t('panels.unpin', { name: label })}
-                  unpinTooltip={t('panels.unpinTooltip')}
-                  canUnpin={hasEntryActions && id !== FIXED_PANEL_ID}
-                  setPinned={setPinned}
-                  usePanelInfo={usePanelInfo}
-                  selectPanel={selectPanel}
-                  trackEntryClick={trackEntryClick}
-                  renderFactorySlot={renderFactorySlot}
-                />
-              ))}
-              {hasEntryActions && (
-                <PanelMoreMenu
-                  wide={wide}
-                  label={t('panels.more')}
-                  entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
-                    .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
-                  onOpen={(id) => {
-                    const entry = officialEntry(id)
-                    if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
-                    const panel = panels.find(candidate => candidate.id === id)
-                    if (panel !== undefined) selectPanel(panel.id)
-                  }}
-                  onPinnedChange={setPinned}
-                  trackEntryClick={trackEntryClick}
-                  renderSlot={renderSlot}
-                />
-              )}
-            </nav>
-          )}
+          <nav className={css.panelList} aria-label={t('panels.label')}>
+            <WorkbenchRow
+              wide={wide}
+              label={t('panels.workbench')}
+              usePanelInfo={usePanelInfo}
+              selectPanel={selectPanel}
+            />
+            {panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
+              <PanelRow
+                key={id}
+                id={id}
+                label={label}
+                wide={wide}
+                unpinLabel={t('panels.unpin', { name: label })}
+                unpinTooltip={t('panels.unpinTooltip')}
+                canUnpin={hasEntryActions && id !== FIXED_PANEL_ID}
+                setPinned={setPinned}
+                usePanelInfo={usePanelInfo}
+                selectPanel={selectPanel}
+                trackEntryClick={trackEntryClick}
+                renderFactorySlot={renderFactorySlot}
+              />
+            ))}
+            {hasEntryActions && (
+              <PanelMoreMenu
+                wide={wide}
+                label={t('panels.more')}
+                entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
+                  .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
+                onOpen={(id) => {
+                  const entry = officialEntry(id)
+                  if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
+                  const panel = panels.find(candidate => candidate.id === id)
+                  if (panel !== undefined) selectPanel(panel.id)
+                }}
+                onPinnedChange={setPinned}
+                trackEntryClick={trackEntryClick}
+                renderSlot={renderSlot}
+              />
+            )}
+          </nav>
           <div className={css.regionArea}>
             {renderSlot('sidebar.workspaces', {
               wide,

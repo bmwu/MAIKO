@@ -170,16 +170,16 @@ async function mountPanels(runtime: SlotTestRuntime, locale: LocaleRuntime, beta
 }
 
 describe('sidebar global panels', () => {
-  it('adds late registrations, removes each plugin contribution, and leaves no empty panel-list DOM', async () => {
+  it('keeps Workbench available while late global panels register and dispose', async () => {
     const { runtime, locale, view } = await bench()
     expect(runtime.slots.entries('sidebar.panellist')).toEqual([])
-    expect(view.queryByRole('navigation')).toBeNull()
+    const navigation = view.getByRole('navigation', { name: 'Global panels' })
+    expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Workbench'])
     expect(view.container.querySelector('[data-slot="sidebar.panellist"]')).toBeNull()
     expect(view.getByText('Conversation content')).toBeTruthy()
 
     const { alpha, beta } = await mountPanels(runtime, locale)
-    const navigation = await view.findByRole('navigation', { name: 'Global panels' })
-    expect(within(navigation).getAllByRole('button')).toHaveLength(2)
+    expect(within(navigation).getAllByRole('button')).toHaveLength(3)
     fireEvent.click(within(navigation).getByRole('button', { name: 'Alpha panel' }))
     expect(view.getByRole('heading', { name: 'Alpha content' })).toBeTruthy()
 
@@ -193,7 +193,7 @@ describe('sidebar global panels', () => {
     expect(view.getByRole('heading', { name: 'Beta content' })).toBeTruthy()
 
     await beta.dispose()
-    await waitFor(() => { expect(view.queryByRole('navigation')).toBeNull() })
+    await waitFor(() => { expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Workbench']) })
     expect(view.queryByRole('heading', { name: 'Beta content' })).toBeNull()
     expect(view.container.querySelector('[data-slot="sidebar.panellist"]')).toBeNull()
     expect(runtime.slots.entries('sidebar.panellist')).toEqual([])
@@ -205,7 +205,7 @@ describe('sidebar global panels', () => {
     await mountPanels(runtime, locale)
     const navigation = await view.findByRole('navigation', { name: 'Global panels' })
     const rows = within(navigation).getAllByRole('button')
-    expect(rows.map(row => row.getAttribute('aria-label'))).toEqual(['Beta panel', 'Alpha panel'])
+    expect(rows.map(row => row.getAttribute('aria-label'))).toEqual(['Workbench', 'Beta panel', 'Alpha panel'])
     for (const [id, label] of [[BETA, 'Beta panel'], [ALPHA, 'Alpha panel']] as const) {
       const row = within(navigation).getByRole('button', { name: label })
       expect(row.getAttribute('aria-current')).toBeNull()
@@ -229,7 +229,7 @@ describe('sidebar global panels', () => {
     const { runtime, locale, view } = await bench()
     await mountPanels(runtime, locale, 20)
     const navigation = await view.findByRole('navigation', { name: 'Global panels' })
-    expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Alpha panel', 'Beta panel'])
+    expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Workbench', 'Alpha panel', 'Beta panel'])
   })
 
   it('selects registered main content and keeps a repeated selection active', async () => {
@@ -263,6 +263,30 @@ describe('sidebar global panels', () => {
     expect(view.getByRole('heading', { name: 'Beta content' })).toBeTruthy()
   })
 
+  it.each([false, true])('returns a selected global panel to the Workbench Conversation with collapsed=%s', async (collapsed) => {
+    const { runtime, locale, layout, view } = await bench(collapsed)
+    await mountPanels(runtime, locale)
+    const navigation = view.getByRole('navigation', { name: 'Global panels' })
+    const workbench = within(navigation).getByRole('button', { name: 'Workbench' })
+    expect(workbench.textContent).toBe(collapsed ? '' : 'Workbench')
+    expect(workbench.getAttribute('aria-current')).toBe('page')
+    if (collapsed) {
+      act(() => { workbench.focus() })
+      expect(view.getByRole('tooltip').textContent).toBe('Workbench')
+      act(() => { workbench.blur() })
+    }
+
+    fireEvent.click(within(navigation).getByRole('button', { name: 'Alpha panel' }))
+    expect(workbench.getAttribute('aria-current')).toBeNull()
+    expect(view.getByRole('heading', { name: 'Alpha content' })).toBeTruthy()
+
+    fireEvent.click(workbench)
+    expect(layout.selectPanel).toHaveBeenLastCalledWith(null)
+    expect(runtime.panelInfo.getSnapshot()).toEqual({ activePanelId: null })
+    expect(workbench.getAttribute('aria-current')).toBe('page')
+    expect(view.getByText('Conversation content')).toBeTruthy()
+  })
+
   it('refreshes locale labels without re-registering icons or changing plain labels', async () => {
     const { runtime, locale, view } = await bench()
     await mountPanels(runtime, locale)
@@ -270,6 +294,7 @@ describe('sidebar global panels', () => {
     const entries = runtime.slots.entries('sidebar.panellist')
     act(() => { locale.setLocale('zh') })
     await waitFor(() => {
+      expect(within(navigation).getByRole('button', { name: '工作台' }).textContent).toBe('工作台')
       expect(within(navigation).getByRole('button', { name: '甲面板' }).textContent).toBe('甲面板')
     })
     expect(within(navigation).getByRole('button', { name: 'Beta panel' }).textContent).toBe('Beta panel')
@@ -281,7 +306,7 @@ describe('sidebar global panels', () => {
     await mountPanel(runtime, { id: ALPHA, heading: 'Alpha content', label: 'Alpha panel', order: 20 })
     await mountPanel(runtime, { id: BETA, heading: 'Beta content' })
     const navigation = await view.findByRole('navigation', { name: 'Global panels' })
-    expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual([BETA, 'Alpha panel'])
+    expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Workbench', BETA, 'Alpha panel'])
     fireEvent.click(within(navigation).getByRole('button', { name: BETA }))
     expect(view.getByRole('heading', { name: 'Beta content' })).toBeTruthy()
   })
@@ -342,10 +367,10 @@ describe('sidebar launcher pins', () => {
     const { runtime, locale, view } = await bench()
     await mountPanels(runtime, locale)
     const navigation = await view.findByRole('navigation', { name: 'Global panels' })
-    expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Beta panel', 'Alpha panel'])
+    expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Workbench', 'Beta panel', 'Alpha panel'])
     await mountPanel(runtime, { id: PLUGINS, heading: 'Plugins content', label: 'Plugins', order: 0 })
     await waitFor(() => {
-      expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Plugins', 'Beta panel', 'Alpha panel'])
+      expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Workbench', 'Plugins', 'Beta panel', 'Alpha panel'])
     })
     expect(runtime.slots.entries('main').map(entry => entry.options.key)).toEqual(['conversation', ALPHA, BETA, PLUGINS])
   })
@@ -355,23 +380,24 @@ describe('sidebar launcher pins', () => {
     const { runtime, locale, view } = await bench()
     await mountPanels(runtime, locale)
     const navigation = await view.findByRole('navigation', { name: 'Global panels' })
-    expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Beta panel', 'Alpha panel'])
+    expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Workbench', 'Beta panel', 'Alpha panel'])
   })
 
   it('shows More and hides unpinned rows only while the actions list has registrations', async () => {
     const { runtime, locale, view } = await bench()
     const probe = await mountProbeActions(runtime)
-    expect(view.queryByRole('navigation')).toBeNull()
+    expect(within(view.getByRole('navigation', { name: 'Global panels' })).getAllByRole('button').map(row => row.textContent))
+      .toEqual(['Workbench', 'More'])
     await mountPanels(runtime, locale)
     const navigation = await view.findByRole('navigation', { name: 'Global panels' })
     expect(within(navigation).getAllByRole('button').map(row => row.getAttribute('aria-label')))
-      .toEqual(['Beta panel', 'Unpin Beta panel from sidebar', 'Alpha panel', 'Unpin Alpha panel from sidebar', 'More'])
+      .toEqual(['Workbench', 'Beta panel', 'Unpin Beta panel from sidebar', 'Alpha panel', 'Unpin Alpha panel from sidebar', 'More'])
     fireEvent.click(within(navigation).getByRole('button', { name: 'Unpin Alpha panel from sidebar' }))
     expect(within(navigation).queryByRole('button', { name: 'Alpha panel' })).toBeNull()
     expect(document.activeElement).toBe(within(navigation).getByRole('button', { name: 'More' }))
     await probe.dispose()
     await waitFor(() => { expect(within(navigation).queryByRole('button', { name: 'More' })).toBeNull() })
-    expect(within(navigation).getAllByRole('button').map(row => row.getAttribute('aria-label'))).toEqual(['Beta panel', 'Alpha panel'])
+    expect(within(navigation).getAllByRole('button').map(row => row.getAttribute('aria-label'))).toEqual(['Workbench', 'Beta panel', 'Alpha panel'])
     await mountProbeActions(runtime)
     await waitFor(() => { expect(within(navigation).queryByRole('button', { name: 'Alpha panel' })).toBeNull() })
     expect(within(navigation).getByRole('button', { name: 'More' })).toBeTruthy()
@@ -407,7 +433,7 @@ describe('sidebar launcher pins', () => {
     fireEvent.click(menu.getByRole('menuitem', { name: 'Pin Beta panel' }))
     expect(within(navigation).getAllByRole('button').map(row => row.getAttribute('aria-label'))
       .filter(label => !label?.startsWith('Unpin ')))
-      .toEqual(['Plugins', 'Beta panel', 'Alpha panel', 'More'])
+      .toEqual(['Workbench', 'Plugins', 'Beta panel', 'Alpha panel', 'More'])
     fireEvent.click(menu.getByRole('menuitem', { name: 'Unpin Alpha panel' }))
     await waitFor(() => { expect(within(navigation).queryByRole('button', { name: 'Alpha panel' })).toBeNull() })
     expect(view.getByRole('heading', { name: 'Alpha content' })).toBeTruthy()
@@ -458,17 +484,17 @@ describe('sidebar entry click analytics', () => {
     return { ...b, track, schedules, navigation }
   }
 
-  it('reports the Plugins and Automation rows and leaves other panel rows unreported', async () => {
+  it('reports the Plugins and Automation rows and leaves Workbench and other panel rows unreported', async () => {
     const { layout, track, navigation } = await analyticsBench()
-    for (const name of ['Plugins', 'Automation', 'Alpha panel', 'Beta panel']) {
+    for (const name of ['Workbench', 'Plugins', 'Automation', 'Alpha panel', 'Beta panel']) {
       fireEvent.click(within(navigation).getByRole('button', { name }))
     }
     expect(track.mock.calls).toEqual([
       ['sidebar_menu_click', { menu_name: 'plugin', position: 'sidebar' }],
       ['sidebar_menu_click', { menu_name: 'cron', position: 'sidebar' }],
     ])
-    expect(layout.selectPanel.mock.calls).toEqual([[PLUGINS], [SCHEDULES], [ALPHA], [BETA]])
-    expect(track.mock.invocationCallOrder[0]).toBeLessThan(layout.selectPanel.mock.invocationCallOrder[0]!)
+    expect(layout.selectPanel.mock.calls).toEqual([[null], [PLUGINS], [SCHEDULES], [ALPHA], [BETA]])
+    expect(track.mock.invocationCallOrder[0]).toBeLessThan(layout.selectPanel.mock.invocationCallOrder[1]!)
   })
 
   it('reports every More button click, whether it opens or closes the menu', async () => {
