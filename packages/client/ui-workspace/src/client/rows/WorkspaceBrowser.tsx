@@ -981,6 +981,7 @@ export function WorkspaceBrowser({
   const leaveArchivedOnly = (): void => { actions.setArchivedFilter('default') }
   const workspaceReady = workspacePhase === 'ready' && workspaceStreamState !== 'loading'
   const currentRowId = currentRowSessionId(list)
+  const panelActive = usePanelInfo(info => info.activePanelId !== null)
   const currentBlank = currentRowId !== undefined && list.byId[currentRowId]?.blank === true ? currentRowId : undefined
   const ungroupedMemberIds = useMemo(() => {
     const accounted = new Set(workspaces.flatMap(workspace => workspace.sessionIds))
@@ -1362,6 +1363,10 @@ export function WorkspaceBrowser({
       {/* Always-mounted seat keeps the region's flex slot while the list
           itself is wide-only. */}
       <div ref={wide ? bindScrollerRef : undefined} className={css.listArea} data-sidebar-list-area="">
+        {wide && normalizedQuery === '' && renderSlot('sidebar.workspaces.project', {
+          openSession: guardedOpen,
+          ...(panelActive || currentRowId === undefined ? {} : { currentSessionId: currentRowId }),
+        })}
         {wide && (normalizedQuery !== ''
           ? (
             <SearchResults

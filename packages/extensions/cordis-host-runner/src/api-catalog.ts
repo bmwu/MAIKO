@@ -2547,6 +2547,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'imWorkbench',
+    summary: 'Remote owner that follows the IM Host\'s catalog signal and publishes complete privacy-filtered replacements.',
+    description: 'Remote owner that follows the IM Host\'s catalog signal and publishes complete privacy-filtered replacements.',
+    methods: [
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *watchWorkbench(signal: AbortSignal): AsyncIterable<ImWorkbenchFrame>',
+        description: 'Follow durable IM Sessions without exposing their platform identities or runtime configuration.',
+        parameters: [{ name: 'signal', description: 'Remote generation lifetime.' }],
+        returns: 'a complete initial snapshot followed by coalesced replacements.',
+      },
+    ],
+  },
+  {
     key: 'inspector',
     summary: 'Shared Host/Client service façade over the realm\'s source publisher.',
     description: 'Shared Host/Client service façade over the realm\'s source publisher.',
@@ -6411,6 +6424,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'event', description: 'the pick, its message and the raw platform interaction.' }],
   },
   {
+    name: 'im/session/catalog-changed',
+    mode: 'emit',
+    signature: '\'im/session/catalog-changed\'(): void',
+    summary: 'Hosted Session membership or binding identity changed; presentation projections re-read `ctx.im.sessions`.',
+    description: 'Hosted Session membership or binding identity changed; presentation projections re-read `ctx.im.sessions`.',
+    parameters: [],
+  },
+  {
     name: 'im/session/created',
     mode: 'emit',
     signature: '\'im/session/created\'(record: ImSessionRecord): void',
@@ -9029,6 +9050,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ImStore',
     declaration: 'export class ImStore implements ImHistory {\n    domain: ImDomain | undefined;\n    constructor(readonly ctx: Context, readonly config: ImConfig);\n    async start(): Promise<void>;\n    async dispose(): Promise<void>;\n    async touchChat(chat: ImChat): Promise<void>;\n    chat(key: ImChatKey): ImChat | undefined;\n    put(draft: ImMessageDraft, dispatch: \'pending\' | \'none\'): Promise<ImMessage>;\n    settle(key: ImMessageKey, outcome: ImOutcome): Promise<void>;\n    pending(): ImDispatchState[];\n    state(key: ImMessageKey): ImDispatchState | undefined;\n    recent(limit: number): {\n        key: ImMessageKey;\n        outcome: ImOutcome;\n        at: number;\n    }[];\n    event(key: string): StoredEvent | undefined;\n    remember(key: string, event: StoredEvent): Promise<void>;\n    sweep(now: number): Promise<void>;\n    after(chat: ImChatKey, seq: number, limit: number, keep?: (message: ImMessage) => boolean): ImMessage[];\n    before(chat: ImChatKey, seq: number, limit: number, keep?: (message: ImMessage) => boolean): ImMessage[];\n    get(key: ImMessageKey): ImMessage | undefined;\n    latest(chat: ImChatKey): ImMessage | undefined;\n}',
+  },
+  {
+    name: 'ImWorkbenchFrame',
+    declaration: 'export interface ImWorkbenchFrame {\n    type: \'snapshot\';\n    sessions: ImWorkbenchSession[];\n}',
+  },
+  {
+    name: 'ImWorkbenchPlatform',
+    declaration: 'export type ImWorkbenchPlatform = \'feishu\' | \'qq\' | \'other\';',
+  },
+  {
+    name: 'ImWorkbenchSession',
+    declaration: 'export interface ImWorkbenchSession {\n    sessionId: SessionId;\n    platforms: ImWorkbenchPlatform[];\n    chatCount: number;\n}',
   },
   {
     name: 'IncompatiblePlugin',

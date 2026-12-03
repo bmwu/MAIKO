@@ -29,3 +29,17 @@ This file records issues deliberately skipped so they do not block the next inde
 - Impact: the Hindsight Bundle, bootstrap selection, native DSH tool registration, and Loader composition can be verified, but this machine cannot complete a cold local-daemon start. Cloud or an already-running self-hosted endpoint is unaffected.
 - Why deferred: repairing Homebrew/Rust is a machine-level toolchain change outside this repository. The integration remains independently testable and fail-open.
 - Acceptance: install a current working Rust toolchain (`rustup default stable && rustup update` is Hindsight's documented path), verify `cargo --version`, then enable Hindsight memory and prove `/health`, recall injection, and completed-turn retention in a real MAIKO Session.
+
+## B-005 — Personal WeChat has no inbound IM adapter
+
+- Observed: DSH's IM bundle contains the Feishu/Lark long-connection adapter and a disabled QQ adapter. The existing WeCom package is an account/CLI skill, not an adapter that admits inbound WeChat or WeCom messages into `@deepseek-ai/dsh-im`.
+- Impact: the Workbench Chat project can show real Feishu-hosted Sessions, but no source-backed path currently turns personal WeChat messages into those Sessions. MAIKO must not label the Feishu path as WeChat support.
+- Why deferred: an inbound adapter requires a separately chosen and authorized platform integration, credentials, event contract, and privacy boundary; inventing one inside the Workbench UI would bypass the IM Host's admission and durability rules.
+- Acceptance: select an authorized WeChat or WeCom event source, implement it as an IM-core adapter, prove admission and idempotent delivery through the IM Host, then add an end-to-end test from platform event to the Workbench Session and outbound reply.
+
+## B-006 — Existing IM recovery fixture does not start its persisted turn
+
+- Observed: `packages/experimental/im-bundle/tests/loader-composition.spec.ts` passes eight scenarios, but `holds pending commands and persisted deliveries until the real bundle rows and IM tools have settled` observes zero model requests instead of one. The same failure remains when the new `im-workbench` row is disabled and when the new catalog-change emission is temporarily removed; an earlier direct IM suite run also failed its persisted-recovery request count.
+- Impact: the new Workbench projection, client Loader composition, privacy stream, IM catalog signal and bundle row tests are green, but the full pre-existing IM bundle suite cannot provide a green recovery-chain aggregate on this checkout.
+- Why deferred: this is an independent persisted-delivery recovery defect or fixture drift, not a reason to bypass, weaken or hand-complete the state machine while shipping the separately covered Workbench projection.
+- Acceptance: trace the seeded delivery through `ImSessionHost.start` / `release` / `recover`, the Agent preset mount and model adapter selection; repair the owning cause, then prove the recovered turn runs only after IM tools and session commands have settled.

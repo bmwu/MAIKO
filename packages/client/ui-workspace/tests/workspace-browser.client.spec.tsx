@@ -834,6 +834,25 @@ describe('WorkspaceBrowser', () => {
     expect(rendered).toHaveBeenCalledWith('sidebar.workspaces.session.row.action', owner)
   })
 
+  it('renders authoritative project contributions above ordinary rows and gives them Workbench navigation', () => {
+    const open = vi.fn()
+    const renderSlot: WorkspaceBrowserProps['renderSlot'] = (name: string, owner: object) => {
+      if (name !== 'sidebar.workspaces.project') return null
+      const project = owner as { openSession: (sessionId: SessionId) => void; currentSessionId?: SessionId }
+      return <button type="button" onClick={() => { project.openSession(sid('external')) }}>
+        external/{project.currentSessionId}
+      </button>
+    }
+    mount({
+      useSessions: hook(sessionState([summary('current', 2)], { main: sid('current') })),
+      renderSlot,
+      open,
+    })
+    const project = screen.getByRole('button', { name: 'external/current' })
+    fireEvent.click(project)
+    expect(open).toHaveBeenCalledWith(sid('external'))
+  })
+
   it('shows five sessions by default and clears transient show-all when the Workspace collapses', () => {
     const items = Array.from({ length: 7 }, (_, index) => summary(`session-${index + 1}`, 7 - index))
     const b = mount({

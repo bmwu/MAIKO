@@ -159,6 +159,25 @@ Types: [UserMessage](session.md)
 
 Source: [`packages/experimental/im/src/index.ts`](../../packages/experimental/im/src/index.ts)
 
+<a id="ctximworkbench--imworkbenchservice"></a>
+
+### `ctx.imWorkbench` — `ImWorkbenchService`
+
+Remote owner that follows the IM Host's catalog signal and publishes complete privacy-filtered replacements.
+
+```ts cordis-catalog
+/**
+ * Follow durable IM Sessions without exposing their platform identities or runtime configuration.
+ * @param signal - Remote generation lifetime.
+ * @returns a complete initial snapshot followed by coalesced replacements.
+ */
+@Remote({ mode: 'stream' }) async *watchWorkbench(signal: AbortSignal): AsyncIterable<ImWorkbenchFrame>
+```
+
+Types: [ImWorkbenchFrame](../../packages/experimental/client-ui-im-workbench/README.md#understand-the-implementation)
+
+Source: [`packages/experimental/client-ui-im-workbench/src/index.ts`](../../packages/experimental/client-ui-im-workbench/src/index.ts)
+
 <a id="im-events"></a>
 
 ### `im/*` events
@@ -282,6 +301,22 @@ A `<select>` of a published message was used, with the chat, sender, picked valu
  * @mode emit
  */
 'im/select'(event: ImSelectEvent): void
+```
+
+Source: [`packages/experimental/im/src/api.ts`](../../packages/experimental/im/src/api.ts)
+
+<a id="imsessioncatalog-changed--emit"></a>
+
+#### `im/session/catalog-changed` — emit
+
+Hosted Session membership or binding identity changed; presentation projections re-read `ctx.im.sessions`.
+
+```ts cordis-catalog
+/**
+ * Hosted Session membership or binding identity changed; presentation projections re-read `ctx.im.sessions`.
+ * @mode emit
+ */
+'im/session/catalog-changed'(): void
 ```
 
 Source: [`packages/experimental/im/src/api.ts`](../../packages/experimental/im/src/api.ts)

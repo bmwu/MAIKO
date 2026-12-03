@@ -611,8 +611,15 @@ export class ImSessionHost implements ImSessions {
   }
 
   private async save(record: ImSessionRecord): Promise<void> {
+    const previous = this.records.get(record.key)
     await this.domainOf().table('sessions').put(record.key, record)
     this.index(record)
+    if (previous === undefined
+      || previous.sessionId !== record.sessionId
+      || previous.bindings.length !== record.bindings.length
+      || previous.bindings.some((binding, index) => binding.chat !== record.bindings[index]?.chat)) {
+      this.ctx.emit('im/session/catalog-changed')
+    }
   }
 
   /**

@@ -340,6 +340,7 @@
   "references": [
     { "path": "./packages/experimental/im-bundle" },
     { "path": "./packages/experimental/im" },
+    { "path": "./packages/experimental/client-ui-im-workbench/tsconfig.host.json" },
     { "path": "./packages/experimental/im-session-commands" },
     { "path": "./vendor/im/core" },
     { "path": "./vendor/im/adapter-lark" },

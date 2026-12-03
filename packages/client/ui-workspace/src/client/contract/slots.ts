@@ -141,12 +141,25 @@ export interface SessionRowTrailingOwnerProps {
   readonly sessionId: SessionId
 }
 
+/** Owner share for project-like sections contributed above the ordinary Workspace browser. */
+export interface WorkspaceProjectOwnerProps {
+  /** Open one real Session through the Workbench navigation owner. */
+  readonly openSession: (sessionId: SessionId) => void
+  /** Current top-level Workbench Session; absent while a global panel is selected. */
+  readonly currentSessionId?: SessionId
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     /** Directory-flow hole under the conversation empty-state picker (declared by the WorkspacePicker entry). */
     'conversation.hero.workspace.directoryFlow': { kind: 'single'; scope: 'root'; owner: DirectoryFlowOwnerProps }
     /** Directory-flow hole under the sidebar browsing region (declared by the WorkspaceBrowser entry). */
     'sidebar.workspaces.directoryFlow': { kind: 'single'; scope: 'root'; owner: DirectoryFlowOwnerProps }
+    /**
+     * Project-like sections backed by another authoritative Host domain, rendered before ordinary Workspace rows.
+     * A contribution owns its disclosure state and rows; every row still opens a real Session through the owner.
+     */
+    'sidebar.workspaces.project': { kind: 'list'; scope: 'root'; owner: WorkspaceProjectOwnerProps }
     /**
      * Directory-flow hole under every `workspace.picker` Factory occurrence
      * (declared by the Factory definition). A directory-picker package
@@ -535,6 +548,7 @@ export type WorkspaceBrowserProps =
   & PropsRenderFactories
   & PropsRenderSlots<
     | 'sidebar.workspaces.directoryFlow'
+    | 'sidebar.workspaces.project'
     | 'sidebar.workspaces.session.row.action'
     | 'sidebar.session.row.trailing'
     | 'sidebar.session.row.leading'

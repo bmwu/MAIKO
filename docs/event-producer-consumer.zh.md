@@ -67,6 +67,7 @@
 | `im/message` | `waterfall` | [`packages/experimental/im/src/api.ts:226`](../packages/experimental/im/src/api.ts) | [`im`](../packages/experimental/im) (`waterfall`) | [`im-session-commands`](../packages/experimental/im-session-commands) |
 | `im/reaction` | `emit` | [`packages/experimental/im/src/api.ts:264`](../packages/experimental/im/src/api.ts) | [`im`](../packages/experimental/im) (`emit`) | - |
 | `im/select` | `emit` | [`packages/experimental/im/src/api.ts:252`](../packages/experimental/im/src/api.ts) | [`im`](../packages/experimental/im) (`emit`) | - |
+| `im/session/catalog-changed` | `emit` | [`packages/experimental/im/src/api.ts:289`](../packages/experimental/im/src/api.ts) | [`im`](../packages/experimental/im) (`emit`) | [`client-ui-im-workbench`](../packages/experimental/client-ui-im-workbench) |
 | `im/session/created` | `emit` | [`packages/experimental/im/src/api.ts:277`](../packages/experimental/im/src/api.ts) | [`im`](../packages/experimental/im) (`emit`) | - |
 | `im/session/reset` | `emit` | [`packages/experimental/im/src/api.ts:284`](../packages/experimental/im/src/api.ts) | [`im`](../packages/experimental/im) (`emit`) | - |
 | `im/stored` | `emit` | [`packages/experimental/im/src/api.ts:232`](../packages/experimental/im/src/api.ts) | [`im`](../packages/experimental/im) (`emit`) | - |

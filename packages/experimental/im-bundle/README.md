@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Add experimental IM automation to an existing profile such as `web`. This bundle inserts Host rows for the Satori IM core, the Feishu/Lark and QQ adapters, the IM host (`@deepseek-ai/dsh-im`), and slash commands. Operators configure admitted chats, sender allowlists, write permissions, and the model route of the shared session through a profile patch. A Feishu application and durable local storage are required; the QQ adapter is included but disabled by default. The installation does not ship this bundle; install it explicitly.
+Add experimental IM automation to an existing profile such as `web`. This bundle inserts the Satori IM core, the Feishu/Lark and QQ adapters, the IM host (`@deepseek-ai/dsh-im`), its Workbench Chat project, and slash commands. Operators configure admitted chats, sender allowlists, write permissions, and the model route of the shared session through a profile patch. A Feishu application and durable local storage are required; the QQ adapter is included but disabled by default. The installation does not ship this bundle; install it explicitly.
 
 ## Table of Contents
 
@@ -79,7 +79,7 @@ When the `im` row activates, it holds both persisted delivery recovery and new m
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The [bundle patch](cordis.patch.yml) inserts HTTP (`im-http`), Satori core (`im-core`), the plugin that renders the `<markdown>` element every answer is written as (`im-markdown`), the Feishu adapter (`im-feishu`), the QQ adapter (`im-qq`, disabled), the IM host (`im`), and slash commands (`im-session-commands`). `im-http` and the IM rows isolate `http` under `isolate: { http: im }` so the bundle's transport does not collide with another `http` service on the profile. Both adapter rows declare `inject: [im]` so neither opens a platform connection or acknowledges events before `ctx.im` is active. It declares no application entry and overrides no row of the profile. Because `dsh-im` registers the `im_*` tools globally, the shared session's preset needs no plugin rows of its own.
+The [bundle patch](cordis.patch.yml) inserts HTTP (`im-http`), Satori core (`im-core`), the plugin that renders the `<markdown>` element every answer is written as (`im-markdown`), the Feishu adapter (`im-feishu`), the QQ adapter (`im-qq`, disabled), the IM host (`im`), the Workbench projection (`im-workbench`), and slash commands (`im-session-commands`). `im-http` and the IM rows isolate `http` under `isolate: { http: im }` so the bundle's transport does not collide with another `http` service on the profile. The adapters and Workbench projection declare `inject: [im]`, so the adapters do not acknowledge events and the projection does not publish a roster before `ctx.im` is active. The bundle declares no application entry and overrides no row of the profile. Because `dsh-im` registers the `im_*` tools globally, the shared session's preset needs no plugin rows of its own.
 
 </details>
 

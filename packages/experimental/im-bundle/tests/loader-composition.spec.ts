@@ -26,6 +26,7 @@ import { Config as QQConfig } from '@deepseek-ai/cordis-plugin-im-adapter-qq'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
+import ImWorkbenchService from '@deepseek-ai/dsh-client-ui-im-workbench/src/index.ts'
 import ImService, { type ImMessageEvent } from '@deepseek-ai/dsh-im'
 import { ImChatKey, ImMessageKey, ImSourceId, type ImChat } from '@deepseek-ai/dsh-im/src/api.ts'
 import { Config as ImConfig } from '@deepseek-ai/dsh-im/src/config.ts'
@@ -129,6 +130,7 @@ describe('IM bundle rows', () => {
       ['im-feishu', '@deepseek-ai/cordis-plugin-im-adapter-lark'],
       ['im-qq', '@deepseek-ai/cordis-plugin-im-adapter-qq'],
       ['im', '@deepseek-ai/dsh-im'],
+      ['im-workbench', '@deepseek-ai/dsh-client-ui-im-workbench'],
       ['im-session-commands', '@deepseek-ai/dsh-im-session-commands'],
     ])
   })
@@ -138,6 +140,7 @@ describe('IM bundle rows', () => {
     expect(rows().filter(row => row.inject !== undefined).map(row => [row.id, row.inject])).toEqual([
       ['im-feishu', ['im']],
       ['im-qq', ['im']],
+      ['im-workbench', ['im']],
     ])
   })
 
@@ -247,6 +250,7 @@ async function boot(): Promise<Booted> {
     })],
     ['@deepseek-ai/cordis-plugin-im-adapter-qq', fake('im-qq')],
     ['@deepseek-ai/dsh-im', fake('im', [], (child) => { child.provide('im', im) })],
+    ['@deepseek-ai/dsh-client-ui-im-workbench', fake('im-workbench', ['im'])],
     ['@deepseek-ai/dsh-im-session-commands', fake('im-session-commands', ['im'])],
   ])
   // The Loader's module map (`internal`) is Node's own surface; this fixture only needs its `import()`.
@@ -289,6 +293,7 @@ describe('IM bundle Loader composition', () => {
       'im-feishu',
       'im-http',
       'im-session-commands',
+      'im-workbench',
     ])
     // The only disabled row is the QQ adapter.
     expect(inactive(booted.ctx).sort()).toEqual(['im-qq'])
@@ -441,6 +446,7 @@ describe('IM bundle Loader composition', () => {
       }],
       ['@deepseek-ai/cordis-plugin-im-adapter-qq', { name: 'im-qq', apply: () => {} }],
       ['@deepseek-ai/dsh-im', ImService],
+      ['@deepseek-ai/dsh-client-ui-im-workbench', ImWorkbenchService],
       ['@deepseek-ai/dsh-im-session-commands', SessionCommands],
     ])
     Object.defineProperty(ctx.loader, 'internal', {

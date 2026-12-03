@@ -113,6 +113,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   goals: 'goal.md',
   schedule: 'schedule.md',
   im: 'im.md',
+  imWorkbench: 'im.md',
   inspector: 'extensions.md',
   webServer: 'web-server.md',
   webApp: 'web-server.md',
@@ -343,6 +344,7 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
  * appear on more than one page.
  */
 export const LINK_MAP: Readonly<Record<string, string>> = {
+  ImWorkbenchFrame: '../../packages/experimental/client-ui-im-workbench/README.md#understand-the-implementation',
   RemoteConnectionStatus: 'web-server.md',
   RemoteLoginId: 'web-server.md',
   RemoteLoginTicket: 'web-server.md',

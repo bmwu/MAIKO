@@ -77,6 +77,14 @@
       config:
         sources: []
 
+    # Browser-safe projection of hosted IM Sessions into the Workbench's
+    # external Chat project. The Host half publishes only Session ids, coarse
+    # platform families and binding counts; the Client opens normal Sessions.
+    - id: im-workbench
+      name: '@deepseek-ai/dsh-client-ui-im-workbench'
+      inject:
+        - im
+
     # `/stop`, `/clear`, `/new`, `/status`, `/help` and passthrough commands
     # (`/compact`). First in the waterfall, so a command never reaches the
     # shared session as model input.

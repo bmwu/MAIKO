@@ -127,6 +127,34 @@ describe('ImService configuration', () => {
 })
 
 describe('ImService facade', () => {
+  it('announces only hosted Session membership and binding identity changes', async () => {
+    const { service, base } = await mount()
+    const changed = vi.fn()
+    base.ctx.on('im/session/catalog-changed', changed)
+    const record = await service.sessions.ensure({
+      key: 'conversation:secret-chat',
+      owner: 'private-router',
+      composition: {
+        agentPreset: 'standard', cwd: '/private/company-vault', provider: 'secret-provider', model: 'secret-model',
+      },
+      bindings: [
+        { chat: ImChatKey('lark:cli_secret', 'oc_secret'), writable: true, home: true },
+        { chat: ImChatKey('qq:secret-app', 'secret-group'), writable: false },
+      ],
+      meta: { tenant: 'secret-tenant', title: 'Secret sender' },
+    })
+    expect(changed).toHaveBeenCalledOnce()
+
+    await service.sessions.ensure({ ...record, meta: { tenant: 'changed-only' } })
+    expect(changed).toHaveBeenCalledOnce()
+
+    await service.sessions.bind(record.sessionId, [
+      ...record.bindings,
+      { chat: ImChatKey('fake:bot', 'second-chat'), writable: true },
+    ])
+    expect(changed).toHaveBeenCalledTimes(2)
+  })
+
   it('reports its configured sources by id', async () => {
     const { service } = await mount()
     expect(service.source('team')?.bot).toBe('fake:bot')

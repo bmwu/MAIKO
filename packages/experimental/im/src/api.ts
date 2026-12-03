@@ -282,6 +282,11 @@ declare module '@deepseek-ai/cordis' {
      * @mode emit
      */
     'im/session/reset'(record: ImSessionRecord, reason: string): void
+    /**
+     * Hosted Session membership or binding identity changed; presentation projections re-read `ctx.im.sessions`.
+     * @mode emit
+     */
+    'im/session/catalog-changed'(): void
   }
 }
 

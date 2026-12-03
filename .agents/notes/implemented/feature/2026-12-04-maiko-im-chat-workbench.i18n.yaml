@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-im-chat-workbench.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-im-chat-workbench.md
+/agent-note-im-projects-external-chat-sessions-into-the-workbench:
+  en: 946afa3c82f0167f
+  zh: a051b395408e19b6
+/agent-note-im-projects-external-chat-sessions-into-the-workbench/problem:
+  en: afec727231da6381
+  zh: 49cc73145b2eedfa
+/agent-note-im-projects-external-chat-sessions-into-the-workbench/decision:
+  en: 7e6c984bd342f32f
+  zh: 6212c4ea5c15d8ab
+/agent-note-im-projects-external-chat-sessions-into-the-workbench/alternatives-considered:
+  en: a5bb8acd39ec447c
+  zh: bb3e87269163fe41
+/agent-note-im-projects-external-chat-sessions-into-the-workbench/verification:
+  en: 08d4a7d15f4094b2
+  zh: e63fd26889dadd43
+/agent-note-im-projects-external-chat-sessions-into-the-workbench/consequences:
+  en: a4ad67c0b2d0fe2c
+  zh: 1c2824f78fd50233

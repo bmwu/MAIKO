@@ -93,6 +93,8 @@ kind: "package-reference"
 
 每条 `ImBinding` 授予一个聊天的访问权限：`writable` 控制是否可写，`home` 标记未指定聊天时工具和渲染器默认使用的主聊天，`thread` 将绑定限制在指定话题线程内。`deliver` 在接触 agent 之前先将投递记录写入 `im_sessions`，并在恢复时核对会话日志中的 `agent/inbox/spliced` 事件，保证崩溃重启后不会重复写入收件箱。`steer` 会在下一步加入正在运行的轮次（空闲时直接启动新轮次），`followup` 排队等待下一轮，`inject` 仅补充上下文而不唤醒空闲 agent。
 
+挂载 [client-ui-im-workbench](../client-ui-im-workbench/README.zh.md) 后，它会在普通 Workspace 之前贡献一个默认收起的**聊天**项目。它只列出由 DSH 托管的真实 Session，并通过普通 Conversation 导航打开。其独立 Host service 有意发布最窄投影：每行只接收 Session id、粗粒度平台类别和绑定数量；bot id、chat id、用户或租户数据、工作目录、模型选择及任意记录元数据都留在 Host。于是默认分派器即使绑定多个飞书聊天，仍只显示为一个共享行；自定义的按聊天路由器会因为创建多个 Session 而显示多行。
+
 ### 消息发送、格式化与历史
 
 所有出站消息均通过 `ctx.im.send`（单条消息）或 `ctx.im.stream`（流式更新消息）发送。每次发送还会对照聊天记录上保存的规则 id 重新核验当前 `config.sources` 准入（若规则已被删除或收窄导致该聊天不再被接纳，则抛出 `ImError('access')`；若另一条当前规则仍接纳该聊天，则在下一条入站消息刷新 `chat.source` 后自愈）。传入 `options.session` 时，该会话或其托管祖先必须在目标聊天上拥有 `writable: true` 的绑定。传入 `options.quote` 必须指向目标聊天在 `im_messages` 中已存的消息键（来自其他机器人、其他聊天或未入库/已过期的键会以 `ImError('access')` 拒绝），它会在消息内容最前面插入 `<quote>` 元素，并将被引用消息保存的适配器 `referrer` 附加到发送目标上，从而支持被动回复与话题内回复。传入 `options.referrer` 可显式指定适配器的回复上下文——即本次发送所回应的交互的 `referrer`（例如 QQ 按钮点击），使回复成为对该点击的被动回复；它会取代引用或话题线程本会提供的 `referrer`，不授予任何权限，也不计入回执摘要。传入 `options.thread` 可指定目标话题线程 id，设为 `true` 则跟随被引用消息所在的话题线程。显式指定 `thread` 字符串时，该线程必须属于目标聊天：发送器优先复用同聊天已存消息的匹配 `referrer`，未命中时由适配器向平台解析并校验归属（解析或归属校验失败时以 `published: 'no'` 拒绝发布）。当 `options.session` 在该聊天上的全部可写绑定都受 `thread` 约束、未传入显式 `options.thread`、且 `options.quote` 指向话题根消息（自身无 `thread` 字段）时，`send` 与 `stream` 会将该根消息 id 作为 `Target.thread` 转发给适配器，使回复留在话题内。既未指定话题线程、也未引用消息的发送，落在该会话最后回复的消息所在的话题线程里（`ImSessions.trigger`）：那正是该会话自身答案的落点，因为输出渲染器会引用这条触发消息并继承其话题线程，任务的工作不属于聊天主时间线。因此受 `thread` 约束的会话不必指定话题就能发到它正在回复的那条线程；只有当这条消息属于另一个话题线程时，未指定话题的发送才会被拒绝。

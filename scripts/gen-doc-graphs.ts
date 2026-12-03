@@ -154,6 +154,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns durable intake, the hosted sessions of every admitted chat, and explicitly authorized reads and publications.',
   },
   {
+    key: 'imWorkbench',
+    pkg: 'client-ui-im-workbench',
+    title: 'External-chat Workbench roster',
+    mode: 'service',
+    note: 'Projects IM-hosted Session ids, coarse platform families, and binding counts through one privacy-filtered Remote stream; its Client opens those ids in the ordinary Workbench conversation surface.',
+  },
+  {
     key: 'cotTranslation',
     pkg: 'experimental-client-ui-cot-translation',
     title: 'Reasoning translation Remote',
