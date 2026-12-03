@@ -27,13 +27,14 @@ import { apply as applyLocale, inject as localeInject } from '@deepseek-ai/dsh-c
 import type { ChatFileMentions, TurnTailOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { makeTranslate, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { Deliverables, DeliverablesTail, selectDeliverables, type DeliverablesInjected } from '../src/client/Deliverables.tsx'
+import type { ChangesCatalogInjected } from '../src/client/ChangesCatalogAction.tsx'
 import type { ReviewInjected } from '../src/client/ReviewTab.tsx'
 import { ChangesDiffStore } from '../src/client/changes-diff.ts'
 import { ChangesSummaryStore } from '../src/client/changes-summary.ts'
 import { changesSummaryUrl, type ChangesSummary } from '../src/changes.ts'
 import { PresentedOpenController } from '../src/client/present-open.ts'
 import {
-  basename, changesForClosing, deliverablesDefinition, presentedForClosing, producedFileMentions, producedForClosing,
+  basename, changesCatalogView, changesForClosing, deliverablesDefinition, presentedForClosing, producedFileMentions, producedForClosing,
   selectProducedFiles, type DeliverablesTurnData,
 } from '../src/client/turn-deliverables.ts'
 import { apply, inject } from '../src/client/index.ts'
@@ -182,6 +183,44 @@ const timelineViewDefinition: ConversationViewDefinition<ConversationViewNode, T
     }
   },
 }
+
+describe('Session Changes catalog view', () => {
+  it('publishes only announced turns and orders replacement nodes by durable sequence', () => {
+    expect(deliverablesDefinition.buildViewNode?.({ state: undefined } as never)).toBeNull()
+    const node = deliverablesDefinition.buildViewNode?.({
+      key: 'deliverables:4', kind: 'deliverables', id: '4',
+      state: { turn: 4, calls: new Map(), produced: [], changes: { seq: 19 } },
+    } as never)
+    expect(node).toMatchObject({
+      key: 'deliverables:4', kind: 'deliverables', id: '4', target: 'deliverables-changes',
+      data: { turn: 4, seq: 19 },
+    })
+
+    const builder = changesCatalogView.create()
+    expect(builder.empty).toEqual([])
+    expect(builder.replace({ nodes: [
+      { key: 'later', kind: 'deliverables', id: '4', target: 'deliverables-changes', data: { turn: 4, seq: 19 } },
+      { key: 'earlier', kind: 'deliverables', id: '2', target: 'deliverables-changes', data: { turn: 2, seq: 8 } },
+    ], timeline: { turnOrder: [], turns: new Map() } })).toEqual([
+      { turn: 2, seq: 8 }, { turn: 4, seq: 19 },
+    ])
+  })
+
+  it('preserves the snapshot for identical upserts and replaces a turn when a newer announcement arrives', () => {
+    const builder = changesCatalogView.create()
+    const node = { key: 'turn', kind: 'deliverables', id: '4', target: 'deliverables-changes', data: { turn: 4, seq: 19 } }
+    const first = builder.apply({ upserts: [node], timeline: { turnOrder: [], turns: new Map() } })
+    const unchanged = builder.apply({ upserts: [node], timeline: { turnOrder: [], turns: new Map() } })
+    expect(unchanged).toBe(first)
+    expect(builder.apply({ upserts: [], timeline: { turnOrder: [], turns: new Map() } })).toBe(first)
+    expect(builder.apply({ upserts: [
+      { ...node, data: { turn: 4, seq: 25 } },
+      { ...node, key: 'turn-3', id: '3', data: { turn: 3, seq: 20 } },
+    ], timeline: { turnOrder: [], turns: new Map() } })).toEqual([
+      { turn: 3, seq: 20 }, { turn: 4, seq: 25 },
+    ])
+  })
+})
 
 function at(
   seq: number,
@@ -886,6 +925,7 @@ describe('plugin registration', () => {
       name: 'root',
       children: {
         'conversation.chat.turnTail': { kind: 'list', scope: 'session' },
+        'conversation.session.header.utilities': { kind: 'list', scope: 'session' },
         'tool.call.toolview': { kind: 'keyed', scope: 'session' },
         'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
       },
@@ -910,8 +950,12 @@ describe('plugin registration', () => {
 
     const fiber = ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
+    const changesCatalog = createSnapshotStore([{ turn: 3, seq: 5 }])
+    vi.spyOn(ctx.uiConversation, 'binding').mockReturnValue({ target: () => changesCatalog } as never)
     const [entry] = ctx.slots.entries('conversation.chat.turnTail')
+    const [catalogEntry] = ctx.slots.entries('conversation.session.header.utilities')
     expect(entry).toBeDefined()
+    expect(catalogEntry?.options).toMatchObject({ id: 'changes-catalog', order: -8 })
     expect(ctx.slots.entries('tool.call.toolview')).toHaveLength(1)
     expect(entry?.inject).toBeDefined()
     expect(registered).toMatchObject({ kind: 'changes-review', patterns: ['dsh-resource://changes-review/**'] })
@@ -963,12 +1007,17 @@ describe('plugin registration', () => {
     expect(preview.mock.calls).toEqual(Array.from({ length: 4 }, () => ['out/report.docx']))
     expect(fetcher).not.toHaveBeenCalled()
     const face: DeliverablesInjected = entry!.inject!(brandString<SessionId>('child-session') as never) as Record<string, unknown> & DeliverablesInjected
+    const catalogFace = catalogEntry!.inject!(brandString<SessionId>('child-session') as never) as Record<string, unknown> & ChangesCatalogInjected
+    expect(catalogFace.hooks.changesCatalog.getSnapshot()).toEqual([{ turn: 3, seq: 5 }])
     fetcher.mockResolvedValueOnce(Response.json({ name: 'desktop', available: true, fileManager: 'finder' }))
     await face.reloadPresentedHost()
     expect(face.hooks.presentedHost.getSnapshot()).toMatchObject({ name: 'desktop' })
     fetcher.mockResolvedValueOnce(Response.json({ turn: 1, cwd: '/workspace', files: [], total: 0, added: 0, deleted: 0 }))
     await face.loadChangesSummary(brandString<SessionId>('child-session'), 5)
     expect(face.hooks.changesSummary.getSnapshot()['api/changes.summary?sessionId=child-session&seq=5']).toEqual({ turn: 1, cwd: '/workspace', files: [], total: 0, added: 0, deleted: 0 })
+    fetcher.mockResolvedValueOnce(Response.json({ turn: 3, cwd: '/workspace', files: [], total: 0, added: 0, deleted: 0 }))
+    await catalogFace.loadChangesSummary(brandString<SessionId>('child-session'), 7)
+    expect(catalogFace.hooks.changesSummary.getSnapshot()['api/changes.summary?sessionId=child-session&seq=7']).toMatchObject({ turn: 3 })
     ctx.emit('connection/reset')
     expect(face.hooks.presentedHost.getSnapshot()).toBeNull()
     // The replaced connection may reach a Host that no longer serves the summaries read so far.
@@ -979,6 +1028,8 @@ describe('plugin registration', () => {
     expect(face.hooks.presentedOpen.getSnapshot()['api/changes.open?sessionId=child-session&seq=5&index=0']).toBeUndefined()
     face.openChangesReview({ sessionId: brandString<SessionId>('child-session'), seq: 5, turn: 3 }, 1)
     expect(openResource).toHaveBeenCalledWith('dsh-resource://changes-review/session/child-session/5/3', { params: { index: 1 } })
+    catalogFace.openChangesReview({ sessionId: brandString<SessionId>('child-session'), seq: 5, turn: 3 }, 0)
+    expect(openResource).toHaveBeenLastCalledWith('dsh-resource://changes-review/session/child-session/5/3', { params: { index: 0 } })
     expect((registered as { title(address: string): string }).title('dsh-resource://changes-review/session/child-session/5/3')).toBe('Review · turn 3')
     const tabFace: ReviewInjected = tabEntry!.inject!(brandString<SessionId>('child-session') as never) as Record<string, unknown> & ReviewInjected
     fetcher.mockResolvedValueOnce(Response.json({ turn: 3, cwd: '/workspace', files: [], total: 0, added: 0, deleted: 0 }))
@@ -988,6 +1039,9 @@ describe('plugin registration', () => {
     await face.loadChangesDiff(brandString<SessionId>('child-session'), 5, 1)
     expect(face.hooks.changesDiff).toBe(tabFace.hooks.changesDiff)
     expect(face.hooks.changesDiff.getSnapshot()['api/changes.diff?sessionId=child-session&seq=5&index=1']).toEqual({ kind: 'binary', path: 'src/a.ts', display: 'src/a.ts' })
+    fetcher.mockResolvedValueOnce(Response.json({ kind: 'binary', path: 'src/b.ts', display: 'src/b.ts' }))
+    await catalogFace.loadChangesDiff(brandString<SessionId>('child-session'), 7, 0)
+    expect(catalogFace.hooks.changesDiff.getSnapshot()['api/changes.diff?sessionId=child-session&seq=7&index=0']).toMatchObject({ path: 'src/b.ts' })
     const readsAfterHover = fetcher.mock.calls.length
     await tabFace.loadChangesDiff(brandString<SessionId>('child-session'), 5, 1)
     expect(fetcher).toHaveBeenCalledTimes(readsAfterHover)
@@ -1012,6 +1066,7 @@ describe('plugin registration', () => {
     expect(reset).not.toHaveBeenCalled()
     unsubscribe()
     expect(ctx.slots.entries('conversation.chat.turnTail')).toHaveLength(0)
+    expect(ctx.slots.entries('conversation.session.header.utilities')).toHaveLength(0)
     expect(ctx.slots.entries('tool.call.toolview')).toHaveLength(0)
     expect(ctx.slots.entries('sidebar.right.pane.tab')).toHaveLength(0)
     expect(registered).toBeUndefined()

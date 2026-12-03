@@ -77,3 +77,4 @@ it('tests resolveMaikoHome', () => {})
 |---|---|---|---|
 | MAIKO 独立数据目录 | 默认 `~/.maiko`；显式路径优先；`MAIKO_HOME` 生效；空值回退；子路径拼接；安全展示 | home-paths 聚焦单测与逐文件覆盖；C01 的路径部分 | 已实现，桌面启动 smoke 随桌面接线补齐 |
 | MAIKO 桌面身份接线 | 首次启动先设置 MAIKO 应用名；所有 Desktop 路径位于 `MAIKO_HOME`；Host 兼容映射；`maiko://open`；MAIKO 安装包、发布载荷、八种语言文案 | 路径、启动、欢迎页、签名配置与发布器聚焦测试；C01 的进程内启动链路 | 已实现；真实打包应用启动和 Windows 卸载保护仍见 `MAIKO_BLOCKERS.md` |
+| 会话 Changes 浮层 | 最新改动数量；默认收起；点击浮层；外部点击/Escape 关闭；选择文件复用右侧 review；无摘要、空摘要或过期摘要时隐藏 | 组件与事件索引逐文件 100% 四项覆盖；真实 cordis.yml + Loader + Session 事件 + Host 摘要 + Sidebar 导航；C05 diff 数据契约 | 已实现；组装浏览器快照仍受 `MAIKO_BLOCKERS.md` B-002 阻塞 |

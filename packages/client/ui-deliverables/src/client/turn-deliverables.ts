@@ -8,7 +8,9 @@
 import { isAbsoluteWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/surface'
 import type { TurnTailOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
-import type { ConversationNodeDefinition } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {
+  ConversationNodeDefinition, ConversationViewDefinition, ConversationViewNode,
+} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PresentedFile } from '@deepseek-ai/dsh-tool-present/types'
 import { isChangesEvent } from '../changes.ts'
@@ -30,6 +32,14 @@ export interface ChangesTurnData {
   readonly seq: number
 }
 
+/** One turn whose latest Host-recorded workspace summary can be opened from the Session header. */
+export interface ChangesCatalogEntry extends ChangesTurnData {
+  readonly turn: number
+}
+
+/** Change announcements in event order; the final entry is the current Session's latest summary. */
+export type ChangesCatalogSnapshot = readonly ChangesCatalogEntry[]
+
 /** Immutable produced-file facts published against one Turn. */
 export interface DeliverablesTurnData {
   readonly produced: readonly ProducedPath[]
@@ -41,6 +51,11 @@ declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
   interface ConversationTurnDataMap {
     /** Successful mutation paths, recorded changed files, and deliveries accumulated in this Turn. */
     deliverables: DeliverablesTurnData
+  }
+
+  interface ConversationViewSnapshotMap {
+    /** Host-recorded workspace change announcements for the loaded Session window. */
+    'deliverables-changes': ChangesCatalogSnapshot
   }
 }
 
@@ -169,9 +184,10 @@ export function selectProducedFiles(owner: TurnTailOwnerProps): readonly string[
   return paths.length === 0 ? null : paths
 }
 
-/** Turn-local successful mutation accumulator; it publishes no view Node. */
+/** Turn-local successful mutation accumulator and Session change-catalog source. */
 export const deliverablesDefinition: ConversationNodeDefinition<DeliverablesState> = {
   kind: 'deliverables',
+  target: 'deliverables-changes',
   match: (event) => {
     if (event.type === 'turn/start') return { id: String(event.data.turn), role: 'start' }
     if (event.type === 'tool/call') return { id: String(event.data.turn), role: 'update' }
@@ -238,6 +254,49 @@ export const deliverablesDefinition: ConversationNodeDefinition<DeliverablesStat
         produced: context.state.produced,
         ...context.state.presented === undefined ? {} : { presented: context.state.presented },
         ...context.state.changes === undefined ? {} : { changes: context.state.changes },
+      },
+    }
+  },
+  buildViewNode: context => context.state?.changes === undefined ? null : {
+    key: context.key,
+    kind: context.kind,
+    id: context.id,
+    target: 'deliverables-changes',
+    data: { turn: context.state.turn, seq: context.state.changes.seq },
+  },
+}
+
+interface ChangesCatalogNode extends ConversationViewNode {
+  readonly data: ChangesCatalogEntry
+}
+
+/** Order the change catalog by its durable event sequence. */
+function orderedChanges(entries: ReadonlyMap<string, ChangesCatalogEntry>): ChangesCatalogSnapshot {
+  return [...entries.values()].sort((left, right) => left.seq - right.seq)
+}
+
+/** Incremental current-Session index used by the header Changes popover. */
+export const changesCatalogView: ConversationViewDefinition<ChangesCatalogNode, ChangesCatalogSnapshot> = {
+  target: 'deliverables-changes',
+  create: () => {
+    let byTurn = new Map<string, ChangesCatalogEntry>()
+    let snapshot: ChangesCatalogSnapshot = []
+    return {
+      empty: snapshot,
+      replace: ({ nodes }) => {
+        byTurn = new Map(nodes.map(node => [node.id, node.data]))
+        return (snapshot = orderedChanges(byTurn))
+      },
+      apply: ({ upserts }) => {
+        let changed = false
+        for (const node of upserts) {
+          const previous = byTurn.get(node.id)
+          if (previous?.turn === node.data.turn && previous.seq === node.data.seq) continue
+          if (!changed) byTurn = new Map(byTurn)
+          changed = true
+          byTurn.set(node.id, node.data)
+        }
+        return changed ? (snapshot = orderedChanges(byTurn)) : snapshot
       },
     }
   },

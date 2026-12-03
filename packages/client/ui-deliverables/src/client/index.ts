@@ -25,12 +25,13 @@ import { ChangesSummaryStore } from './changes-summary.ts'
 import { PresentedOpenController } from './present-open.ts'
 import { PresentRow } from './PresentRow.tsx'
 import { DeliverablesTail, type DeliverablesInjected } from './Deliverables.tsx'
+import { ChangesCatalogAction, type ChangesCatalogInjected } from './ChangesCatalogAction.tsx'
 import { ReviewTab, type ReviewInjected } from './ReviewTab.tsx'
 import { CHANGES_REVIEW_ID, changesReviewDefinition } from './review-definition.ts'
 import { createReviewStore } from './review-store.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type DeliverablesKey } from './locales.ts'
 import {
-  deliverablesDefinition, presentedForClosing, producedFileMentions, selectProducedFiles,
+  changesCatalogView, deliverablesDefinition, presentedForClosing, producedFileMentions, selectProducedFiles,
 } from './turn-deliverables.ts'
 
 export type { PresentedOpenOutcome, PresentedOpenFailure } from './present-open.ts'
@@ -60,6 +61,7 @@ export function apply(ctx: ClientContext): void {
     diffs.reset()
   })
   ctx.uiConversation.events.register(deliverablesDefinition)
+  ctx.uiConversation.views.register(changesCatalogView)
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-deliverables: dictionaries')
   ctx.slots.inject(
     'conversation.chat.turnTail',
@@ -81,6 +83,27 @@ export function apply(ctx: ClientContext): void {
         },
       }),
     }, DeliverablesTail),
+  )
+  ctx.slots.inject(
+    'conversation.session.header.utilities',
+    () => ctx.slots.register({
+      name: 'conversation.session.header.utilities',
+      id: 'changes-catalog',
+      order: -8,
+      locale: NS,
+      inject: (sessionId): ChangesCatalogInjected => ({
+        hooks: {
+          changesCatalog: ctx.uiConversation.binding(sessionId).target('deliverables-changes'),
+          changesSummary: summaries.state,
+          changesDiff: diffs.state,
+        },
+        loadChangesSummary: (id, seq) => summaries.load(id, seq),
+        loadChangesDiff: (id, seq, index) => diffs.load(id, seq, index),
+        openChangesReview: (coordinates, index) => {
+          ctx.sidebarRight.openResource(changesReviewAddress(coordinates), { params: { index } })
+        },
+      }),
+    }, ChangesCatalogAction),
   )
   ctx.slots.inject('tool.call.toolview', () => ctx.slots.register(
     { name: 'tool.call.toolview', key: 'present', locale: NS }, PresentRow,

@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-session-changes-popover.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-session-changes-popover.md
+/agent-note-maiko-session-changes-popover:
+  en: 39c44117dbfca522
+  zh: fff1e668f81aea69
+/agent-note-maiko-session-changes-popover/problem:
+  en: a183a993001c3454
+  zh: 28334c290adba8fa
+/agent-note-maiko-session-changes-popover/decision:
+  en: 6692e954ba0d5866
+  zh: bf6a5d4f63824a63
+/agent-note-maiko-session-changes-popover/alternatives-considered:
+  en: 8e48e454fc45f217
+  zh: 2849d568a40861e1
+/agent-note-maiko-session-changes-popover/verification:
+  en: 7dfb5b5bf45101ce
+  zh: 7dde2631f6f34322
+/agent-note-maiko-session-changes-popover/consequences:
+  en: ca1f5375cda60990
+  zh: f17c2b746cb58c4a

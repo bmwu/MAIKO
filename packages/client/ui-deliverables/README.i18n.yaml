@@ -3,20 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-deliverables/README.md
 /:
-  en: 91a4da87e2e078ed
-  zh: 8d489c6cdf208c4d
+  en: ef7bf77449e23a7d
+  zh: 284dffcf4fbc95e5
 /deepseek-ai-dsh-client-ui-deliverables:
   en: baa21bacf9d87975
   zh: caf2b019a43f4009
 /deepseek-ai-dsh-client-ui-deliverables/summary:
-  en: a17b97d16803f911
-  zh: ad80cf4bcb5a8018
+  en: 2edc4dc0d659b63f
+  zh: 8d1ae5b313171133
 /deepseek-ai-dsh-client-ui-deliverables/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-client-ui-deliverables/use-this-package:
-  en: 4a2fcdcf13276fef
-  zh: 8bde03bbbf15840c
+  en: 3f82f6efc6623e72
+  zh: 8e0d2ccbf1c2239a
+/deepseek-ai-dsh-client-ui-deliverables/use-this-package/session-changes-entry:
+  en: 4d5de8d0324682d5
+  zh: 1c5991a8660ff0e0
 /deepseek-ai-dsh-client-ui-deliverables/use-this-package/explicit-deliveries:
   en: 5fc6e2d7926f08c0
   zh: 18cdb7450add873e
@@ -30,8 +33,8 @@
   en: 35b9ef9ddbe5b92f
   zh: 35d1c2e2ecf4a42a
 /deepseek-ai-dsh-client-ui-deliverables/understand-the-implementation:
-  en: 7ee5ee783902662c
-  zh: fdf2c244fb22b8ab
+  en: 3eef91d51e7cc8a5
+  zh: d8ef86937393f3ed
 /deepseek-ai-dsh-client-ui-deliverables/further-exploration:
   en: 98eda99fafcb04b9
   zh: e6a21254c0383f48
