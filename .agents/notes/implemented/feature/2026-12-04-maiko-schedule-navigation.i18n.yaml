@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-schedule-navigation.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-schedule-navigation.md
+/agent-note-maiko-reuses-dsh-schedule:
+  en: db4b8ed0bf4d4bf0
+  zh: de0fe3e6d47b7299
+/agent-note-maiko-reuses-dsh-schedule/problem:
+  en: 702de0c43fb76aa7
+  zh: 561bc8165a83f126
+/agent-note-maiko-reuses-dsh-schedule/decision:
+  en: 89d146bb0128731b
+  zh: bc558ad9a2528f63
+/agent-note-maiko-reuses-dsh-schedule/alternatives-considered:
+  en: 28df2e74c07727e0
+  zh: 91b0657dd3202a56
+/agent-note-maiko-reuses-dsh-schedule/verification:
+  en: ba44b696c2b85acc
+  zh: 39cb017d33dfbd1b
+/agent-note-maiko-reuses-dsh-schedule/consequences:
+  en: 2749d63c558406a1
+  zh: 4a581f9d78e6079c
