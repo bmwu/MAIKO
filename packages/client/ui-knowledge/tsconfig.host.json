@@ -1,0 +1,16 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
+  },
+  "files": ["src/index.ts", "src/catalog.ts", "src/catalog-types.ts"],
+  "references": [
+    { "path": "../../../vendor/cordis" },
+    { "path": "../connection/tsconfig.host.json" },
+    { "path": "../../api/workspace-files/tsconfig.host.json" },
+    { "path": "../../core/session" },
+    { "path": "../../fs/fs" }
+  ]
+}

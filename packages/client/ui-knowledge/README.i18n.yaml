@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-knowledge/README.md
 /:
-  en: 734ad7297bbdbd80
-  zh: fd0a059976d4d634
+  en: 4a666b1a6c4e6f2e
+  zh: 09514ff0051d8ec5
 /deepseek-ai-dsh-client-ui-knowledge:
   en: ff67e69a64e78b91
   zh: 1d8372418c648d89
 /deepseek-ai-dsh-client-ui-knowledge/summary:
-  en: 2b042d63d44fcaed
-  zh: 54d4ddce119f4ba6
+  en: ed7305ffccc47aee
+  zh: d4dcb1139f27d27c
 /deepseek-ai-dsh-client-ui-knowledge/table-of-contents:
   en: d152484eb41ac6b4
   zh: 725b47765ee8f30b
@@ -20,24 +20,27 @@
 /deepseek-ai-dsh-client-ui-knowledge/use-this-package/open-and-edit-documents:
   en: f491a07266d03b22
   zh: ec30839a8d800e4b
+/deepseek-ai-dsh-client-ui-knowledge/use-this-package/browse-by-tag:
+  en: 1fc3bea2e56a3934
+  zh: ea0a1a4e497899c7
 /deepseek-ai-dsh-client-ui-knowledge/use-this-package/mount-the-plugin:
-  en: ed23cb7b9ec108c4
-  zh: 2a9cfb8660306cbf
+  en: e83d736e6c5b622a
+  zh: 05c0569c70a808bd
 /deepseek-ai-dsh-client-ui-knowledge/understand-the-implementation:
-  en: 3152d9aa47441189
-  zh: a18a59e738137f1e
+  en: b1013652eee32910
+  zh: 71599b0b70e78d9a
 /deepseek-ai-dsh-client-ui-knowledge/further-exploration:
   en: 44957ded746e6e6d
   zh: a666a13187759c8f
 /deepseek-ai-dsh-client-ui-knowledge/model-experience:
-  en: 6dfceb065badfc02
-  zh: 60428cacfbfe7061
+  en: 007b5cd9bbe6234c
+  zh: 92f72e0dfb00d3be
 /deepseek-ai-dsh-client-ui-knowledge/model-experience/kv-cache-effect:
   en: a8db790223e2dd07
   zh: 0c870f581e137e41
 /deepseek-ai-dsh-client-ui-knowledge/known-limitations-and-deferred-work:
-  en: 2df1f0d8d06ba212
-  zh: f57963f9d692cdca
+  en: 3608d5910c2e4c4d
+  zh: bec72633d5b32352
 /deepseek-ai-dsh-client-ui-knowledge/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 6c5f9788c6536776

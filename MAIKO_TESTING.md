@@ -78,6 +78,7 @@ it('tests resolveMaikoHome', () => {})
 | MAIKO 独立数据目录 | 默认 `~/.maiko`；显式路径优先；`MAIKO_HOME` 生效；空值回退；子路径拼接；安全展示 | home-paths 聚焦单测与逐文件覆盖；C01 的路径部分 | 已实现，桌面启动 smoke 随桌面接线补齐 |
 | 工作台项目默认收起 | 当前项目与树祖先默认不展开；点击项目后显示所属会话；显式展开/收起持久化且优先于产品默认；搜索仍可揭示目标会话 | 披露策略逐文件 100% 四项覆盖；Workspace 组件、Host Config、Client 注入和正式 Web patch 场景；C03 项目与会话归属部分 | 已实现；C03 的文档、Changes 与对话同步浏览器快照仍受 B-002 阻塞 |
 | 知识 Markdown 编辑与预览 | 每篇文档默认编辑；按标签页保留编辑/预览选择；直接预览未保存草稿；相对图片按文档目录走认证路由；预览态仍可保存 | Controller、组件、路径工具逐文件 100% 四项覆盖；真实 Loader + Slot + Workspace Remote 编辑、预览、保存组合；C04 文档打开和编辑部分 | 已实现；重启恢复及完整浏览器快照仍受 B-002 阻塞 |
+| 知识标签目录 | Host 从当前 Session 工作区派生 frontmatter 与正文标签；目录/标签统一切换；标签计数与文档下钻；点击回到同一多 Tab 编辑器；显式刷新；有界扫描遗漏可见 | Host 真实文件系统与认证路由、标签语法、线协议、侧栏交互逐文件 100% 四项覆盖；C04 知识整理部分 | 已实现；持久索引与文件监听延后，完整浏览器快照仍受 B-002 阻塞 |
 | 工作台会话作用域切换 | 点击会话替换 `mainView`；Conversation、Changes 和右侧文档布局按同一 Session 切换；返回时保留该 Session 的文档 Tab 与对话状态 | Workspace 真实 Session runtime、Conversation assembly、SidebarRight 双 Session 与持久化套件；Deliverables 双真实 Session Loader 场景；C03 非浏览器链路 | 已实现；组装浏览器快照仍受 B-002 阻塞 |
 | MAIKO 桌面身份接线 | 首次启动先设置 MAIKO 应用名；所有 Desktop 路径位于 `MAIKO_HOME`；Host 兼容映射；`maiko://open`；MAIKO 安装包、发布载荷、八种语言文案 | 路径、启动、欢迎页、签名配置与发布器聚焦测试；C01 的进程内启动链路 | 已实现；真实打包应用启动和 Windows 卸载保护仍见 `MAIKO_BLOCKERS.md` |
 | 会话 Changes 浮层 | 最新改动数量；默认收起；点击浮层；外部点击/Escape 关闭；选择文件复用右侧 review；无摘要、空摘要或过期摘要时隐藏 | 组件与事件索引逐文件 100% 四项覆盖；真实 cordis.yml + Loader + Session 事件 + Host 摘要 + Sidebar 导航；C05 diff 数据契约 | 已实现；组装浏览器快照仍受 `MAIKO_BLOCKERS.md` B-002 阻塞 |

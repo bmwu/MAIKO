@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Session selection, lazy real-directory listing and Markdown-only tree opening. */
 import { useSyncExternalStore } from 'react'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -15,7 +15,7 @@ import { zh } from '../src/client/locales.ts'
 const SESSION = 'tree-session' as SessionId
 const ROOT = '/work/wiki'
 
-afterEach(() => { cleanup() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 function sessions(cwd: string | null = ROOT): SessionListState {
   return {
@@ -86,6 +86,90 @@ describe('KnowledgeContext', () => {
     act(() => { screen.getByRole('button', { name: '重试' }).click() })
     await waitFor(() => { expect(screen.getByText('目录中还没有文件。').textContent).toBe('目录中还没有文件。') })
     failed.view.unmount()
+  })
+
+  it('loads the Host-derived tag index, drills into documents and opens the selected Markdown tab', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValue(Response.json({
+        tags: [
+          { tag: 'agent', count: 2, paths: ['notes/a.md', 'notes/b.md'] },
+          { tag: 'memory', count: 1, paths: ['notes/b.md'] },
+        ],
+        markdownFiles: 3, skippedFiles: 1, incomplete: true,
+      }))
+    vi.stubGlobal('fetch', fetcher)
+    const h = mount({ list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+      ok: true, value: { path: '', entries: [], truncated: false },
+    }) })
+    h.knowledge.update((state) => {
+      state.tabs = [{
+        id: 'open', sessionId: SESSION, path: 'notes/b.md', absolutePath: `${ROOT}/notes/b.md`, title: 'b.md',
+        mode: 'edit', phase: 'ready', text: '', savedText: '', version: 'v1', failure: undefined,
+        saving: false, saveFailure: undefined,
+      }]
+      state.activeId = 'open'
+    })
+    fireEvent.click(screen.getByRole('tab', { name: '标签' }))
+    await waitFor(() => { expect(screen.getByRole('button', { name: '#agent2' })).toBeTruthy() })
+    expect(fetcher.mock.calls[0]?.[0]).toBe('api/knowledge.catalog?sessionId=tree-session')
+    expect(fetcher.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal)
+    expect(fetcher.mock.calls[0]?.[1]?.headers).toEqual({ accept: 'application/json' })
+    expect(screen.getByText('已索引 3 篇文档，另有 1 篇因大小或读取限制未纳入。')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '#agent2' }))
+    expect(screen.getByText('#agent').textContent).toBe('#agent2')
+    fireEvent.click(screen.getByRole('button', { name: 'notes/b.md' }))
+    expect(h.open).toHaveBeenCalledWith({ sessionId: SESSION, cwd: ROOT, path: 'notes/b.md' })
+    fireEvent.click(screen.getByRole('button', { name: /全部标签/u }))
+    expect(screen.getByRole('button', { name: '#memory1' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '刷新标签' }))
+    await waitFor(() => { expect(fetcher).toHaveBeenCalledTimes(2) })
+    fireEvent.click(screen.getByRole('tab', { name: '目录' }))
+    fireEvent.click(screen.getByRole('tab', { name: '标签' }))
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('contains invalid and failed catalogs, retries explicitly and renders a real empty state', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('', { status: 503, statusText: 'Unavailable' }))
+      .mockResolvedValueOnce(Response.json({ tags: 'wrong' }))
+      .mockRejectedValueOnce('offline')
+      .mockResolvedValueOnce(Response.json({ tags: [], markdownFiles: 0, skippedFiles: 0, incomplete: false }))
+    vi.stubGlobal('fetch', fetcher)
+    const h = mount({ list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+      ok: true, value: { path: '', entries: [], truncated: false },
+    }) })
+    fireEvent.click(screen.getByRole('tab', { name: '标签' }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('503 Unavailable') })
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('标签索引格式无效') })
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('offline') })
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => { expect(screen.getByText('知识库中还没有标签。')).toBeTruthy() })
+    h.view.unmount()
+  })
+
+  it('drops catalog settlements after the sidebar unmounts', async () => {
+    const success = Promise.withResolvers<Response>()
+    const failed = Promise.withResolvers<Response>()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockImplementationOnce(() => success.promise)
+      .mockImplementationOnce(() => failed.promise)
+    vi.stubGlobal('fetch', fetcher)
+    const files = { list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+      ok: true, value: { path: '', entries: [], truncated: false },
+    }) }
+    const first = mount(files)
+    fireEvent.click(screen.getByRole('tab', { name: '标签' }))
+    first.view.unmount()
+    success.resolve(Response.json({ tags: [], markdownFiles: 0, skippedFiles: 0, incomplete: false }))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+
+    const second = mount(files)
+    fireEvent.click(screen.getByRole('tab', { name: '标签' }))
+    second.view.unmount()
+    failed.reject(new Error('late failure'))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
   })
 
   it('contains rejected directory reads and suppresses late abort results in a collapsed layout', async () => {

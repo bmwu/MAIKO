@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-knowledge-tags.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-knowledge-tags.md
+/agent-note-knowledge-tags-derive-from-the-selected-session-workspace:
+  en: 09b212c9021ae5c3
+  zh: aee72125ad620f5e
+/agent-note-knowledge-tags-derive-from-the-selected-session-workspace/problem:
+  en: 037b9f51ba2ce80f
+  zh: e9da319f142ba8e1
+/agent-note-knowledge-tags-derive-from-the-selected-session-workspace/decision:
+  en: 9287ceb86312031d
+  zh: 7cee17c73f7c6e97
+/agent-note-knowledge-tags-derive-from-the-selected-session-workspace/source-confirmation:
+  en: 30a08840f30c142c
+  zh: 2bcc1ac762c306d6
+/agent-note-knowledge-tags-derive-from-the-selected-session-workspace/alternatives-considered:
+  en: 7d531b0032b50960
+  zh: 96c906f9c2edb9d1
+/agent-note-knowledge-tags-derive-from-the-selected-session-workspace/verification:
+  en: 71a1c369aba9c043
+  zh: 4d6e9733355ac148
+/agent-note-knowledge-tags-derive-from-the-selected-session-workspace/consequences:
+  en: d2bd6d4403de5444
+  zh: 913c4e9436ba0283

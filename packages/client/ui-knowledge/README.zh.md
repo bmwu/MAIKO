@@ -1,5 +1,5 @@
 ---
-description: "把当前 Session 工作区作为知识目录树浏览，并在受保护的标签页中编辑 Markdown 文件，避免覆盖并发修改。"
+description: "按目录树或标签浏览当前 Session 工作区，并在受保护的标签页中编辑 Markdown 文件，避免覆盖并发修改。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-把当前 Session 的工作区作为知识目录树浏览，并在可编辑、可预览的标签页中打开 Markdown 文件。保存只替换编辑器加载过的版本，因此外部修改会被报告，而不会被覆盖。MAIKO 的文档优先工作流应选择此界面；需要浏览非 Markdown 资源时，使用现有文件页。
+按知识目录树或派生标签目录浏览当前 Session 的工作区，并在可编辑、可预览的标签页中打开 Markdown 文件。保存只替换编辑器加载过的版本，因此外部修改会被报告，而不会被覆盖。MAIKO 的文档优先工作流应选择此界面；需要浏览非 Markdown 资源时，使用现有文件页。
 
 ## 目录
 
@@ -33,13 +33,19 @@ MAIKO Web bundle 无配置字段地挂载此客户端插件。知识目的地跟
 
 编辑器加载准确的文件字节及其不透明版本。保存时把完整替换文本与该版本一并发送给受保护的 Workspace Remote。版本过期时，草稿保留在标签页中并报告冲突。关闭脏标签页需要确认。关闭正在加载的标签页或卸载插件会取消待读取。
 
+### 按标签浏览
+
+使用“目录”查看目录树，使用“标签”查看整个工作区的标签目录。目录会合并 YAML frontmatter 的 `tags` 与 Obsidian 风格正文 `#标签`，统一大小写与 Unicode，并保证同一标签在每篇文档中最多计数一次。代码块、行内代码、HTML 标记、Wiki 链接、转义井号、纯数字值和无效斜杠序列不会产生标签。选择标签后会列出对应 Markdown 文档；选择文档后仍在同一套编辑标签页中打开。
+
+认证 Host 路由从当前 Session 工作区派生目录。它跳过隐藏目录、生成目录和依赖目录，把所有读取限制在该工作区内；文件数或字节上限遗漏文档时会明确报告，不会把不完整扫描伪装成完整结果。浏览器在“目录”和“标签”之间切换时保留成功结果；“刷新标签”会显式重新派生。
+
 ### 挂载插件
 
 ```yaml
 - name: '@deepseek-ai/dsh-client-ui-knowledge'
 ```
 
-组合还必须挂载包清单列出的 Slot renderer、locale、Session UI、sidebar、可复用文件树 Factory 与 Workspace Remote provider。随 MAIKO 交付的 Web bundle 提供这些 provider。
+组合还必须挂载包清单列出的 Host Connection、文件系统与 Workspace 服务，以及 Slot renderer、locale、Session UI、sidebar、可复用文件树 Factory 与 Workspace Remote provider。随 MAIKO 交付的 Web bundle 提供这些 provider。
 
 -----
 
@@ -49,7 +55,7 @@ MAIKO Web bundle 无配置字段地挂载此客户端插件。知识目的地跟
 <details>
 <summary>实现细节 — 点击展开</summary>
 
-一个控制器在插件生命周期内管理标签页状态和每个标签页的编辑/预览选择。侧边栏上下文通过 `workspaceFiles.list` 读取直接子级，并把展示委托给 `sidebar.files.tree`。打开 Markdown 行会通过 `readBytes` 读取准确字节；主面板编辑解码后的文本，通过 `MarkdownText` 预览草稿，并通过带比较并交换版本保护的 `writeText` 保存。[控制器](src/client/controller.ts)、[目录树](src/client/KnowledgeContext.tsx)、[编辑器与预览](src/client/KnowledgePanel.tsx)和[注册](src/client/index.ts)分别拥有准确行为。
+一个控制器在插件生命周期内管理标签页状态和每个标签页的编辑/预览选择。侧边栏上下文通过 `workspaceFiles.list` 读取直接子级，并把展示委托给 `sidebar.files.tree`。标签视图从 [Host 目录](src/catalog.ts)请求一个 Session 作用域快照，校验[线协议](src/catalog-types.ts)，再通过同一个控制器打开返回路径。打开 Markdown 行会通过 `readBytes` 读取准确字节；主面板编辑解码后的文本，通过 `MarkdownText` 预览草稿，并通过带比较并交换版本保护的 `writeText` 保存。[控制器](src/client/controller.ts)、[侧栏视图](src/client/KnowledgeContext.tsx)、[编辑器与预览](src/client/KnowledgePanel.tsx)和[注册](src/client/index.ts)分别拥有准确行为。
 
 </details>
 
@@ -68,7 +74,7 @@ MAIKO Web bundle 无配置字段地挂载此客户端插件。知识目的地跟
 <a id="model-experience"></a>
 ## 模型体验
 
-无，因为浏览器侧文档浏览与编辑不会构造模型输入。
+无，因为 Host 只派生用于展示的标签，浏览器打开或编辑文档，两条路径都不会构造模型输入。
 
 #### KV 缓存影响
 
@@ -80,7 +86,8 @@ MAIKO Web bundle 无配置字段地挂载此客户端插件。知识目的地跟
 
 - **仅编辑 Markdown。**非 Markdown 文件仍显示在目录树中，但需要使用已有预览与文件界面。
 - **一个 Session 工作区。**目录树跟随主视图保留的 Session；它不能选择独立 vault，也不能浏览该工作区之上。
-- **源码编辑加预览。**界面不提供富文本原位编辑、标签、图片目录、重命名、创建、删除或移动操作。本地图片可以在文档预览中显示，但不会作为独立集合建立索引。
+- **源码编辑加预览。**界面不提供富文本原位编辑、图片目录、重命名、创建、删除或移动操作。本地图片可以在文档预览中显示，但不会作为独立集合建立索引。
+- **按需派生标签。**标签目录在首次使用、显式刷新或 Session 切换时重建。它不是持久化 SQLite 索引；成功快照保持打开时，也不会监听外部修改。扫描上限为 20,000 个条目、5,000 篇 Markdown、每篇 2 MiB、总纳入字节 64 MiB；界面会报告遗漏。
 - **不自动合并。**版本过期的保存会保留草稿并要求用户重新打开；它不会合并外部修改。
 
 <a id="dev-note"></a>

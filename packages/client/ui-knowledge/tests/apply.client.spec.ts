@@ -3,7 +3,6 @@ import { Context } from '@deepseek-ai/cordis'
 import { expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { apply, inject } from '../src/client/index.ts'
-import { apply as hostApply } from '../src/index.ts'
 import { KnowledgeContext } from '../src/client/KnowledgeContext.tsx'
 import { KnowledgeIcon } from '../src/client/KnowledgeIcon.tsx'
 import { KnowledgePanel } from '../src/client/KnowledgePanel.tsx'
@@ -47,8 +46,6 @@ it('registers the icon, Session tree and main editor over one controller and rem
   const label = registered[1]!.options.label as () => string
   expect(label()).toBe('panel')
   expect(renderToStaticMarkup(KnowledgeIcon({ size: 18 } as never))).toContain('dsw-icon-data-outline-regular')
-  expect(hostApply).not.toThrow()
-
   await fiber.dispose()
   expect(registered).toEqual([])
   expect(dictionaries.size).toBe(0)
