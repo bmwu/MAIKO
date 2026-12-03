@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-把当前 Session 的工作区作为知识目录树浏览，并在可编辑标签页中打开 Markdown 文件。保存只替换编辑器加载过的版本，因此外部修改会被报告，而不会被覆盖。MAIKO 的文档优先工作流应选择此界面；需要浏览非 Markdown 资源或只预览文件时，使用现有文件页。
+把当前 Session 的工作区作为知识目录树浏览，并在可编辑、可预览的标签页中打开 Markdown 文件。保存只替换编辑器加载过的版本，因此外部修改会被报告，而不会被覆盖。MAIKO 的文档优先工作流应选择此界面；需要浏览非 Markdown 资源时，使用现有文件页。
 
 ## 目录
 
@@ -29,7 +29,7 @@ MAIKO Web bundle 无配置字段地挂载此客户端插件。知识目的地跟
 
 ### 打开和编辑文档
 
-目录每次展开一层。Markdown 文件（`.md` 与 `.markdown`，不区分大小写）在独立标签页中打开；其他条目仍然可见，但不能在此编辑器中打开。文档打开后直接进入编辑态，Command/Ctrl+S 或“保存”按钮会写入完整 UTF-8 文本。
+目录每次展开一层。Markdown 文件（`.md` 与 `.markdown`，不区分大小写）在独立标签页中打开；其他条目仍然可见，但不能在此编辑器中打开。文档打开后直接进入编辑态，Command/Ctrl+S 或“保存”按钮会写入完整 UTF-8 文本。“预览”使用 DSH 共享的安全 Markdown 渲染器直接渲染当前草稿，不要求先保存。每个标签页独立保留编辑/预览选择，切换标签不会丢失。Markdown 相对图片按源文档所在目录解析，并通过已有认证文件路由加载；不支持或格式错误的地址不会被重写。
 
 编辑器加载准确的文件字节及其不透明版本。保存时把完整替换文本与该版本一并发送给受保护的 Workspace Remote。版本过期时，草稿保留在标签页中并报告冲突。关闭脏标签页需要确认。关闭正在加载的标签页或卸载插件会取消待读取。
 
@@ -49,7 +49,7 @@ MAIKO Web bundle 无配置字段地挂载此客户端插件。知识目的地跟
 <details>
 <summary>实现细节 — 点击展开</summary>
 
-一个控制器在插件生命周期内管理标签页状态。侧边栏上下文通过 `workspaceFiles.list` 读取直接子级，并把展示委托给 `sidebar.files.tree`。打开 Markdown 行会通过 `readBytes` 读取准确字节；主面板编辑解码后的文本，并通过带比较并交换版本保护的 `writeText` 保存。[控制器](src/client/controller.ts)、[目录树](src/client/KnowledgeContext.tsx)、[编辑器](src/client/KnowledgePanel.tsx)和[注册](src/client/index.ts)分别拥有准确行为。
+一个控制器在插件生命周期内管理标签页状态和每个标签页的编辑/预览选择。侧边栏上下文通过 `workspaceFiles.list` 读取直接子级，并把展示委托给 `sidebar.files.tree`。打开 Markdown 行会通过 `readBytes` 读取准确字节；主面板编辑解码后的文本，通过 `MarkdownText` 预览草稿，并通过带比较并交换版本保护的 `writeText` 保存。[控制器](src/client/controller.ts)、[目录树](src/client/KnowledgeContext.tsx)、[编辑器与预览](src/client/KnowledgePanel.tsx)和[注册](src/client/index.ts)分别拥有准确行为。
 
 </details>
 
@@ -80,7 +80,7 @@ MAIKO Web bundle 无配置字段地挂载此客户端插件。知识目的地跟
 
 - **仅编辑 Markdown。**非 Markdown 文件仍显示在目录树中，但需要使用已有预览与文件界面。
 - **一个 Session 工作区。**目录树跟随主视图保留的 Session；它不能选择独立 vault，也不能浏览该工作区之上。
-- **纯文本编辑器。**初始界面没有渲染后的 Markdown 预览、富文本编辑、标签、图片目录、重命名、创建、删除或移动操作。
+- **源码编辑加预览。**界面不提供富文本原位编辑、标签、图片目录、重命名、创建、删除或移动操作。本地图片可以在文档预览中显示，但不会作为独立集合建立索引。
 - **不自动合并。**版本过期的保存会保留草稿并要求用户重新打开；它不会合并外部修改。
 
 <a id="dev-note"></a>

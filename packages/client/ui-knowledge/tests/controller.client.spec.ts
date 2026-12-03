@@ -37,7 +37,7 @@ describe('KnowledgeController', () => {
     await settle()
 
     const [loaded] = controller.state.getSnapshot().tabs
-    expect(loaded).toMatchObject({ phase: 'ready', text: '# Guide\n', savedText: '# Guide\n', version: 'v1', title: 'guide.md' })
+    expect(loaded).toMatchObject({ mode: 'edit', phase: 'ready', text: '# Guide\n', savedText: '# Guide\n', version: 'v1', title: 'guide.md' })
     expect(files.readBytes).toHaveBeenCalledOnce()
     controller.update(loaded!.id, '# Changed\n')
     controller.save(loaded!.id)
@@ -73,6 +73,21 @@ describe('KnowledgeController', () => {
     controller.close('missing')
     controller.close(b!.id)
     expect(controller.state.getSnapshot()).toEqual({ tabs: [], activeId: undefined })
+  })
+
+  it('retains an independent edit or preview mode while switching tabs', async () => {
+    const controller = new KnowledgeController(remote())
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'a.md' })
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'b.md' })
+    await settle()
+    const [a, b] = controller.state.getSnapshot().tabs
+    controller.setMode(a!.id, 'preview')
+    controller.setMode('missing', 'preview')
+    controller.select(b!.id)
+    controller.select(a!.id)
+    expect(controller.state.getSnapshot().tabs.map(tab => [tab.title, tab.mode])).toEqual([
+      ['a.md', 'preview'], ['b.md', 'edit'],
+    ])
   })
 
   it('surfaces read refusal, supports retry, and refuses invalid UTF-8 and NUL text', async () => {

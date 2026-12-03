@@ -67,7 +67,7 @@ describe('KnowledgeContext', () => {
     expect(files.list).toHaveBeenCalledTimes(2)
     h.knowledge.update((state) => { state.tabs = [{
       id: 'open', sessionId: SESSION, path: 'README.md', absolutePath: `${ROOT}/README.md`, title: 'README.md',
-      phase: 'ready', text: '', savedText: '', version: 'v1', failure: undefined, saving: false, saveFailure: undefined,
+      mode: 'edit', phase: 'ready', text: '', savedText: '', version: 'v1', failure: undefined, saving: false, saveFailure: undefined,
     }]; state.activeId = 'open' })
     await waitFor(() => { expect(h.tree?.current).toBe('README.md') })
   })

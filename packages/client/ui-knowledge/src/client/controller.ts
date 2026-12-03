@@ -4,6 +4,9 @@ import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 
+/** Per-document presentation retained while switching Knowledge tabs. */
+export type KnowledgeTabMode = 'edit' | 'preview'
+
 /** One open Markdown document. */
 export interface KnowledgeTab {
   id: string
@@ -11,6 +14,7 @@ export interface KnowledgeTab {
   path: string
   absolutePath: string
   title: string
+  mode: KnowledgeTabMode
   phase: 'loading' | 'ready' | 'failed'
   text: string
   savedText: string
@@ -46,6 +50,7 @@ export interface OpenKnowledgeDocument {
 export interface KnowledgeInjected {
   readonly open: (input: OpenKnowledgeDocument) => void
   readonly select: (id: string) => void
+  readonly setMode: (id: string, mode: KnowledgeTabMode) => void
   readonly update: (id: string, text: string) => void
   readonly save: (id: string) => void
   readonly close: (id: string) => void
@@ -102,7 +107,7 @@ export class KnowledgeController implements KnowledgeInjected {
    */
   face(): KnowledgeInjected {
     return {
-      open: this.open, select: this.select, update: this.update, save: this.save,
+      open: this.open, select: this.select, setMode: this.setMode, update: this.update, save: this.save,
       close: this.close, retry: this.retry, hooks: this.hooks,
     }
   }
@@ -118,7 +123,7 @@ export class KnowledgeController implements KnowledgeInjected {
     this.state.update((draft) => {
       draft.tabs.push({
         id, sessionId: input.sessionId, path: input.path, absolutePath, title: titleOf(input.path),
-        phase: 'loading', text: '', savedText: '', version: undefined, failure: undefined,
+        mode: 'edit', phase: 'loading', text: '', savedText: '', version: undefined, failure: undefined,
         saving: false, saveFailure: undefined,
       })
       draft.activeId = id
@@ -129,6 +134,13 @@ export class KnowledgeController implements KnowledgeInjected {
   select = (id: string): void => {
     if (!this.state.getSnapshot().tabs.some(tab => tab.id === id)) return
     this.state.update((draft) => { draft.activeId = id })
+  }
+
+  setMode = (id: string, mode: KnowledgeTabMode): void => {
+    this.state.update((draft) => {
+      const tab = draft.tabs.find(candidate => candidate.id === id)
+      if (tab !== undefined) tab.mode = mode
+    })
   }
 
   update = (id: string, text: string): void => {

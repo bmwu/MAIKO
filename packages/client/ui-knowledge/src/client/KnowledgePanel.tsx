@@ -1,7 +1,11 @@
-/** Multi-tab Markdown editor backed by the guarded Workspace file Remote. */
+/** Multi-tab Markdown editor and preview backed by the guarded Workspace file Remote. */
+import { useMemo } from 'react'
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
-import { Button, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Button, IconCloseOutlineRegular, MarkdownText, type MarkdownLabels, type MarkdownPathImages,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { markdownFileMediaUrl } from '@deepseek-ai/dsh-util-workspace-path'
 import type { KnowledgeInjected, KnowledgeTab } from './controller.ts'
 import css from './KnowledgePanel.module.css'
 
@@ -9,8 +13,26 @@ export type KnowledgePanelProps = PropsRuntime<'main'> & InjectFace<KnowledgeInj
 
 function dirty(tab: KnowledgeTab): boolean { return tab.text !== tab.savedText }
 
+function KnowledgePreview({ tab, t }: Pick<KnowledgePanelProps, 't'> & { readonly tab: KnowledgeTab }): ReactNode {
+  const labels = useMemo<MarkdownLabels>(() => ({
+    code: {
+      copyLabel: t('copy'), copiedLabel: t('copied'),
+      toolbarLabels: { codeLabel: t('codeBlockTitle'), wrapLabel: t('codeBlockWrap'), unwrapLabel: t('codeBlockUnwrap') },
+    },
+    footnotes: t('footnotes'),
+  }), [t])
+  const pathImages = useMemo<MarkdownPathImages>(() => ({
+    resolve: destination => markdownFileMediaUrl(document.baseURI, tab.absolutePath, destination),
+  }), [tab.absolutePath])
+  return <div className={css.preview} aria-label={t('previewLabel', { title: tab.title })}>
+    <div className={css.previewDocument}>
+      <MarkdownText text={tab.text} labels={labels} pathImages={pathImages} />
+    </div>
+  </div>
+}
+
 /** Knowledge main panel; an opened document starts in the editable textarea. */
-export function KnowledgePanel({ useKnowledge, select, update, save, close, retry, t }: KnowledgePanelProps): ReactNode {
+export function KnowledgePanel({ useKnowledge, select, setMode, update, save, close, retry, t }: KnowledgePanelProps): ReactNode {
   const state = useKnowledge(value => value)
   const active = state.tabs.find(tab => tab.id === state.activeId)
   const closeTab = (event: MouseEvent<HTMLButtonElement>, tab: KnowledgeTab): void => {
@@ -46,6 +68,13 @@ export function KnowledgePanel({ useKnowledge, select, update, save, close, retr
         </div> : <>
           <div className={css.toolbar}>
             <span className={css.path} title={active.absolutePath}>{active.path}</span>
+            <span className={css.modes} role="group" aria-label={t('mode')}>
+              {(['edit', 'preview'] as const).map(mode => <button key={mode} type="button"
+                className={`${css.mode} ${active.mode === mode ? css.modeActive : ''}`}
+                aria-pressed={active.mode === mode} onClick={() => { setMode(active.id, mode) }}>
+                {t(mode)}
+              </button>)}
+            </span>
             <span className={active.saveFailure === undefined ? css.status : `${css.status} ${css.errorStatus}`}
               {...(active.saveFailure === undefined ? {} : { role: 'alert' as const })}>
               {active.saving ? t('saving') : active.saveFailure?.code === 'workspace-file/stale-version' ? t('stale')
@@ -56,9 +85,11 @@ export function KnowledgePanel({ useKnowledge, select, update, save, close, retr
               {active.saving ? t('saving') : t('save')}
             </Button>
           </div>
-          <textarea autoFocus className={css.editor} value={active.text} aria-label={t('editorLabel', { title: active.title })}
-            spellCheck={false} onKeyDown={(event) => { shortcut(event, active) }}
-            onChange={(event) => { update(active.id, event.target.value) }} />
+          {active.mode === 'edit'
+            ? <textarea autoFocus className={css.editor} value={active.text} aria-label={t('editorLabel', { title: active.title })}
+              spellCheck={false} onKeyDown={(event) => { shortcut(event, active) }}
+              onChange={(event) => { update(active.id, event.target.value) }} />
+            : <KnowledgePreview tab={active} t={t} />}
         </>}
     </section>}
   </main>

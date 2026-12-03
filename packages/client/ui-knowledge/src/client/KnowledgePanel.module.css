@@ -116,6 +116,36 @@
   white-space: nowrap;
 }
 
+.modes {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-sunken);
+}
+
+.mode {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+}
+
+.modeActive {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-raised);
+  box-shadow: var(--dsw-shadow-1);
+}
+
+@media (hover: hover) {
+  .mode:not(.modeActive):hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
+
 .status { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
 .errorStatus { color: var(--dsw-alias-state-error-primary); }
 .save { flex: none; }
@@ -138,6 +168,19 @@
   tab-size: 2;
 }
 
+.preview {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 28px clamp(24px, 5vw, 72px) 56px;
+}
+
+.previewDocument {
+  width: min(100%, 880px);
+  margin: 0 auto;
+}
+
 .loading,
 .failure {
   display: grid;
@@ -155,6 +198,8 @@
 
 @media (max-width: 767px) {
   .tab { min-width: 112px; }
-  .toolbar { padding-inline: 12px; }
-  .editor { padding: 20px; }
+  .toolbar { flex-wrap: wrap; gap: 8px; padding: 6px 12px; }
+  .path { flex-basis: 100%; }
+  .editor,
+  .preview { padding: 20px; }
 }

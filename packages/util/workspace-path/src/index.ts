@@ -118,3 +118,34 @@ export function fileMediaUrl(base: string, path: string): string | undefined {
     || /^[/\\]{2}/u.test(path) || /[\u0000-\u001f\u007f]/u.test(path)) return undefined
   return new URL(`api/file?path=${encodeURIComponent(path)}`, base).href
 }
+
+/**
+ * Address a Markdown image through the authenticated file route.
+ * Relative destinations resolve beside the Markdown document, while query and
+ * fragment suffixes remain document syntax rather than filename components.
+ * @param base - HTTP(S) application base, including its deployment prefix, or `dsh-app://app/`.
+ * @param documentPath - absolute path of the Markdown source, when known.
+ * @param destination - authored Markdown image destination.
+ * @returns File URL, or undefined for malformed, remote, unsafe, or unresolvable destinations.
+ */
+export function markdownFileMediaUrl(
+  base: string,
+  documentPath: string | undefined,
+  destination: string,
+): string | undefined {
+  const suffix = destination.search(/[?#]/u)
+  let path: string
+  try {
+    path = decodeURIComponent(suffix === -1 ? destination : destination.slice(0, suffix))
+  } catch (_error) {
+    return undefined
+  }
+  if (path.length === 0) return undefined
+  const windowsDrive = /^[a-z]:[/\\]/iu.test(path)
+  if (!windowsDrive && /^[a-z][a-z\d+.-]*:/iu.test(path)) return undefined
+  if (!isAbsoluteWorkspacePath(path)) {
+    if (documentPath === undefined) return undefined
+    path = pathPartsOf(documentPath).directory + path
+  }
+  return fileMediaUrl(base, path)
+}

@@ -15,7 +15,7 @@ const SESSION = 'panel-session' as SessionId
 function tab(id: string, text: string, savedText = text, phase: KnowledgeTab['phase'] = 'ready'): KnowledgeTab {
   return {
     id, sessionId: SESSION, path: `${id}.md`, absolutePath: `/work/${id}.md`, title: `${id}.md`, phase,
-    text, savedText, version: 'v1', failure: undefined, saving: false, saveFailure: undefined,
+    mode: 'edit', text, savedText, version: 'v1', failure: undefined, saving: false, saveFailure: undefined,
   }
 }
 
@@ -24,6 +24,9 @@ function mount(initial: KnowledgeState) {
   const select = vi.fn((id: string) => { store.update((state) => { state.activeId = id }) })
   const update = vi.fn((id: string, text: string) => {
     store.update((state) => { state.tabs.find(item => item.id === id)!.text = text })
+  })
+  const setMode = vi.fn((id: string, mode: KnowledgeTab['mode']) => {
+    store.update((state) => { state.tabs.find(item => item.id === id)!.mode = mode })
   })
   const save = vi.fn()
   const close = vi.fn((id: string) => { store.update((state) => {
@@ -34,8 +37,8 @@ function mount(initial: KnowledgeState) {
   const useKnowledge: KnowledgePanelProps['useKnowledge'] = selector => selector(useSyncExternalStore(
     listener => store.subscribe(listener), () => store.getSnapshot(),
   ))
-  const props = { useKnowledge, select, update, save, close, retry, t: makeTranslate(zh) } as KnowledgePanelProps
-  return { store, select, update, save, close, retry, view: render(<KnowledgePanel {...props} />) }
+  const props = { useKnowledge, select, setMode, update, save, close, retry, t: makeTranslate(zh) } as KnowledgePanelProps
+  return { store, select, setMode, update, save, close, retry, view: render(<KnowledgePanel {...props} />) }
 }
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -57,6 +60,28 @@ describe('KnowledgePanel', () => {
     expect(h.save).toHaveBeenCalledTimes(3)
     fireEvent.click(screen.getByRole('button', { name: '关闭 one.md' }))
     expect(h.close).toHaveBeenCalledWith('one')
+  })
+
+  it('previews each tab independently from its current draft and resolves local images beside the document', () => {
+    const h = mount({
+      tabs: [tab('one', '# Draft\n\n**bold**\n\n![Diagram](images/flow.png)'), tab('two', '# Two')],
+      activeId: 'one',
+    })
+    fireEvent.click(screen.getByRole('button', { name: '预览' }))
+    expect(h.setMode).toHaveBeenLastCalledWith('one', 'preview')
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Draft' })).toBeTruthy()
+    expect(screen.getByText('bold').tagName).toBe('STRONG')
+    const image = screen.getByRole<HTMLImageElement>('img', { name: 'Diagram' })
+    expect(new URL(image.src).searchParams.get('path')).toBe('/work/images/flow.png')
+
+    fireEvent.click(screen.getByRole('tab', { name: /two\.md/u }))
+    expect(screen.getByRole('textbox', { name: '编辑 two.md' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: /one\.md/u }))
+    expect(screen.getByLabelText('预览 one.md')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }))
+    expect(h.setMode).toHaveBeenLastCalledWith('one', 'edit')
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toContain('![Diagram]')
   })
 
   it('keeps a dirty tab when discard is refused and closes it after confirmation', () => {

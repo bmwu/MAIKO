@@ -29,7 +29,7 @@ let root: string | undefined
 
 function isKnowledgeFace(value: Record<string, unknown>): value is Record<string, unknown> & KnowledgeInjected {
   return typeof value.open === 'function' && typeof value.select === 'function'
-    && typeof value.update === 'function' && typeof value.save === 'function'
+    && typeof value.setMode === 'function' && typeof value.update === 'function' && typeof value.save === 'function'
     && typeof value.close === 'function' && typeof value.retry === 'function'
     && typeof value.hooks === 'object' && value.hooks !== null
 }
@@ -42,7 +42,7 @@ afterEach(async () => {
 })
 
 describe('real Loader composition', () => {
-  it('loads the Knowledge row and exposes a visible guarded Markdown edit path', async () => {
+  it('loads the Knowledge row and exposes visible Markdown edit, preview and guarded save paths', async () => {
     runtime = await SlotTestRuntime.create()
     const workspaceFiles = {
       list: vi.fn(),
@@ -91,10 +91,13 @@ describe('real Loader composition', () => {
     const editor = await view.view.findByRole<HTMLTextAreaElement>('textbox', { name: '编辑 guide.md' })
     expect(editor.value).toBe('# Guide\n')
 
-    fireEvent.change(editor, { target: { value: '# Changed\n' } })
+    fireEvent.change(editor, { target: { value: '# Changed\n\n**Draft**\n' } })
+    fireEvent.click(view.view.getByRole('button', { name: '预览' }))
+    expect(view.view.getByRole('heading', { name: 'Changed' })).toBeTruthy()
+    expect(view.view.getByText('Draft').tagName).toBe('STRONG')
     fireEvent.click(view.view.getByRole('button', { name: '保存' }))
     expect(workspaceFiles.writeText).toHaveBeenCalledWith(
-      SESSION, '/work/wiki/guide.md', { text: '# Changed\n', version: 'v1' },
+      SESSION, '/work/wiki/guide.md', { text: '# Changed\n\n**Draft**\n', version: 'v1' },
     )
     await runtime.flush()
 
