@@ -77,7 +77,7 @@ The AI Skill catalog calls the Host-owned `skills/list` Remote with the selected
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the selected preset and any enabled Hindsight memory Bundle. The owning plugins supply model-visible capabilities. Reading and searching the Skill catalog adds no model input; a later `/name` invocation uses the existing Skill injection path.
+Indirectly, through the selected preset, Session-owned Agent Team mode, and any enabled Hindsight memory Bundle. The owning plugins supply model-visible capabilities. Reading the Team summary or searching the Skill catalog adds no model input; Team mode and a later `/name` invocation continue through their existing Session paths.
 
 #### KV Cache effect
 
@@ -88,7 +88,7 @@ Preset selection changes affect only later tasks. Enabling or disabling Hindsigh
 <a id="known-limitations-and-deferred-work"></a>
 
 - Web creates and edits no preset: the configuration viewer is read-only, and a bundle installed through Creator mode declares a new preset or overrides a shipped one by row id, replacing its complete child list.
-- The AI destination manages Agent presets, displays the selected conversation's read-only Skill catalog, and routes Hindsight, Claude Code, and Codex to their real Bundle details. It does not install or edit Skills. Agent Team enablement and its shared task board remain Session-scoped surfaces rather than a global AI setting.
+- The AI destination manages Agent presets, displays the selected conversation's read-only Skill catalog and Agent Team projection, and routes Hindsight, Claude Code, and Codex to their real Bundle details. It does not install or edit Skills. Agent Team enablement, members, and the shared task board remain the existing Session-scoped surfaces; the AI overview returns to that conversation instead of creating a second control path.
 
 <a id="dev-note"></a>
 ### Dev Note

@@ -89,7 +89,16 @@ describe('real Loader composition', () => {
       main: { kind: 'keyed', scope: 'root' },
       'sidebar.panellist': { kind: 'list', scope: 'root' },
     })
-    const sessionId = await runtime.sessions.add({ id: 'skill-session', summary: { cwd: '/workspace' } })
+    const sessionId = await runtime.sessions.add({
+      id: 'skill-session',
+      summary: {
+        cwd: '/workspace',
+        projectionValues: { agentTeam: { enabled: true, tasks: [{
+          id: 'task-1' as never, revision: 1, subject: 'Review plan', description: '', status: 'in_progress',
+          blockedBy: [], writeScopes: [], ready: true, writeScopeWarnings: [],
+        }] } },
+      },
+    })
     const main = runtime.sessions.retainFor(runtime.ctx, sessionId, {
       source: 'mainView', facets: { conversation: true },
     })
@@ -125,6 +134,10 @@ describe('real Loader composition', () => {
     expect(await panel.view.findByText('/document-writer')).toBeTruthy()
     panel.view.getByRole('button', { name: '打开源码' }).click()
     expect(openResource).toHaveBeenCalledWith(expect.stringContaining('dsh-resource://file/session/skill-session/'))
+    expect(panel.view.getByText('已开启')).toBeTruthy()
+    expect(panel.view.getByText('进行中')).toBeTruthy()
+    panel.view.getByRole('button', { name: '打开会话' }).click()
+    expect(layout.selectPanel).toHaveBeenCalledWith(null)
     panel.view.getByRole('button', { name: '管理记忆' }).click()
     expect(pluginNavigation.openBundle).toHaveBeenCalledWith('@maiko/hindsight-memory')
     panel.view.getByRole('button', { name: '管理 Codex' }).click()

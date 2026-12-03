@@ -3,9 +3,10 @@ import type { ReactNode } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SkillEntry } from '@deepseek-ai/dsh-api-remotes/client'
+import type { TeamProjection } from '@deepseek-ai/dsh-agent-team/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import {
-  Button, IconDatabaseOutlineMedium, IconSkillOutlineMedium, PluginArtworkSubagent,
+  Button, IconDatabaseOutlineMedium, IconSkillOutlineMedium, IconUsersOutlineRegular, PluginArtworkSubagent,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -32,6 +33,7 @@ export interface AgentPresetPanelInjected {
   readonly openBundle: (packageName: string) => void
   readonly listSkills: (sessionId: SessionId, signal: AbortSignal) => Promise<readonly SkillEntry[]>
   readonly openSkill: (sessionId: SessionId, skill: SkillEntry) => void
+  readonly openConversation: (sessionId: SessionId) => void
 }
 
 /** Props assembled by the root main panel. */
@@ -47,12 +49,32 @@ type SkillCatalogState =
 
 const EMPTY_SKILLS: SkillCatalogState = { phase: 'idle', skills: [], error: null }
 
+interface TeamCounts {
+  readonly pending: number
+  readonly active: number
+  readonly completed: number
+}
+
+function teamCounts(team: TeamProjection): TeamCounts {
+  return {
+    pending: team.tasks.filter(task => task.status === 'pending').length,
+    active: team.tasks.filter(task => task.status === 'in_progress').length,
+    completed: team.tasks.filter(task => task.status === 'completed').length,
+  }
+}
+
 /** Render Agent presets and the source-backed memory, Skills, and native CLI entry points. */
 export function AgentPresetPanel({
-  close, openBundle, renderFactorySlot, useSessions, useSkillCatalogRevision, listSkills, openSkill, t,
+  close, openBundle, renderFactorySlot, useSessions, useSkillCatalogRevision,
+  listSkills, openSkill, openConversation, t,
 }: AgentPresetPanelProps): ReactNode {
-  const sessionId = useSessions(state => Object.values(state.byId)
-    .find(session => (session.retainedBy.mainView ?? 0) > 0)?.id)
+  const selectedSession = useSessions(state => Object.values(state.byId)
+    .find(session => (session.retainedBy.mainView ?? 0) > 0))
+  const sessionId = selectedSession?.id
+  const team = useSessions(state => sessionId === undefined
+    ? undefined
+    : state.projectionsBySession[sessionId]?.values.agentTeam
+      ?? state.byId[sessionId]?.projectionValues?.agentTeam)
   const skillCatalogRevision = useSkillCatalogRevision(value => value)
   const [skillCatalog, setSkillCatalog] = useState<SkillCatalogState>(EMPTY_SKILLS)
   const [skillQuery, setSkillQuery] = useState('')
@@ -109,6 +131,42 @@ export function AgentPresetPanel({
     </ul>}
   </>
 
+  const teamCount = team === undefined ? undefined : teamCounts(team)
+  let teamBody: ReactNode
+  if (selectedSession === undefined) teamBody = <p className={css.skillNotice}>{t('teamNoSession')}</p>
+  else if (selectedSession.origin === 'subagent') teamBody = <div className={css.teamCard}>
+    <div className={css.teamIdentity}>
+      <span className={css.teamArtwork} aria-hidden="true"><IconUsersOutlineRegular size={22} /></span>
+      <span className={css.teamText}>
+        <span className={css.teamName}>{selectedSession.displayTitle}</span>
+        <span className={css.teamDescription}>{t('teamChild')}</span>
+      </span>
+      <span className={css.teamBadge}>{t('teamManaged')}</span>
+    </div>
+    <Button className={css.teamAction} variant="outline" size="sm"
+      onClick={() => { openConversation(selectedSession.id) }}>{t('teamOpen')}</Button>
+  </div>
+  else if (team === undefined || teamCount === undefined) {
+    teamBody = <p className={css.skillNotice}>{t('teamLoading')}</p>
+  } else teamBody = <div className={css.teamCard}>
+    <div className={css.teamIdentity}>
+      <span className={css.teamArtwork} aria-hidden="true"><IconUsersOutlineRegular size={22} /></span>
+      <span className={css.teamText}>
+        <span className={css.teamName}>{selectedSession.displayTitle}</span>
+        <span className={css.teamDescription}>{t(team.enabled ? 'teamEnabledDescription' : 'teamDisabledDescription')}</span>
+      </span>
+      <span className={css.teamBadge} data-enabled={team.enabled}>{t(team.enabled ? 'teamOn' : 'teamOff')}</span>
+    </div>
+    <dl className={css.teamStats}>
+      <div><dt>{t('teamPending')}</dt><dd>{teamCount.pending}</dd></div>
+      <div><dt>{t('teamActive')}</dt><dd>{teamCount.active}</dd></div>
+      <div><dt>{t('teamCompleted')}</dt><dd>{teamCount.completed}</dd></div>
+    </dl>
+    {team.failure === undefined ? null : <p className={css.teamFailure} role="alert">{t('teamFailed', { message: team.failure })}</p>}
+    <Button className={css.teamAction} variant="outline" size="sm"
+      onClick={() => { openConversation(selectedSession.id) }}>{t('teamOpen')}</Button>
+  </div>
+
   return <main className={css.page}>
     {renderFactorySlot('settings.section.view', { id: 'agent-presets', close })}
     <section className={css.cliSection} aria-labelledby="maiko-ai-memory-heading">
@@ -133,6 +191,13 @@ export function AgentPresetPanel({
         <p className={css.sectionIntro}>{t('skillsIntro')}</p>
       </div>
       {skillBody}
+    </section>
+    <section className={css.cliSection} aria-labelledby="maiko-ai-team-heading">
+      <div className={css.sectionHeader}>
+        <h2 id="maiko-ai-team-heading" className={css.sectionTitle}>{t('teamHeading')}</h2>
+        <p className={css.sectionIntro}>{t('teamIntro')}</p>
+      </div>
+      {teamBody}
     </section>
     <section className={css.cliSection} aria-labelledby="maiko-ai-cli-heading">
       <div className={css.sectionHeader}>

@@ -77,7 +77,7 @@ AI Skill 目录以当前主视图 Session id 调用 Host 拥有的 `skills/list`
 <a id="model-experience"></a>
 ## 模型体验
 
-通过选定的 preset 和已启用的 Hindsight 记忆 Bundle 间接影响模型。模型可见能力归对应插件所有。读取和搜索 Skill 目录不会增加模型输入；之后的 `/name` 调用继续使用现有 Skill 注入路径。
+通过选定的 preset、Session 自有的 Agent Team 模式和已启用的 Hindsight 记忆 Bundle 间接影响模型。模型可见能力归对应插件所有。读取小队摘要或搜索 Skill 目录不会增加模型输入；Team 模式和之后的 `/name` 调用继续使用现有 Session 路径。
 
 #### KV Cache effect
 
@@ -88,7 +88,7 @@ Preset 选择变更只影响之后的任务。启用或禁用 Hindsight 会改�
 <a id="known-limitations-and-deferred-work"></a>
 
 - Web 不创建也不编辑 preset：配置查看器是只读的；通过创造模式安装的 bundle 声明新 preset，或按行 id 覆盖内置 preset，覆盖会替换整个子插件列表。
-- AI 入口管理 Agent preset、显示当前会话的只读 Skill 目录，并把 Hindsight、Claude Code 与 Codex 路由到各自的真实 Bundle 详情。它不安装或编辑 Skills。Agent Team 的启用开关和共享任务板仍是 Session 级界面，不是全局 AI 设置。
+- AI 入口管理 Agent preset、显示当前会话的只读 Skill 目录与 Agent Team 投影，并把 Hindsight、Claude Code 与 Codex 路由到各自的真实 Bundle 详情。它不安装或编辑 Skills。Agent Team 的启用开关、成员和共享任务板仍沿用已有的 Session 级界面；AI 总览只返回该会话，不创建第二条控制路径。
 
 <a id="dev-note"></a>
 ### 开发备注

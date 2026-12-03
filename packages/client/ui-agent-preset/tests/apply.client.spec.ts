@@ -418,7 +418,7 @@ describe('ui-agent-preset apply', () => {
   })
 
   it('uses the Session Skill Remote and opens only provider-owned Skill sources', async () => {
-    const { ctx, slots, skills, openResource } = await bench()
+    const { ctx, slots, skills, openResource, layout } = await bench()
     const sessionId = brandString<SessionId>('skills')
     ctx.provide('sessions', sessionsDouble(ctx, {
       current: 'skills', byId: { skills: { id: 'skills', blank: false } },
@@ -439,6 +439,8 @@ describe('ui-agent-preset apply', () => {
       name: 'document-writer', description: 'Documents', modelInvocable: true, path: '/workspace/SKILL.md',
     })
     expect(openResource).toHaveBeenCalledWith(expect.stringContaining('dsh-resource://file/session/skills/'))
+    panelFace.openConversation(sessionId)
+    expect(layout.selectPanel).toHaveBeenCalledExactlyOnceWith(null)
   })
 
   it('registers into a declaration that arrives after apply', async () => {

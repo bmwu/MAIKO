@@ -334,6 +334,7 @@ export function apply(ctx: ClientContext): void {
         const cwd = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
         ctx.sidebarRight.openResource(fileAddressFor(sessionId, cwd, skill.path))
       },
+      openConversation: () => { ctx.layout.selectPanel(null) },
     }),
   }, AgentPresetPanel))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
