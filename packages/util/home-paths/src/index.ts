@@ -17,6 +17,15 @@ export const DEFAULT_DSH_HOME_DISPLAY = `~/${DSH_HOME_DIR_NAME}`
 /** Environment variable that overrides the default DeepSeek Harness home. */
 export const DSH_HOME_ENV = 'DSH_HOME'
 
+/** Directory name for the default MAIKO home under the OS home. */
+export const MAIKO_HOME_DIR_NAME = '.maiko'
+
+/** Stable user-facing display form for the default MAIKO home. */
+export const DEFAULT_MAIKO_HOME_DISPLAY = `~/${MAIKO_HOME_DIR_NAME}`
+
+/** Environment variable that overrides the default MAIKO home. */
+export const MAIKO_HOME_ENV = 'MAIKO_HOME'
+
 /** Directory name for the default shared agent configuration root under the OS home. */
 export const AGENTS_HOME_DIR_NAME = '.agents'
 
@@ -69,6 +78,14 @@ export async function canonicalizeWatchPath(path: string): Promise<string> {
  */
 export function defaultDshHome(): string {
   return join(homedir(), DSH_HOME_DIR_NAME)
+}
+
+/**
+ * Resolve the default MAIKO home using Node's platform path rules.
+ * @returns the absolute default MAIKO home path.
+ */
+export function defaultMaikoHome(): string {
+  return join(homedir(), MAIKO_HOME_DIR_NAME)
 }
 
 /**
@@ -137,6 +154,20 @@ export function resolveDshHome(configured?: string, env: Record<string, string |
 }
 
 /**
+ * Resolve the single-root MAIKO home without sharing DeepSeek Harness state.
+ *
+ * Precedence, highest first: an explicit configured path, `$MAIKO_HOME`, then
+ * `~/.maiko`. An empty or whitespace-only `$MAIKO_HOME` is treated as unset,
+ * so a blank override never resolves the home to the current working directory.
+ * @param configured - explicit MAIKO-home override, which has highest precedence.
+ * @param env - environment mapping used to read `MAIKO_HOME`.
+ * @returns the normalized absolute MAIKO home path.
+ */
+export function resolveMaikoHome(configured?: string, env: Record<string, string | undefined> = process.env): string {
+  return resolveRoot(configured, env, MAIKO_HOME_ENV, defaultMaikoHome)
+}
+
+/**
  * Resolve the shared agent configuration root.
  *
  * Precedence, highest first: an explicit configured path, `$DSH_AGENTS_HOME`,
@@ -160,6 +191,15 @@ export function resolveAgentsHome(configured?: string, env: Record<string, strin
  */
 export function dshHomePath(...segments: string[]): string {
   return join(resolveDshHome(), ...segments)
+}
+
+/**
+ * Join path segments onto the resolved MAIKO home without creating them.
+ * @param segments - path segments appended to the MAIKO home; an empty list returns the home itself.
+ * @returns the normalized absolute joined path.
+ */
+export function maikoHomePath(...segments: string[]): string {
+  return join(resolveMaikoHome(), ...segments)
 }
 
 /**
@@ -223,6 +263,18 @@ export function dshPath(location: DshHomeCategory | DshPathLocation, ...segments
  */
 export function dshHomeDisplay(resolvedHome: string): string {
   return rootDisplay(resolvedHome, defaultDshHome(), DEFAULT_DSH_HOME_DISPLAY, DSH_HOME_ENV)
+}
+
+/**
+ * Describe a resolved MAIKO home symbolically for user-facing display.
+ *
+ * It never returns an absolute machine path: the default home is labelled
+ * `~/.maiko`, and any configured home is labelled `$MAIKO_HOME`.
+ * @param resolvedHome - the absolute path returned by {@link resolveMaikoHome}.
+ * @returns `~/.maiko` for the default home, otherwise `$MAIKO_HOME`.
+ */
+export function maikoHomeDisplay(resolvedHome: string): string {
+  return rootDisplay(resolvedHome, defaultMaikoHome(), DEFAULT_MAIKO_HOME_DISPLAY, MAIKO_HOME_ENV)
 }
 
 /**

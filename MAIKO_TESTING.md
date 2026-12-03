@@ -1,0 +1,78 @@
+# MAIKO 测试与提交约定
+
+MAIKO 继承 DSH 的测试分层，并把“功能、场景、证据、提交”绑定在一起。覆盖率是底线，不代替核心链路验证。
+
+## 功能提交规则
+
+每个可独立验收的功能使用一个本地 Git 提交。提交只包含该功能的实现、测试、必要文档和快照；不得混入下一个功能或无关重构。
+
+提交前至少完成：
+
+1. 聚焦单元或组件测试通过。
+2. 新增或修改的 `packages/*/*/src` 文件达到逐文件 100% statements、branches、functions、lines。
+3. 受影响的真实组合、快照、进程或浏览器核心链路通过。
+4. 相关类型检查、lint、约束检查通过；至少执行 `git diff --check`。
+5. 测试名称描述用户场景，而不是内部函数名。
+
+## 测试场景写法
+
+测试名称采用“前置状态 + 用户或系统动作 + 可观察结果”。测试正文优先验证真实世界状态，例如文件、进程结果、持久化记录、UI 或协议输出，不把模型自述当作成功证据。
+
+推荐：
+
+```ts
+it('uses ~/.maiko by default so a first launch cannot read or overwrite DSH state', () => {
+  // arrange: no MAIKO_HOME override
+  // act: resolve the product data root
+  // assert: MAIKO and DSH roots are different
+})
+```
+
+不推荐：
+
+```ts
+it('works', () => {})
+it('tests resolveMaikoHome', () => {})
+```
+
+一组测试无法从名称直接看清场景时，在测试前补充 Arrange、Act、Assert 注释；场景已经由名称和少量变量完整表达时，不重复写机械注释。
+
+## 继承的 DSH 测试层
+
+| 层级 | MAIKO 用途 | 默认命令或证据 |
+|---|---|---|
+| 单元与组件 | 业务规则、状态机、路径、编辑器行为、UI 组件 | `pnpm vitest run <spec>` |
+| 覆盖率 | 所有 package 源码的逐文件硬门槛 | `pnpm run test:coverage`，100% 四指标 |
+| 真实组合 | 插件必须经过真实 Loader、Profile 和应用装配 | 测试 profile + Loader/app/process |
+| 录制 Session 快照 | 对话、工具、协议、模型可见或用户可见输出 | `pnpm run test:snapshot` |
+| 浏览器快照 | 工作台、知识、多 Tab、Changes、定时任务交互 | `pnpm run test:web` |
+| 真实 API E2E | CLI 适配器与外部服务接入 | `pnpm run test:e2e`，无密钥时自跳过 |
+| 预期输出 | 由维护者确认的复杂文本和结构输出 | `pnpm run test:expected` |
+| 基准 | 启动、切换、检索、长会话和大知识库性能 | `pnpm run test:bench` |
+
+## MAIKO 核心链路
+
+下列链路不能只靠 mocked 单元测试关闭。实现对应功能时，必须补充表中证据，并在功能提交中一并落库。
+
+| 编号 | 核心链路 | 必需证据 |
+|---|---|---|
+| C01 | 桌面启动 → 独立 MAIKO home/profile → 主窗口可用 | 路径单测 + 真实桌面启动 smoke |
+| C02 | 新聊天 → 选择项目 → CLI runtime 创建/恢复会话 → 流式回复 | Loader/process 组合 + Session 快照 |
+| C03 | 切换项目内会话 → 文档、Changes、上下文与对话同步切换 | 浏览器交互 + 状态持久化测试 |
+| C04 | 知识树 → 多 Tab Markdown 编辑 → 保存 → 重启恢复 | 浏览器交互 + 文件系统集成测试 |
+| C05 | Changes 悬浮框 → 查看改动 → 定位文档 | 浏览器快照 + diff 数据契约测试 |
+| C06 | 定时计划 → 触发 → 运行记录 → 结果回写 | fake clock 单测 + 真实 Scheduler/Profile 组合 |
+| C07 | Claude/Codex CLI → 启动、继续、审批、取消、异常退出 | 子进程集成测试 + 录制 Session 快照 |
+| C08 | Hindsight 召回 → 注入上下文 → 保留/纠正记忆 | 检索单测 + 真实组合 + Token 预算断言 |
+| C09 | 微信/飞书入口 → 去重 → 映射稳定聊天会话 → 回复 | 适配器契约 + 重放 fixture + Profile 组合 |
+| C10 | 两台电脑同步 → 冲突识别 → 不覆盖较新文档/会话 | 双端 fixture + 冲突恢复集成测试 |
+
+## Mock 边界
+
+只 mock 昂贵、不可控或非确定性的边界，例如真实模型、远端 IM、系统时钟和发布服务器。边界以内尽量运行真实 Loader、Profile、持久化、文件系统和状态机。产品插件仅用 `ctx.plugin(...)` 的测试不算核心链路证据。
+
+## 当前功能记录
+
+| 功能 | 场景 | 覆盖与链路 | 状态 |
+|---|---|---|---|
+| MAIKO 独立数据目录 | 默认 `~/.maiko`；显式路径优先；`MAIKO_HOME` 生效；空值回退；子路径拼接；安全展示 | home-paths 聚焦单测与逐文件覆盖；C01 的路径部分 | 已实现，桌面启动 smoke 随桌面接线补齐 |

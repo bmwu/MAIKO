@@ -6,22 +6,66 @@ import {
   AGENTS_HOME_DIR_NAME,
   DEFAULT_AGENTS_HOME_DISPLAY,
   DEFAULT_DSH_HOME_DISPLAY,
+  DEFAULT_MAIKO_HOME_DISPLAY,
   DSH_HOME_DIR_NAME,
+  MAIKO_HOME_DIR_NAME,
+  MAIKO_HOME_ENV,
   agentsHomeDisplay,
   canonicalizeWatchPath,
   defaultAgentsHome,
   defaultDshHome,
+  defaultMaikoHome,
   dshCachePath,
   dshHomeDisplay,
   dshHomePath,
   dshPath,
   expandHomePath,
+  maikoHomeDisplay,
+  maikoHomePath,
   resolveAgentsHome,
   resolveDshHome,
+  resolveMaikoHome,
 } from '@deepseek-ai/dsh-home-paths'
 
 afterEach(() => {
   vi.unstubAllEnvs()
+})
+
+describe('MAIKO data isolation scenarios', () => {
+  it('uses ~/.maiko by default so a first launch cannot read or overwrite DSH state', () => {
+    expect(MAIKO_HOME_DIR_NAME).toBe('.maiko')
+    expect(MAIKO_HOME_ENV).toBe('MAIKO_HOME')
+    expect(DEFAULT_MAIKO_HOME_DISPLAY).toBe('~/.maiko')
+    expect(defaultMaikoHome()).toBe(join(homedir(), '.maiko'))
+    expect(defaultMaikoHome()).not.toBe(defaultDshHome())
+    expect(resolveMaikoHome(undefined, {})).toBe(defaultMaikoHome())
+  })
+
+  it('uses an explicit launch path before MAIKO_HOME when a test or portable install isolates its data', () => {
+    expect(resolveMaikoHome('/tmp/explicit-maiko', { MAIKO_HOME: '~/env-maiko' }))
+      .toBe(resolve('/tmp/explicit-maiko'))
+  })
+
+  it('uses a non-blank MAIKO_HOME and expands a current-user tilde path', () => {
+    expect(resolveMaikoHome(undefined, { MAIKO_HOME: '~/env-maiko' }))
+      .toBe(join(homedir(), 'env-maiko'))
+  })
+
+  it.each(['', '   '])('ignores blank MAIKO_HOME=%j instead of resolving to the working directory', (home) => {
+    expect(resolveMaikoHome(undefined, { MAIKO_HOME: home })).toBe(defaultMaikoHome())
+  })
+
+  it('joins runtime children under the resolved MAIKO_HOME without creating or redirecting them', () => {
+    vi.stubEnv('MAIKO_HOME', '~/maiko-test-home')
+
+    expect(maikoHomePath()).toBe(join(homedir(), 'maiko-test-home'))
+    expect(maikoHomePath('profiles', 'desktop')).toBe(join(homedir(), 'maiko-test-home', 'profiles', 'desktop'))
+  })
+
+  it('shows only symbolic MAIKO home labels so diagnostics do not reveal a machine path', () => {
+    expect(maikoHomeDisplay(resolve(defaultMaikoHome()))).toBe('~/.maiko')
+    expect(maikoHomeDisplay('/private/user-specific/maiko')).toBe('$MAIKO_HOME')
+  })
 })
 
 describe('dsh path helpers', () => {

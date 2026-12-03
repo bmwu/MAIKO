@@ -1,5 +1,5 @@
 ---
-description: "DeepSeek Harness 主目录、其 config、data、state、cache 与 backup 类别路径以及共享 agent 配置根目录的共享解析，以及波浪号展开与稳定监听路径。"
+description: "隔离的 MAIKO 主目录、DeepSeek Harness 主目录及其路径类别、共享 agent 配置根目录的统一解析，以及波浪号展开与稳定监听路径。"
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-`@deepseek-ai/dsh-home-paths` 让包作者能够解析 DeepSeek Harness 数据根目录，以及其消费方读取的共享 agent 配置根目录。显式路径优先于环境变量，后者优先于操作系统主目录下的默认值；空白环境变量会被忽略。其公开辅助函数可以在不暴露机器绝对路径的情况下显示根目录，仅展开单独或当前用户的波浪号形式，并规范化最终路径段尚不存在的监听目标。请把它作为库依赖直接使用，不要通过 `cordis.yml` 加载。
+`@deepseek-ai/dsh-home-paths` 让包作者能够解析隔离的 MAIKO 数据根目录、DeepSeek Harness 数据根目录，以及消费方读取的共享 agent 配置根目录。显式路径优先于对应环境变量，后者优先于操作系统主目录下的默认值；空白环境变量会被忽略。其公开辅助函数可以在不暴露机器绝对路径的情况下显示根目录，仅展开单独或当前用户的波浪号形式，并规范化最终路径段尚不存在的监听目标。请把它作为库依赖直接使用，不要通过 `cordis.yml` 加载。
 
 ## 目录
 
@@ -25,6 +25,15 @@ kind: "package-library"
 ## 使用本包
 
 当包必须与 harness 的其他部分就用户数据存放位置达成一致时使用这些辅助函数：先解析一次主目录，再从中派生所有子路径。
+
+MAIKO 消费方使用 `resolveMaikoHome` 和 `maikoHomePath`，确保 profile、会话、记忆和本地设置不会与 DSH 默认根目录混用。默认目录为 `~/.maiko`；显式路径优先于 `$MAIKO_HOME`，空白环境变量会被忽略。
+
+```ts
+import { maikoHomePath, resolveMaikoHome } from '@deepseek-ai/dsh-home-paths'
+
+const home = resolveMaikoHome()                    // configured path, else $MAIKO_HOME, else ~/.maiko
+const desktopProfile = maikoHomePath('profiles', 'desktop')
+```
 
 ### 解析主目录
 
@@ -67,7 +76,7 @@ agentsHomeDisplay(agents)            // ~/.agents, or $DSH_AGENTS_HOME for any c
 
 ### 展示主目录
 
-面向用户的路径请以符号形式渲染根目录，而不是机器路径：默认主目录显示为 `~/.dsh`，任何已配置的主目录显示为 `$DSH_HOME`，默认共享 agents 根目录显示为 `~/.agents`，任何已配置的共享 agents 根目录显示为 `$DSH_AGENTS_HOME`。两种展示形式都不会泄露机器的绝对路径。
+面向用户的路径请以符号形式渲染根目录，而不是机器路径：默认 MAIKO 主目录显示为 `~/.maiko`，任何已配置的 MAIKO 主目录显示为 `$MAIKO_HOME`；默认 DSH 主目录显示为 `~/.dsh`，任何已配置的 DSH 主目录显示为 `$DSH_HOME`；默认共享 agents 根目录显示为 `~/.agents`，任何已配置的共享 agents 根目录显示为 `$DSH_AGENTS_HOME`。这些展示形式都不会泄露机器的绝对路径。
 
 ### 展开用户路径
 
@@ -85,7 +94,7 @@ agentsHomeDisplay(agents)            // ~/.agents, or $DSH_AGENTS_HOME for any c
 <details>
 <summary>实现细节——点击展开</summary>
 
-本包建立在一个原则上：harness 的用户数据位于同一个根目录下，而共享 agent 配置根目录保持独立，因为其他 agent 工具也会读取它。`resolveRoot` 与 `rootDisplay` 负责两个根目录的优先级与展示规则，因此两者不会彼此漂移。
+本包建立在一个原则上：每个产品的用户数据位于自己拥有的根目录下，而共享 agent 配置根目录保持独立，因为其他 agent 工具也会读取它。`resolveRoot` 与 `rootDisplay` 负责所有根目录的优先级与展示规则，因此 MAIKO 与 DSH 采用相同的安全规则，但不会共享存储。
 
 ### 源码地图
 
@@ -95,7 +104,7 @@ agentsHomeDisplay(agents)            // ~/.agents, or $DSH_AGENTS_HOME for any c
 
 ### 解析规则
 
-`resolveDshHome` 先读显式覆盖值，然后读 `$DSH_HOME`，最后回退到操作系统主目录拼接 `.dsh`。`resolveAgentsHome` 对 `$DSH_AGENTS_HOME` 与 `~/.agents` 读取同样的三层值。选中的值经过波浪号展开并规范化为绝对路径；`dshHomePath` 与 `dshPath` 用 Node 的平台路径规则拼接子路径段。`dshHomeDisplay` 与 `agentsHomeDisplay` 把解析出的路径与默认根目录比较并返回符号标签，因此已配置的根目录绝不泄露其绝对路径。
+`resolveMaikoHome` 先读显式覆盖值，然后读 `$MAIKO_HOME`，最后回退到操作系统主目录拼接 `.maiko`。`resolveDshHome` 对 `$DSH_HOME` 与 `~/.dsh` 应用相同规则；`resolveAgentsHome` 则对应 `$DSH_AGENTS_HOME` 与 `~/.agents`。选中的值经过波浪号展开并规范化为绝对路径；路径拼接和展示辅助函数使用 Node 的平台路径规则与符号标签，因此已配置的根目录绝不泄露其绝对路径。
 
 ### 规范化机制
 
