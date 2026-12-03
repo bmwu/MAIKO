@@ -1,5 +1,5 @@
 ---
-description: "在同一个有源码依据的 AI 入口中管理 Agent preset、Hindsight 记忆，并进入 MAIKO 原生的 Claude Code 与 Codex CLI Provider。"
+description: "在 AI 入口管理 Agent preset、查看当前会话 Skills、路由 Hindsight 记忆，并进入原生 Claude Code 与 Codex CLI Provider。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在同一个有源码依据的 AI 入口中管理 Agent preset、Hindsight 记忆，并进入 MAIKO 原生的 Claude Code 与 Codex CLI Provider。Preset 创建与修改引导至创造模式。
+在同一个有源码依据的 AI 入口中管理 Agent preset、查看当前会话的真实 Skill 目录、路由 Hindsight 记忆，并进入 MAIKO 原生的 Claude Code 与 Codex CLI Provider。Preset 创建与修改引导至创造模式。
 
 ## 目录
 
@@ -30,6 +30,8 @@ MAIKO 全局侧栏中的 **AI** 入口渲染本包规范的 `agent-presets` 设�
 同一页面把 **Claude Code** 和 **Codex** 列为 AI CLI Provider。每个管理操作都会打开该 Provider 的真实插件管理详情；安装、启停、重启要求、包内 CLI 载荷、原生认证、权限模式和失败状态仍由现有官方 Bundle 负责。如果插件管理导航服务尚未挂载，操作会打开插件面板，而不会虚构一份本地状态。启用 Provider 后，它的一次性委派工具会加入 Agent；AI 页面本身不会启动进程或登录账号。
 
 **记忆**分区暴露可选的 [Hindsight 记忆 Bundle](../../extensions/hindsight-memory/README.zh.md)。操作会打开真实插件管理详情，因此启停、运行时错误和包所有权仍只有一处。启用后，Hindsight 的 DSH 原生适配器负责工作区级召回、已完成轮次留存和知识页面工具；本页不持有记忆状态，也不会把记忆描述成缓存。
+
+**Skills** 分区为主视图保留的会话读取 `skills/list`。这与 `/` 菜单使用的是同一份按 Session 与 preset 限定的目录，其中包括只能由用户明确调用的 Skills。搜索匹配名称、描述和额外路由说明，不加载 Skill 正文。Provider 暴露绝对 `SKILL.md` 路径时，该项提供**打开源码**，把规范的 Session 文件地址交给现有右侧栏；没有路径的条目仍然可见且可调用，但不会虚构文件操作。切换会话会重新读取目录；preset 变化、插件管理操作或连接重置会使目录失效；读取失败会保留错误和明确的重试入口。
 
 分区标题与说明在预设列表上方组成一组；内置与自定义列表之间的距离大于各列表内部的卡片间距。
 
@@ -57,6 +59,8 @@ MAIKO 全局侧栏中的 **AI** 入口渲染本包规范的 `agent-presets` 设�
 
 `agentPresets/list` 提供列表并标记当前默认值，`agentPresets/read` 为查看器提供一条声明的 YAML；默认值的修改写入 `agent-preset-registry` settings 命名空间。选择器、空白会话同步和只读会话标签使用记录的 preset 标识。连接重置和设置更新会刷新列表。
 
+AI Skill 目录以当前主视图 Session id 调用 Host 拥有的 `skills/list` Remote，不在浏览器中枚举包文件，也不推断 preset 成员关系。Provider 路径通过 `sidebarRight.openResource(fileAddressFor(...))` 打开，与对话中 Skill 引用使用同一文件地址契约。`agent-preset/selected`、`plugin-manager/changed` 与 `connection/reset` 推进本地失效版本；已挂载视图先取消上一次 Remote 调用，再读取当前目录。
+
 `CreatePluginMenuItem` 使用共享的预设列表 store，向 `plugins.add.actions` 贡献菜单项。选择时先调用页面传入的 `onDismiss()`，再调用与设置页 `creatorDraft` 相同的 `startCreatorDraft` 回调。该回调通过 `AgentPresetSeatController` 暂存 `cordis`（主区空白 Session 列出其他 preset 时不暂存，因为导航会打开另一个空白 Session，原空白 Session 保持不变），再通过显式保留草稿并传入 `agentPreset: 'cordis'` 的 `uiWorkspace.startSession` 调用打开任务，由 Host 以创造模式组合被复用的空白 Session 或新 Session；没有目标工作区时，暂存选择在 Session 绑定可用时应用。暂存选择应用后即清除。代码工作工具开启或关闭时均使用同一个选择器和选择 store，`AgentPresetSeat` 通过共享的 `Toast` 组件显示拒绝原因。
 
 `AgentPresetSeatController.select()` 与 `apply()` 返回本次尝试的结果：Host 提交暂存 preset 时为 `applied`；没有当前 Session 时为 `staged`；忙碌、没有暂存选择、Session 已开始或已使用该 preset，或 Host 最终落在其他 preset 时为 `unchanged`；Host 拒绝时为携带原始原因的 `refused`。选择器注入的 `select` 根据该结果报告 `agent_preset_switch`，并且只返回拒绝原因。
@@ -73,7 +77,7 @@ MAIKO 全局侧栏中的 **AI** 入口渲染本包规范的 `agent-presets` 设�
 <a id="model-experience"></a>
 ## 模型体验
 
-通过选定的 preset 和已启用的 Hindsight 记忆 Bundle 间接影响模型。模型可见能力归对应插件所有，本面板只路由到它们的管理界面。
+通过选定的 preset 和已启用的 Hindsight 记忆 Bundle 间接影响模型。模型可见能力归对应插件所有。读取和搜索 Skill 目录不会增加模型输入；之后的 `/name` 调用继续使用现有 Skill 注入路径。
 
 #### KV Cache effect
 
@@ -84,7 +88,7 @@ Preset 选择变更只影响之后的任务。启用或禁用 Hindsight 会改�
 <a id="known-limitations-and-deferred-work"></a>
 
 - Web 不创建也不编辑 preset：配置查看器是只读的；通过创造模式安装的 bundle 声明新 preset，或按行 id 覆盖内置 preset，覆盖会替换整个子插件列表。
-- AI 入口管理 Agent preset，并把 Hindsight、Claude Code 与 Codex 路由到各自的真实 Bundle 详情。DSH 把 Skills 暴露给模型、把 Agent Team 暴露给运行时工具，但尚无可在这里复用的同等人工管理界面。
+- AI 入口管理 Agent preset、显示当前会话的只读 Skill 目录，并把 Hindsight、Claude Code 与 Codex 路由到各自的真实 Bundle 详情。它不安装或编辑 Skills。Agent Team 的启用开关和共享任务板仍是 Session 级界面，不是全局 AI 设置。
 
 <a id="dev-note"></a>
 ### 开发备注

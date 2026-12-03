@@ -56,6 +56,8 @@ describe('real Loader composition', () => {
     runtime.ctx.provide('layout', layout as never)
     const pluginNavigation = { openBundle: vi.fn(), openList: vi.fn() }
     runtime.ctx.provide('pluginNavigation', pluginNavigation)
+    const openResource = vi.fn()
+    runtime.ctx.provide('sidebarRight', { openResource } as never)
     const agentPresets = {
       list: vi.fn(async () => ({ ok: true as const, value: { presets: [{
         id: 'standard', name: 'Standard', description: 'General-purpose agent', isDefault: true,
@@ -69,6 +71,10 @@ describe('real Loader composition', () => {
     runtime.remote.provideNamespaces({
       agentPresets,
       settings: { update: vi.fn(async () => ({ ok: true as const, value: {} })) },
+      skills: { list: vi.fn(async () => ({ ok: true as const, value: { skills: [{
+        name: 'document-writer', description: 'Write maintained documents',
+        path: '/workspace/.agents/skills/document-writer/SKILL.md', modelInvocable: true,
+      }] } })) },
     })
     const locale = new LocaleRuntime(runtime.ctx)
     locale.setLocale('zh')
@@ -83,6 +89,11 @@ describe('real Loader composition', () => {
       main: { kind: 'keyed', scope: 'root' },
       'sidebar.panellist': { kind: 'list', scope: 'root' },
     })
+    const sessionId = await runtime.sessions.add({ id: 'skill-session', summary: { cwd: '/workspace' } })
+    const main = runtime.sessions.retainFor(runtime.ctx, sessionId, {
+      source: 'mainView', facets: { conversation: true },
+    })
+    await main.ready
 
     root = await mkdtemp(join(tmpdir(), 'maiko-ai-loader-'))
     const configPath = join(root, 'cordis.yml')
@@ -111,6 +122,9 @@ describe('real Loader composition', () => {
     expect(await panel.view.findByRole('heading', { name: 'Agent 预设' })).toBeTruthy()
     expect(await panel.view.findByText('Standard')).toBeTruthy()
     expect(agentPresets.list).toHaveBeenCalled()
+    expect(await panel.view.findByText('/document-writer')).toBeTruthy()
+    panel.view.getByRole('button', { name: '打开源码' }).click()
+    expect(openResource).toHaveBeenCalledWith(expect.stringContaining('dsh-resource://file/session/skill-session/'))
     panel.view.getByRole('button', { name: '管理记忆' }).click()
     expect(pluginNavigation.openBundle).toHaveBeenCalledWith('@maiko/hindsight-memory')
     panel.view.getByRole('button', { name: '管理 Codex' }).click()

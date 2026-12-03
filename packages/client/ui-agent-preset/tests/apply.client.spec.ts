@@ -151,7 +151,15 @@ async function bench(options: {
     },
 
   }
-  const remote = new TestRemote(ctx, { settings })
+  const skills = {
+    list: vi.fn(async (): Promise<
+      | { readonly ok: true; readonly value: { readonly skills: readonly never[] } }
+      | { readonly ok: false; readonly error: RemoteError }
+    > => ({ ok: true, value: { skills: [] } })),
+  }
+  const remote = new TestRemote(ctx, { settings, skills })
+  const openResource = vi.fn()
+  ctx.provide('sidebarRight', { openResource } as never)
   // The roster and the switch are the AgentPresets Remote namespace; the
   // shared double carries no generated namespaces, so this spec stages its
   // own. Registered twice on purpose: the nested key satisfies the plugin's
@@ -201,7 +209,7 @@ async function bench(options: {
   }
   return {
     ctx, slots: ctx.get('slots') as SlotRegistry, calls, moveDefault, remote, layout,
-    settingsRosterStarted: settingsRosterStarted.promise, setDeveloperTools,
+    settingsRosterStarted: settingsRosterStarted.promise, setDeveloperTools, skills, openResource,
   }
 }
 
@@ -361,7 +369,7 @@ describe('ui-agent-preset apply', () => {
   it('declares the services it uses', () => {
     expect(inject).toEqual([
       'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'configForms', 'uiResponsive',
-      'layout',
+      'layout', 'remote.skills', 'sidebarRight',
     ])
   })
 
@@ -407,6 +415,30 @@ describe('ui-agent-preset apply', () => {
     if (!isPanelFace(panelFace)) throw new Error('AI panel returned an invalid injected face')
     panelFace.openBundle('@deepseek-ai/dsh-subagent-claude-code')
     expect(layout.selectPanel).toHaveBeenCalledExactlyOnceWith('plugins')
+  })
+
+  it('uses the Session Skill Remote and opens only provider-owned Skill sources', async () => {
+    const { ctx, slots, skills, openResource } = await bench()
+    const sessionId = brandString<SessionId>('skills')
+    ctx.provide('sessions', sessionsDouble(ctx, {
+      current: 'skills', byId: { skills: { id: 'skills', blank: false } },
+    }) as never)
+    declareRoot(slots)
+    await ctx.plugin({ inject: [...inject], apply }).await()
+    const panelFace = slots.entries('main')[0]?.inject?.()
+    if (!isPanelFace(panelFace)) throw new Error('AI panel returned an invalid injected face')
+
+    skills.list.mockResolvedValueOnce({
+      ok: false as const, error: new RemoteError('gateway/internal', 'catalog offline', {}),
+    })
+    await expect(panelFace.listSkills(sessionId, new AbortController().signal))
+      .rejects.toThrow('gateway/internal: catalog offline')
+    panelFace.openSkill(sessionId, { name: 'virtual', description: 'No source', modelInvocable: true })
+    expect(openResource).not.toHaveBeenCalled()
+    panelFace.openSkill(sessionId, {
+      name: 'document-writer', description: 'Documents', modelInvocable: true, path: '/workspace/SKILL.md',
+    })
+    expect(openResource).toHaveBeenCalledWith(expect.stringContaining('dsh-resource://file/session/skills/'))
   })
 
   it('registers into a declaration that arrives after apply', async () => {

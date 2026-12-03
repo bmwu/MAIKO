@@ -19,7 +19,10 @@
 
 // Type-only: pulls the Session Controller service merge (ctx.sessions).
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SkillEntry } from '@deepseek-ai/dsh-api-remotes/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
 import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -31,9 +34,11 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 // Type-only: pulls the Workspace UI navigation service merge (ctx.uiWorkspace).
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+import type {} from '@deepseek-ai/dsh-plugin-manager/types'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { AgentPresetLabel } from './AgentPresetLabel.tsx'
 import { CreatePluginMenuItem } from './CreatePluginMenuItem.tsx'
@@ -69,6 +74,7 @@ export { AGENT_PRESET_SETTINGS_NS, writeDefaultPreset } from './settings-store.t
 /** Required services (cordis fiber inject); `uiResponsive` owns the hero chip's `useMediaQuery` prop. */
 export const inject = [
   'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'configForms', 'uiResponsive', 'layout',
+  'remote.skills', 'sidebarRight',
 ]
 
 /** Global MAIKO destination backed by the existing Agent preset settings section. */
@@ -116,6 +122,18 @@ export function apply(ctx: ClientContext): void {
     return seat
   }
   const section = new AgentPresetSectionController(ctx)
+  const skillCatalogRevision = createSnapshotStore(0)
+  const invalidateSkillCatalog = (): void => {
+    skillCatalogRevision.update(value => value + 1)
+  }
+  ctx.effect(() => {
+    const disposers = [
+      ctx.remote.$on('agent-preset/selected', invalidateSkillCatalog),
+      ctx.remote.$on('plugin-manager/changed', invalidateSkillCatalog),
+      ctx.on('connection/reset', invalidateSkillCatalog),
+    ]
+    return () => { for (const dispose of disposers) dispose() }
+  }, 'ui-agent-preset: visible Skill catalog invalidation')
   // Turning Developer tools off clears the shared stage before any apply can compose it.
   const developerTools = ctx.configForms.developerTools.enabled
   ctx.effect(() => developerTools.subscribe(() => {
@@ -299,11 +317,22 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main', key: AI_PANEL_ID, locale: 'settings.agentPreset',
     inject: (): AgentPresetPanelInjected => ({
+      hooks: { sessions: ctx.sessions.list, skillCatalogRevision },
       close: () => { ctx.layout.selectPanel(null) },
       openBundle: (packageName) => {
         const navigation = ctx.get('pluginNavigation')
         if (navigation === undefined) ctx.layout.selectPanel('plugins' as MainPanelId)
         else navigation.openBundle(packageName)
+      },
+      listSkills: async (sessionId, signal) => {
+        const result = await ctx.remote.skills.list({ sessionId }, signal)
+        if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`)
+        return result.value.skills
+      },
+      openSkill: (sessionId: SessionId, skill: SkillEntry) => {
+        if (skill.path === undefined) return
+        const cwd = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
+        ctx.sidebarRight.openResource(fileAddressFor(sessionId, cwd, skill.path))
       },
     }),
   }, AgentPresetPanel))

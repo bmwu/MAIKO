@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-ai-skill-catalog.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-ai-skill-catalog.md
+/agent-note-maiko-exposes-the-selected-session-s-real-skill-catalog:
+  en: 2dad8088373cebe4
+  zh: fc7adb59b329ed89
+/agent-note-maiko-exposes-the-selected-session-s-real-skill-catalog/problem:
+  en: 4af7117a703f0dc9
+  zh: 3bef871f17df1f05
+/agent-note-maiko-exposes-the-selected-session-s-real-skill-catalog/decision:
+  en: 91519c121a0a1d6f
+  zh: f258ffa5ed274968
+/agent-note-maiko-exposes-the-selected-session-s-real-skill-catalog/alternatives-considered:
+  en: 98427716a9855676
+  zh: e8f80c53f3c2634f
+/agent-note-maiko-exposes-the-selected-session-s-real-skill-catalog/verification:
+  en: e5713d454553ae69
+  zh: f5e14a11f1588261
+/agent-note-maiko-exposes-the-selected-session-s-real-skill-catalog/consequences:
+  en: d76695483f560274
+  zh: 21f7e1989efa3937

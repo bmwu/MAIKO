@@ -1,5 +1,5 @@
 ---
-description: "Manage Agent presets, Hindsight memory, and MAIKO's native Claude Code and Codex CLI providers from one source-backed AI destination."
+description: "Manage Agent presets, inspect the selected conversation's Skills, route Hindsight memory, and enter native Claude Code and Codex CLI providers."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Manage Agent presets, Hindsight memory, and MAIKO's native Claude Code and Codex CLI providers from one source-backed AI destination. Preset authoring is guided to Creator mode.
+Manage Agent presets, inspect the selected conversation's real Skill catalog, route Hindsight memory, and enter MAIKO's native Claude Code and Codex CLI providers from one source-backed AI destination. Preset authoring is guided to Creator mode.
 
 ## Table of Contents
 
@@ -30,6 +30,8 @@ MAIKO's global **AI** sidebar destination renders this package's canonical `agen
 The same page lists **Claude Code** and **Codex** as AI CLI providers. Each management action opens that provider's real Plugin Manager detail: installation, enablement, restart requirements, package-local CLI payload, native authentication, permission mode, and failures remain owned by the existing official Bundle. If the Plugin Manager navigation service has not mounted yet, the action opens the Plugins panel instead of inventing local state. Enabling a provider adds its one-shot delegation tool to Agents; the AI page does not start a process or authenticate an account by itself.
 
 The **Memory** section exposes the optional [Hindsight memory Bundle](../../extensions/hindsight-memory/README.md). Its action opens the real Plugin Manager detail, so enablement, disablement, runtime errors, and package ownership stay in one place. Once enabled, Hindsight's native DSH adapter owns per-workspace recall, completed-turn retention, and knowledge-page tools; this page owns no memory state and does not label memory as a cache.
+
+The **Skills** section reads `skills/list` for the conversation retained by the main view. This is the same Session- and preset-scoped catalog that backs the `/` menu, including Skills available only through explicit user invocation. Search matches name, description, and extra routing guidance without loading Skill bodies. A Skill whose provider exposes an absolute `SKILL.md` path offers **Open source**, which sends the canonical Session file address to the existing right Sidebar; entries without a path remain visible and invocable but have no invented file action. Switching conversations reloads the catalog. A preset change, Plugin Manager operation, or connection reset invalidates it, and a failed read stays visible with an explicit retry.
 
 The section heading and introduction form one group above the rosters; built-in and custom rosters retain a larger separation than their internal card spacing.
 
@@ -57,6 +59,8 @@ Parallel preset descriptions start at the same distance below their headings. Sh
 
 `agentPresets/list` supplies the roster and marks the current default, and `agentPresets/read` one declaration's YAML for the viewer; default changes write the `agent-preset-registry` settings namespace. The picker, blank-session synchronization and read-only session label use recorded preset identities. Connection resets and settings updates refresh the roster.
 
+The AI Skill catalog calls the Host-owned `skills/list` Remote with the selected main-view Session id. It does not enumerate package files or infer preset membership in the browser. Provider paths are opened through `sidebarRight.openResource(fileAddressFor(...))`, the same file-address contract used by Skill references in chat. `agent-preset/selected`, `plugin-manager/changed`, and `connection/reset` advance a local invalidation revision; the mounted view cancels its previous Remote call before reading the current catalog again.
+
 `CreatePluginMenuItem` contributes to `plugins.add.actions` using the shared roster store. Its selection calls the owner's `onDismiss()` before the same `startCreatorDraft` callback exposed to Settings as `creatorDraft`. That callback stages `cordis` through `AgentPresetSeatController`, except when the main blank Session lists a different preset (navigation then opens another blank and leaves that one unchanged), and opens the task through `uiWorkspace.startSession` with explicit draft preservation and `agentPreset: 'cordis'`, so the Host composes the reused blank or new Session under Creator; without a target Workspace, the staged choice applies when a Session binding becomes available. The choice is consumed once applied. Both Coding Tools states use the same picker and selection store, and `AgentPresetSeat` renders refusals through the shared `Toast` component.
 
 `AgentPresetSeatController.select()` and `apply()` return the attempt's outcome: `applied` when the Host commits the staged preset, `staged` while no Session is current, `unchanged` when busy, without a stage, for a started or already matching Session, or when the Host settles on another preset, and `refused` with the bare Host reason. The chip's injected `select` reports `agent_preset_switch` from that outcome and returns only the refusal reason.
@@ -73,7 +77,7 @@ Parallel preset descriptions start at the same distance below their headings. Sh
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the selected preset and any enabled Hindsight memory Bundle. The owning plugins supply model-visible capabilities; this panel only routes to their management surfaces.
+Indirectly, through the selected preset and any enabled Hindsight memory Bundle. The owning plugins supply model-visible capabilities. Reading and searching the Skill catalog adds no model input; a later `/name` invocation uses the existing Skill injection path.
 
 #### KV Cache effect
 
@@ -84,7 +88,7 @@ Preset selection changes affect only later tasks. Enabling or disabling Hindsigh
 <a id="known-limitations-and-deferred-work"></a>
 
 - Web creates and edits no preset: the configuration viewer is read-only, and a bundle installed through Creator mode declares a new preset or overrides a shipped one by row id, replacing its complete child list.
-- The AI destination manages Agent presets and routes Hindsight, Claude Code, and Codex to their real Bundle details. DSH exposes Skills to models and Agent Teams to runtime tools, but it has no equivalent human-management surfaces to reuse here yet.
+- The AI destination manages Agent presets, displays the selected conversation's read-only Skill catalog, and routes Hindsight, Claude Code, and Codex to their real Bundle details. It does not install or edit Skills. Agent Team enablement and its shared task board remain Session-scoped surfaces rather than a global AI setting.
 
 <a id="dev-note"></a>
 ### Dev Note
