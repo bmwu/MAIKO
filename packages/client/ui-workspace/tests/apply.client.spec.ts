@@ -261,6 +261,18 @@ describe('ui-workspace apply', () => {
     expect(b.whenResourceAccess).toHaveBeenCalledWith('workspace', 'w1', 'workspace/follow', guarded)
   })
 
+  it('publishes the configured default project disclosure to the browser entry', async () => {
+    const b = await bench()
+    onTestFinished(() => b.ctx.fiber.dispose())
+    declare(b.slots, 'sidebar.workspaces')
+    await b.ctx.plugin(
+      { inject: [...inject], apply },
+      syncedConfig({ recentViewLimit: 10, workspaceGroupsDefaultExpanded: false }),
+    ).await()
+    const browser = faceOf(b.slots.entries('sidebar.workspaces')[0]!) as WorkspaceBrowserInjected
+    expect(browser.hooks.workspaceGroupsDefaultExpanded.getSnapshot()).toBe(false)
+  })
+
   it('hangs Workspace-guarded effects on the calling plugin, so they leave when it unloads', async () => {
     const b = await bench('static')
     onTestFinished(() => b.ctx.fiber.dispose())

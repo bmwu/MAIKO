@@ -303,6 +303,8 @@ export type WorkspaceBrowserInjected = {
      * saw. Select the field the surface needs (`info => info.home`).
      */
     hostInfo: HostObservable<RemoteHostFacts>
+    /** Product default for Workspace disclosures without a saved user choice. */
+    workspaceGroupsDefaultExpanded: HostObservable<boolean | undefined>
     workspaceShortcuts: HostObservable<WorkspaceShortcutState>
     shortcuts: HostObservable<readonly ShortcutCatalogEntry[]>
   }

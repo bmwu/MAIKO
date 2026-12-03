@@ -156,6 +156,7 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
     createWorkspace: vi.fn(async () => workspace('created', [])),
     useDirectoryFlow: bindSnapshotSelector({ getSnapshot: () => true, subscribe: () => () => {} }),
     useHostInfo: selector => selector({ home: undefined, isLoopback: true }),
+    useWorkspaceGroupsDefaultExpanded: selector => selector(true),
     renderSlot: renderDirectoryFlowOnly,
     renderFactorySlot: renderMenuButton,
     t,
@@ -875,6 +876,22 @@ describe('WorkspaceBrowser', () => {
     expect(b.store.getSnapshot().groupExpansion).toEqual({ alpha: true })
     expect(screen.queryByText('session-6')).toBeNull()
     expect(screen.getByRole('button', { name: '展开其余 2 个会话' })).toBeTruthy()
+  })
+
+  it('keeps the current project collapsed under the MAIKO default until the user expands it', () => {
+    const current = summary('current', 2)
+    const b = mount({
+      useWorkspaceGroupsDefaultExpanded: selector => selector(false),
+      useSessions: hook(sessionState([current], { main: current.id })),
+      useWorkspaces: hook(workspaceState([workspace('Personal Agent', ['current'])])),
+    })
+    expect(screen.queryByText('current')).toBeNull()
+    expect(screen.getByRole('treeitem', { name: /Personal Agent/u }).getAttribute('aria-expanded')).toBe('false')
+    expect(b.store.getSnapshot().groupExpansion).toEqual({})
+
+    fireEvent.click(screen.getByText('Personal Agent'))
+    expect(screen.getByText('current')).toBeTruthy()
+    expect(b.store.getSnapshot().groupExpansion).toEqual({ 'Personal Agent': true })
   })
 
   it('raises the watermark to the last attention row and keeps it after the attention ends', () => {

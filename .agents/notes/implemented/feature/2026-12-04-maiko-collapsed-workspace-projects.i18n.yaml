@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-collapsed-workspace-projects.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-collapsed-workspace-projects.md
+/agent-note-maiko-workspace-projects-start-collapsed:
+  en: 76ecd03f7d6ad04e
+  zh: fcdb9d1383ff716a
+/agent-note-maiko-workspace-projects-start-collapsed/problem:
+  en: b71fdbac40ab6a0b
+  zh: d1b92a90464aa2fb
+/agent-note-maiko-workspace-projects-start-collapsed/decision:
+  en: 875fb1dae8dfadf2
+  zh: 6f985b53f1f24a50
+/agent-note-maiko-workspace-projects-start-collapsed/alternatives-considered:
+  en: b39f2985662410f8
+  zh: 739517d3b0cc9538
+/agent-note-maiko-workspace-projects-start-collapsed/verification:
+  en: 83c2a807bfa3000f
+  zh: 57cafe6e0621a4cd
+/agent-note-maiko-workspace-projects-start-collapsed/consequences:
+  en: 3165fa3179ef3bfd
+  zh: a0b6265f1f07bbc8

@@ -7,6 +7,16 @@ import { loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
 import * as Browser from '@deepseek-ai/dsh-client-ui-sidebar-browser'
 import { expect, it, onTestFinished } from 'vitest'
 
+it('ships MAIKO Workspace projects collapsed until the user expands one', () => {
+  const rows = loadOverlayPatches('workspace-defaults', fileURLToPath(new URL('../cordis.patch.yml', import.meta.url)))
+    .flatMap(patch => patch.insert ?? []).filter(row => row.id === 'ui-workspace')
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({
+    name: '@deepseek-ai/dsh-client-ui-workspace',
+    config: { workspaceGroupsDefaultExpanded: false },
+  })
+})
+
 it.each([
   { profile: 'web', override: undefined, disabled: true },
   { profile: 'custom-web', override: undefined, disabled: true },
