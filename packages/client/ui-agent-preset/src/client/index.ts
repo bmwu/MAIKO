@@ -298,7 +298,14 @@ export function apply(ctx: ClientContext): void {
   }, AgentPresetSection))
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main', key: AI_PANEL_ID, locale: 'settings.agentPreset',
-    inject: (): AgentPresetPanelInjected => ({ close: () => { ctx.layout.selectPanel(null) } }),
+    inject: (): AgentPresetPanelInjected => ({
+      close: () => { ctx.layout.selectPanel(null) },
+      openBundle: (packageName) => {
+        const navigation = ctx.get('pluginNavigation')
+        if (navigation === undefined) ctx.layout.selectPanel('plugins' as MainPanelId)
+        else navigation.openBundle(packageName)
+      },
+    }),
   }, AgentPresetPanel))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist', id: AI_PANEL_ID, order: 30, locale: 'settings.agentPreset',

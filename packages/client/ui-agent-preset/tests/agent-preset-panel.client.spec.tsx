@@ -6,9 +6,16 @@ import { AgentPresetPanel, type AgentPresetPanelProps } from '../src/client/Agen
 
 it('renders the canonical Agent preset section and forwards its leave action', () => {
   const close = vi.fn()
+  const openBundle = vi.fn()
   const renderFactorySlot = vi.fn((_name: string, props: { id: string; close: () => void }) =>
     <button type="button" onClick={props.close}>{props.id}</button>)
-  const props = { close, renderFactorySlot } as AgentPresetPanelProps
+  const copy: Record<string, string> = {
+    cliHeading: 'AI CLIs', cliIntro: 'CLI intro', cliDescription: 'CLI description',
+    cliManageNamed: 'Manage {name}',
+  }
+  const t = (key: string, params?: Record<string, string>) =>
+    (copy[key] ?? key).replace('{name}', params?.['name'] ?? '')
+  const props = { close, openBundle, renderFactorySlot, t } as AgentPresetPanelProps
   render(<AgentPresetPanel {...props} />)
 
   expect(renderFactorySlot).toHaveBeenCalledOnce()
@@ -17,4 +24,8 @@ it('renders the canonical Agent preset section and forwards its leave action', (
   screen.getByRole('button', { name: 'agent-presets' }).click()
   expect(close).toHaveBeenCalledOnce()
   expect(screen.getByRole('main')).toBeDefined()
+  expect(screen.getByRole('heading', { name: 'AI CLIs' })).toBeDefined()
+  expect(screen.getAllByText('CLI description')).toHaveLength(2)
+  screen.getByRole('button', { name: 'Manage Codex' }).click()
+  expect(openBundle).toHaveBeenCalledExactlyOnceWith('@deepseek-ai/dsh-subagent-codex')
 })

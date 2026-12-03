@@ -41,7 +41,7 @@ function developerTools(enabled = true): { configForms: { developerTools: { enab
 }
 
 function isPanelFace(value: Record<string, unknown> | undefined): value is Record<string, unknown> & AgentPresetPanelInjected {
-  return value !== undefined && typeof value.close === 'function'
+  return value !== undefined && typeof value.close === 'function' && typeof value.openBundle === 'function'
 }
 
 const ROSTER_ONE = {
@@ -367,6 +367,8 @@ describe('ui-agent-preset apply', () => {
 
   it('registers the settings section and no General row', async () => {
     const { ctx, slots, layout } = await bench()
+    const pluginNavigation = { openBundle: vi.fn(), openList: vi.fn() }
+    ctx.provide('pluginNavigation', pluginNavigation)
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
     declareRoot(slots)
 
@@ -387,10 +389,24 @@ describe('ui-agent-preset apply', () => {
     if (!isPanelFace(panelFace)) throw new Error('AI panel returned an invalid injected face')
     panelFace.close()
     expect(layout.selectPanel).toHaveBeenCalledExactlyOnceWith(null)
+    panelFace.openBundle('@deepseek-ai/dsh-subagent-codex')
+    expect(pluginNavigation.openBundle).toHaveBeenCalledExactlyOnceWith('@deepseek-ai/dsh-subagent-codex')
     const navigation = slots.entries('sidebar.panellist')[0]!
     expect(navigation.component).toBe(AiPanelIcon)
     expect(navigation.options).toMatchObject({ id: 'ai', order: 30 })
     expect(resolveSlotLabel(navigation.options.label)).toBe('AI')
+  })
+
+  it('opens the Plugins panel while its bundle navigation service is unavailable', async () => {
+    const { ctx, slots, layout } = await bench()
+    ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)
+    declareRoot(slots)
+    await ctx.plugin({ inject: [...inject], apply }).await()
+
+    const panelFace = slots.entries('main')[0]?.inject?.()
+    if (!isPanelFace(panelFace)) throw new Error('AI panel returned an invalid injected face')
+    panelFace.openBundle('@deepseek-ai/dsh-subagent-claude-code')
+    expect(layout.selectPanel).toHaveBeenCalledExactlyOnceWith('plugins')
   })
 
   it('registers into a declaration that arrives after apply', async () => {

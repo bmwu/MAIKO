@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-ai-cli-entry.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-ai-cli-entry.md
+/agent-note-maiko-exposes-native-ai-cli-providers:
+  en: e8ab7682a8d278cb
+  zh: e82feb07ef9f6661
+/agent-note-maiko-exposes-native-ai-cli-providers/problem:
+  en: 8be4d32fb4e0eb41
+  zh: 8eaccf9b415c06de
+/agent-note-maiko-exposes-native-ai-cli-providers/decision:
+  en: bd6b9d1061a07eb2
+  zh: b443af82ae5af6e4
+/agent-note-maiko-exposes-native-ai-cli-providers/alternatives-considered:
+  en: e3fc4a8b4ef7a82c
+  zh: 92b35fa2fe756f5c
+/agent-note-maiko-exposes-native-ai-cli-providers/verification:
+  en: b68ffd5a4732ad87
+  zh: 0621c41b11f3e116
+/agent-note-maiko-exposes-native-ai-cli-providers/consequences:
+  en: c434dc26c4bad3b4
+  zh: ed7e5ff7cb0bf11c
