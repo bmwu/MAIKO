@@ -52,18 +52,20 @@ function makeHeaderProps(): HeaderLeadingControlsProps {
   }
 }
 
-function mountShell({ collapsed = false, width = 300, drawer = false, shortcuts = [], panels = [], content }: {
+function mountShell({ collapsed = false, width = 300, drawer = false, shortcuts = [], panels = [], activePanelId = null, content }: {
   collapsed?: boolean
   width?: number
   drawer?: boolean
   shortcuts?: readonly ShortcutCatalogEntry[]
   panels?: readonly SidebarPanelMetadata[]
+  activePanelId?: SidebarPanelMetadata['id'] | null
   content?: ReactNode
 } = {}) {
   const startSession = vi.fn()
   const toggleSidebar = vi.fn()
   const trackEntryClick = vi.fn<SidebarRootComponentProps['trackEntryClick']>()
   let regionOwner: SidebarSectionOwnerProps | undefined
+  let panelContextOwner: SidebarSectionOwnerProps | undefined
   let regionContext: SidebarSectionHookContext | undefined
   let settingsOwner: SidebarSettingsOwnerProps | undefined
   let footerActionOwner: SidebarFooterActionOwnerProps | undefined
@@ -77,7 +79,8 @@ function mountShell({ collapsed = false, width = 300, drawer = false, shortcuts 
       drawer={current.drawer} animating={current.animating}
       collapsed={current.collapsed} width={current.width}
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
-      usePanelInfo={usePanelInfo} selectPanel={() => {}} usePanels={selector => selector(panels)} useEntryPins={selector => selector([])}
+      usePanelInfo={selector => selector({ activePanelId })} selectPanel={() => {}}
+      usePanels={selector => selector(panels)} useEntryPins={selector => selector([])}
       useEntryActions={selector => selector(false)} setPinned={vi.fn()}
       useShortcuts={selector => selector(shortcuts)}
       useContextMenu={contextMenuHook()} {...responsiveHooks()} {...themeHooks()} useResource={useResource} useWorkspaces={neverHook}
@@ -87,7 +90,7 @@ function mountShell({ collapsed = false, width = 300, drawer = false, shortcuts 
       renderSlot={((
         key: string,
         owner: SidebarFooterActionOwnerProps | SidebarSectionOwnerProps | SidebarSessionActionOwnerProps | SidebarSettingsOwnerProps,
-        opts?: { hookContext?: SidebarSectionHookContext; children?: ReactNode },
+        opts?: { hookContext?: SidebarSectionHookContext; children?: ReactNode; entryKey?: string },
       ) => {
         if (key === 'sidebar.brand.mark') return brandMark
         if (key === 'sidebar.brand.name') return brandName
@@ -105,6 +108,10 @@ function mountShell({ collapsed = false, width = 300, drawer = false, shortcuts 
           sessionActionOwner = owner
           sessionActionChildren = opts?.children
           return <>{opts?.children}<div data-testid="session-action-seat" data-wide={owner.wide} /></>
+        }
+        if (key === 'sidebar.panel.context') {
+          panelContextOwner = owner as SidebarSectionOwnerProps
+          return <div data-testid="panel-context" data-panel={opts?.entryKey} data-wide={owner.wide}>{content}</div>
         }
         regionOwner = owner as SidebarSectionOwnerProps
         regionContext = opts?.hookContext
@@ -124,6 +131,10 @@ function mountShell({ collapsed = false, width = 300, drawer = false, shortcuts 
     regionContext: () => {
       if (regionContext === undefined) throw new Error('region hookContext not rendered')
       return regionContext
+    },
+    panelContextOwner: () => {
+      if (panelContextOwner === undefined) throw new Error('panel context owner not rendered')
+      return panelContextOwner
     },
     settingsOwner: () => {
       if (settingsOwner === undefined) throw new Error('settings owner not rendered')
@@ -146,6 +157,28 @@ function mountShell({ collapsed = false, width = 300, drawer = false, shortcuts 
 }
 
 describe('SidebarRoot shell', () => {
+  it('routes the context area between Workbench projects and the selected global panel', () => {
+    mountShell()
+    expect(screen.getByTestId('region')).toBeTruthy()
+    expect(screen.queryByTestId('panel-context')).toBeNull()
+    cleanup()
+
+    const notes = 'notes' as SidebarPanelMetadata['id']
+    const panel = mountShell({ activePanelId: notes, panels: [{ id: notes, order: 1, label: 'Notes' }] })
+    expect(screen.queryByTestId('region')).toBeNull()
+    const context = screen.getByTestId('panel-context')
+    expect(context.getAttribute('data-panel')).toBe(notes)
+    expect(context.getAttribute('data-wide')).toBe('true')
+    panel.panelContextOwner().expandSidebar()
+    expect(panel.toggleSidebar).not.toHaveBeenCalled()
+    cleanup()
+
+    const collapsed = mountShell({ activePanelId: notes, panels: [{ id: notes, order: 1, label: 'Notes' }], collapsed: true })
+    expect(screen.getByTestId('panel-context').getAttribute('data-wide')).toBe('false')
+    collapsed.panelContextOwner().expandSidebar()
+    expect(collapsed.toggleSidebar).toHaveBeenCalledOnce()
+  })
+
   it('puts navigation and workspaces in one viewport without scrolling primary controls or the footer', () => {
     mountShell({ panels: [{ id: 'notes' as SidebarPanelMetadata['id'], order: 1, label: 'Notes' }] })
     const viewport = document.querySelector('[data-sidebar-scrollport]')!

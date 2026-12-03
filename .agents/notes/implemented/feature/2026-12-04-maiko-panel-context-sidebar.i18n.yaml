@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-panel-context-sidebar.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-panel-context-sidebar.md
+/agent-note-global-panels-own-their-sidebar-context:
+  en: 3e2972e0475495a8
+  zh: 1bd65b748dc1bd5b
+/agent-note-global-panels-own-their-sidebar-context/problem:
+  en: 1d0e406809a85e25
+  zh: b7e62e188b2c06c1
+/agent-note-global-panels-own-their-sidebar-context/decision:
+  en: 5fc2739f6f143972
+  zh: 2ec1753c3d4f2cf8
+/agent-note-global-panels-own-their-sidebar-context/verification:
+  en: 3ec1b0df5c03293c
+  zh: 20462fbb00329977
+/agent-note-global-panels-own-their-sidebar-context/consequences:
+  en: 8759bbba7de0afd8
+  zh: 140febb8ca24d619

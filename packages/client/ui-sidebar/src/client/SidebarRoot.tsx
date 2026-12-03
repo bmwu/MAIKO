@@ -455,10 +455,15 @@ export function SidebarRoot({
             )}
           </nav>
           <div className={css.regionArea}>
-            {renderSlot('sidebar.workspaces', {
-              wide,
-              expandSidebar: () => { if (collapsed) toggleSidebar() },
-            }, { hookContext: sectionHookContext })}
+            {activePanelId === null
+              ? renderSlot('sidebar.workspaces', {
+                wide,
+                expandSidebar: () => { if (collapsed) toggleSidebar() },
+              }, { hookContext: sectionHookContext })
+              : renderSlot('sidebar.panel.context', {
+                wide,
+                expandSidebar: () => { if (collapsed) toggleSidebar() },
+              }, { entryKey: activePanelId, hookContext: sectionHookContext })}
           </div>
         </div>
         <span className={css.scrollFade} aria-hidden="true" />

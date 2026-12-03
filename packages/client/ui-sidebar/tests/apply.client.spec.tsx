@@ -70,9 +70,12 @@ describe('ui-sidebar apply', () => {
     expect(b.slots.spec('sidebar.brand.name')).toEqual({ kind: 'single', scope: 'root' })
     const section = b.slots.spec('sidebar.workspaces') as { kind: string; scope: string; inject: SidebarSectionInjected }
     expect(section).toMatchObject({ kind: 'single', scope: 'root' })
+    const panelContext = b.slots.spec('sidebar.panel.context') as { kind: string; scope: string; inject: SidebarSectionInjected }
+    expect(panelContext).toMatchObject({ kind: 'keyed', scope: 'root' })
     // The section occupant's scroller hook is the one each sidebar render supplies.
     const useSectionScroller: UseSectionScroller = () => ({ bindScrollerRef: () => {} })
     expect(section.inject.hooks.sectionScroller({} as never, { useSectionScroller })).toBe(useSectionScroller)
+    expect(panelContext.inject.hooks.sectionScroller({} as never, { useSectionScroller })).toBe(useSectionScroller)
     expect(b.slots.spec('sidebar.settings')).toEqual({ kind: 'single', scope: 'root' })
     expect(b.slots.spec('sidebar.footer.action')).toEqual({ kind: 'list', scope: 'root' })
     expect(b.slots.spec('sidebar.session.action')).toEqual({ kind: 'hoc', scope: 'root' })

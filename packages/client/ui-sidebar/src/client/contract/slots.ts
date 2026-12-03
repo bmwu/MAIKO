@@ -62,6 +62,19 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     /** Rows of the panel list's More menu; the sidebar shows More only while this list has registrations. */
     'sidebar.panellist.actions': { kind: 'list'; scope: 'root'; owner: SidebarPanelActionsOwnerProps }
     /**
+     * Context area paired with a global panel row. A registration uses the
+     * same id as `sidebar.panellist` and the root `main` entry; the shell
+     * renders only the selected id. Workbench keeps using
+     * `sidebar.workspaces` instead.
+     */
+    'sidebar.panel.context': {
+      kind: 'keyed'
+      scope: 'root'
+      owner: SidebarSectionOwnerProps
+      hookContext: SidebarSectionHookContext
+      inject: SidebarSectionInjected
+    }
+    /**
      * The workspace/session browsing region: section header, search, the
      * grouped/flat session list, and every workspace dialog. Declared by this
      * package's 'sidebar' entry (declaring is claiming); ui-workspace
@@ -273,6 +286,7 @@ export type SidebarRootComponentProps =
     | 'sidebar.brand.name'
     | 'sidebar.toggle.badge'
     | 'sidebar.panellist.actions'
+    | 'sidebar.panel.context'
     | 'sidebar.workspaces'
     | 'sidebar.settings'
     | 'sidebar.footer.action'
