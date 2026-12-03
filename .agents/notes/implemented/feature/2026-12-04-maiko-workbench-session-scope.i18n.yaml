@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-workbench-session-scope.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-workbench-session-scope.md
+/agent-note-workbench-surfaces-switch-as-one-session-scope:
+  en: 3a85097eff4032f9
+  zh: 3ba45e7395893e52
+/agent-note-workbench-surfaces-switch-as-one-session-scope/problem:
+  en: addf428b32f73334
+  zh: 5483e7450220de6b
+/agent-note-workbench-surfaces-switch-as-one-session-scope/decision:
+  en: e7df9c5720fa55c6
+  zh: e583164c36326638
+/agent-note-workbench-surfaces-switch-as-one-session-scope/source-confirmation:
+  en: 14b79c950b5d4576
+  zh: 3502fb5821d4ed0a
+/agent-note-workbench-surfaces-switch-as-one-session-scope/alternatives-considered:
+  en: f25836519ce915ea
+  zh: b28a9cde880bc44c
+/agent-note-workbench-surfaces-switch-as-one-session-scope/verification:
+  en: c4b9f0744143ff36
+  zh: d3ae9441a7ecf4bf
+/agent-note-workbench-surfaces-switch-as-one-session-scope/consequences:
+  en: afb2e2974c83e7ee
+  zh: 80d98607436ca7b4
