@@ -1,5 +1,5 @@
 ---
-description: "面向 Web GUI 的工作区文件服务：有界文件读取、按目标监听文件系统变化，以及从 Session 工作区根出发的目录列举和工作区根内按名称或路径的搜索。"
+description: "面向 Web GUI 的工作区文件服务：有界文件读取、受版本保护的文本替换、按目标监听文件系统变化，以及从 Session 工作区根出发的目录列举和工作区根内按名称或路径的搜索。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用本包可从 Web Client 预览 Session 文件系统允许读取的文件。它按页读取 UTF-8 文本、按有界窗口或完整文件读取原始字节、从基文件目录解析关联文件，并报告文件元数据。可以跟随一个文件或一个目录直接子项的变化。可以按名称或相对路径搜索工作区条目。文件读取和监听可以指向工作区外路径。目录列举和目录监听从工作区根出发，并跟随工作区内解析到工作区外的链接；搜索限定在工作区根内。本服务不提供修改操作。
+使用本包可从 Web Client 预览 Session 文件系统允许读取的文件，并安全替换已观察到的工作区 UTF-8 文件。它按页读取文本、按有界窗口或完整文件读取原始字节、从基文件目录解析关联文件，并报告文件元数据。受保护替换要求提供 `read` 或 `stat` 返回的版本，且只写入 Session 工作区内已存在的普通文件。可以跟随一个文件或一个目录直接子项的变化，也可以按名称或相对路径搜索工作区条目。文件读取和监听可以指向工作区外路径。目录列举和目录监听从工作区根出发，并跟随工作区内解析到工作区外的链接；搜索与替换限定在工作区根内。
 
 ## 目录
 
@@ -25,12 +25,13 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-把本包与 `dsh-fs`、`dsh-sandbox-policy`、Session store 和 Typert Gateway 一起挂载；bundle 把它紧随 Session Controller 之后挂载。每个方法都在线路上携带 Session 身份，Client 调用 `remote.workspaceFiles.read(sessionId, path, range, signal)`、`stat(sessionId, path, signal)`、`readBytes(sessionId, path, options, signal)`、`list(sessionId, path, signal)`、`search(sessionId, request, signal)` 或 `changes(sessionId, path, signal)`，从不自己指定根。Host 对 live Session 使用沙箱策略解析出的工作区根，cold Session 则读取持久化 header 旁投影缓存中记录的目录，再回退到 header 目录；它不会激活 Agent、读取事件正文或借用父 Session 的根。`workspaceFiles.scopeOf(sessionId, signal)` 把这一解析提供给打开同一种 `session/<id>/<path>` 地址的其他 Host 服务。live 读取不要求挂载 Session persistence；未挂载时 cold Session 无法解析，Gateway 返回 `gateway/lookup-not-found`。
+把本包与 `dsh-fs`、`dsh-sandbox-policy`、Session store 和 Typert Gateway 一起挂载；bundle 把它紧随 Session Controller 之后挂载。每个方法都在线路上携带 Session 身份，Client 调用 `remote.workspaceFiles.read(sessionId, path, range, signal)`、`stat(sessionId, path, signal)`、`writeText(sessionId, path, request, signal)`、`readBytes(sessionId, path, options, signal)`、`list(sessionId, path, signal)`、`search(sessionId, request, signal)` 或 `changes(sessionId, path, signal)`，从不自己指定根。Host 对 live Session 使用沙箱策略解析出的工作区根，cold Session 则读取持久化 header 旁投影缓存中记录的目录，再回退到 header 目录；它不会激活 Agent、读取事件正文或借用父 Session 的根。`workspaceFiles.scopeOf(sessionId, signal)` 把这一解析提供给打开同一种 `session/<id>/<path>` 地址的其他 Host 服务。live 操作不要求挂载 Session persistence；未挂载时 cold Session 无法解析，Gateway 返回 `gateway/lookup-not-found`。
 
 | 方法 | 返回 | 用途 |
 |---|---|---|
 | `stat(path)` | `WorkspaceFileStat { absolutePath, version, bytes? }` | 一个普通文件的身份、版本与大小，不含内容 |
 | `read(path, { offset?, limit? })` | `WorkspaceFileText` = stat + `{ offset, text, lines, eof }` | UTF-8 文本文件的一个行窗口；`lines` 计行数，使单个空行与越过文件末尾的页可区分 |
+| `writeText(path, { text, version })` | `WorkspaceFileWriteResult` = stat + `{ operation: 'update' }` | 仅当观察到的版本仍为当前版本时，原子替换工作区内已存在的文本文件 |
 | `readBytes(path, { range?, baseFile? })` | `WorkspaceFileBytes` = stat + `{ offset, data, eof }` | 以 `Uint8Array` 返回完整文件或有界字节范围；可从另一个文件所在目录解析目标 |
 | `list(path)` | `WorkspaceDirectoryListing { path, entries, truncated }` | 一个目录的直接子项 |
 | `search({ query, excludedPaths, includeHidden, respectGitignore })` | `WorkspaceFileSearchResult { matches, truncated, incomplete }` | 工作区任意位置中名称或相对路径包含查询的条目 |
@@ -38,7 +39,7 @@ kind: "package-reference"
 
 ### 寻址与路径
 
-`read`、`readBytes` 与 `stat` 接受绝对路径或相对于所选 Session 工作区根的路径。组合文件系统决定路径是否可读；本服务不额外要求文件读取限定于工作区。`readBytes` 携带 `options.baseFile` 时，从基准文件所在目录解析相对目标 `path`，基准文件或目标文件位于工作区外时同样适用。基准文件本身接受绝对路径或工作区相对路径。两个文件执行相同的普通文件检查；目标为空、绝对路径、URL 或含 NUL 时拒绝。文件结果报告文件系统执行环境中的绝对路径。`list` 接受通过“文件读取与目录检查”一节所述工作区检查的目录，并以相对于该根的路径报告它。`changes` 使用相同的路径解析：文件监听沿用文件读取权限，目录监听通过同一工作区检查。
+`read`、`readBytes`、`stat` 与 `writeText` 接受绝对路径或相对于所选 Session 工作区根的路径。组合文件系统决定路径是否可读；本服务不额外要求文件读取限定于工作区。`writeText` 始终要求目标位于工作区内。`readBytes` 携带 `options.baseFile` 时，从基准文件所在目录解析相对目标 `path`，基准文件或目标文件位于工作区外时同样适用。基准文件本身接受绝对路径或工作区相对路径。两个文件执行相同的普通文件检查；目标为空、绝对路径、URL 或含 NUL 时拒绝。文件结果报告文件系统执行环境中的绝对路径。`list` 接受通过“文件读取与目录检查”一节所述工作区检查的目录，并以相对于该根的路径报告它。`changes` 使用相同的路径解析：文件监听沿用文件读取权限，目录监听通过同一工作区检查。
 
 ### 分页
 
@@ -49,6 +50,10 @@ kind: "package-reference"
 `read` 按行分页，绝不按字节；字节窗口走 `readBytes(path, { range: { offset?, length? } })`。`options.range.offset` 是 0 起算的首字节，缺省为 0；`options.range.length` 是窗口最多的字节数，缺省为 `maxBytes` 且不得超过它——更长的窗口以 `too-large` 失败而不是被截短，不是整数或越界的 offset / length 则是 `gateway/bad-request`。窗口以 `Uint8Array` 类型的 `data` 返回，到文件末尾时短于 `length`，位于或越过末尾时为空；窗口含文件最后一个字节时 `eof` 为 true。不做任何解码，也不按二进制拒绝，因此图片或含 NUL 的文件在 `read` 以 `not-text` 失败之处仍可读出。与页一样附带同一 `version` 与 `bytes`。
 
 必填的选项对象传 `{}` 时，在 `maxFileBytes` 上限内读取完整文件；传 `{ range: {} }` 时，在 `maxBytes` 上限内读取默认字节窗口。超大完整文件失败，不截断。`baseFile` 与 `range` 可以组合，窗口始终不受完整文件上限约束。二进制 Remote 使用 Connection 的 multipart 响应传递 JSON 元数据与原始字节；生成的 Client 直接返回 `Uint8Array<ArrayBuffer>`，无需 base64 解码。调用方取消会传到文件系统。端点返回数据，不提供可导航的文档。
+
+### 受版本保护的文本替换
+
+`writeText(path, { text, version })` 通过带 `replaceIfVersion` 的 `ctx.fs.writeText` 替换完整 UTF-8 文件。`version` 是 `read` 或 `stat` 返回的不透明标记；文件在发布前发生变化时，调用以 `workspace-file/stale-version` 失败，并保留较新的内容。替换文本不得超过 `maxFileBytes`。端点不会创建文件、跟随末端符号链接、写入目录或写入解析到 Session 工作区外的目标。它使用以该工作区为根的 `workspace-write` 策略，仅在原子发布成功后返回新版本和 UTF-8 字节数。
 
 ### 文件读取与目录检查
 
@@ -72,7 +77,7 @@ kind: "package-reference"
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `maxBytes` | `2097152`（2 MiB） | 单页文本与单个字节窗口的字节上限（含）；更大的页或窗口失败 |
-| `maxFileBytes` | `33554432`（32 MiB） | `readBytes` 未传 `range` 时的完整文件字节上限（含）；更大文件以 `too-large` 失败 |
+| `maxFileBytes` | `33554432`（32 MiB） | 完整文件 `readBytes` 与 `writeText` 替换文本的字节上限（含）；更大值以 `too-large` 失败 |
 | `maxLines` | `5000` | 页大小的缺省值与上限（行）；更大的 `limit` 被拒绝 |
 | `maxEntries` | `2000` | 返回目录条目数上限；其余丢弃并报告截断 |
 | `search.maxResults` | `512` | 返回匹配数上限；更多匹配置 `truncated` |
@@ -85,7 +90,7 @@ kind: "package-reference"
 
 ### 失败
 
-每种失败都是一个带类型化 details 的 `RemoteError` 代码，声明于 [`src/types.ts`](src/types.ts)：`workspace-file/not-found`、`workspace-file/outside-workspace`（目录列举或监听）、`workspace-file/watch-unsupported`（监听初始化失败）、`workspace-file/too-large`（带 `limit`，即适用的页、窗口或完整文件上限）、`workspace-file/not-text`、`workspace-file/not-regular-file`（`kind` 为 `directory`、`symlink` 或 `other`）以及 `workspace-file/not-directory`（`kind` 为 `file`、`symlink` 或 `other`）。调用方按代码分支，绝不按消息文本。
+每种失败都是一个带类型化 details 的 `RemoteError` 代码，声明于 [`src/types.ts`](src/types.ts)：`workspace-file/not-found`、`workspace-file/outside-workspace`（目录列举、监听或替换）、`workspace-file/watch-unsupported`（监听初始化失败）、`workspace-file/too-large`（带 `limit`，即适用的页、窗口、完整文件或替换上限）、`workspace-file/not-text`、`workspace-file/not-regular-file`（`kind` 为 `directory`、`symlink` 或 `other`）、`workspace-file/not-directory`（`kind` 为 `file`、`symlink` 或 `other`）、`workspace-file/stale-version` 以及 `workspace-file/write-failed`。调用方按代码分支，绝不按消息文本。
 
 ### Client 文件资源
 
@@ -107,7 +112,7 @@ kind: "package-reference"
 
 ### 设计概念
 
-经 `ctx.fs` 的读取使用后端的读取权限；沙箱后端限制写与编辑，而不限制读取。Typert lookup 从 live Session 的沙箱工作区根，或 stored Session 在持久层 header-only `stat` 旁缓存的目录导出 `WorkspaceFileScope`，所以 cold subagent Session 不需要激活 Agent 或读取事件正文。本服务增加普通文件检查与有界传输，工作区检查只属于目录列举与目录监听。页从 `streamText` 切出，后者逐块解码并拒绝非 UTF-8：切页器对窗口之前的行只计数不保留，对窗口内的每个片段先按字节上限验收再缓冲，并在窗口之后的第一个字符处返回。流之前的一次 `stat` 给出页所报告的版本与大小。
+经 `ctx.fs` 的读取使用后端的读取权限；沙箱后端限制写与编辑，而不限制读取。Typert lookup 从 live Session 的沙箱工作区根，或 stored Session 在持久层 header-only `stat` 旁缓存的目录导出 `WorkspaceFileScope`，所以 cold subagent Session 不需要激活 Agent 或读取事件正文。本服务增加普通文件检查与有界传输。目录操作执行其文档所述的工作区检查，受保护替换则要求解析后严格位于工作区内，并把同一根传给文件系统写策略。页从 `streamText` 切出，后者逐块解码并拒绝非 UTF-8：切页器对窗口之前的行只计数不保留，对窗口内的每个片段先按字节上限验收再缓冲，并在窗口之后的第一个字符处返回。流之前的一次 `stat` 给出页所报告的版本与大小。
 
 完整文件读取将大小上限检查交给 `fs.readBytes`，并通过二进制 Remote 返回原始字节。
 
@@ -115,7 +120,7 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `WorkspaceFiles`：`workspaceFiles` 服务与 Remote 命名空间、`Config`、四道关、切页器、`read`、`readBytes`、`stat`、`list`、`search` |
+| [`src/index.ts`](src/index.ts) | `WorkspaceFiles`：`workspaceFiles` 服务与 Remote 命名空间、`Config`、路径检查、切页器、`read`、`readBytes`、`writeText`、`stat`、`list`、`search` |
 | [`src/search.ts`](src/search.ts) | rg 参数、文件祖先推导、排序与有界搜索 |
 | [`src/changes.ts`](src/changes.ts) | `WorkspaceChangeFeed`：目标监听、匹配的 `fs/observed` 通知与每代流各自的队列 |
 | [`src/descent.ts`](src/descent.ts) | `workspaceDescent`：后端对目录的写法是否等于根的写法后接子项名称 |
@@ -157,6 +162,7 @@ Typert 生成 `./typert` 与 `./remote` 暴露的 Host 与 Client Remote 产物�
 - **提供方监听支持**——包括 SSH 在内的不支持后端报告 `watch-unsupported`；普通读取与手动刷新仍可用，不轮询外部变化。
 - **Linux 父目录重建**——父目录删除并重建后的自动监听恢复仍延期，见 [fs-local](../../fs/fs-local/README.zh.md)。
 - **目录从工作区根出发**——目录列举与监听只能经工作区根下的链接到达 Session 工作区外的目录；文件读取与监听沿用文件系统后端的读取权限。
+- **只提供替换**——`writeText` 只编辑已存在的普通文件；本包不提供创建、重命名、移动、删除与附件写入。
 - **不检测链接成环**——指回自身某个祖先的目录链接在每一层都会再次列出，无论它位于工作区内还是经离开工作区的链接到达。每次 `list` 调用只返回一层，每个目录监听只覆盖一层，因此没有调用会递归；路径中的链接数超过平台在一条路径内解析的上限时，以文件系统后端的错误失败。
 - **没有总行数**——页只报告 `eof`，不报告后面还有多少行；需要总数的消费方要翻到末尾或按 `bytes` 估算。
 - **超长单行没有页**——超过 `maxBytes` 的单行在包含它的每个窗口都以 `too-large` 失败，因为页按行而非按字节切。

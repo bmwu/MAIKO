@@ -14,9 +14,15 @@ The sidebar declares one root-scoped keyed `sidebar.panel.context` seat. A featu
 
 Both context paths receive the existing `SidebarSectionOwnerProps` and `useSectionScroller` hook context. A knowledge tree or task list therefore inherits the same expanded/collapsed state, expand action, bounded viewport, and scroll handoff instead of building another sidebar or importing the Workspace browser.
 
+## Alternatives considered
+
+**Leave the Workspace browser under every panel.** This keeps one lower sidebar implementation but mixes project navigation into Plugins, Schedule, Knowledge and AI, where those rows no longer control the visible main content.
+
+**Let each feature replace the complete sidebar.** Whole-sidebar replacement gives every panel arbitrary freedom but duplicates the brand, Workbench row, width and collapse behavior, footer, platform chrome and scroll coordination; those are shell responsibilities shared by every destination.
+
 ## Verification
 
-The apply test pins the new keyed declaration and proves that its scroller injection is the same contract as the Workbench browser. A component scenario proves that Workbench renders projects only, selecting a panel removes that project tree, and the panel id, wide state, and keyed context reach the replacement. The full sidebar suite, GUI inventory, typecheck, lint, locale gates, and constraints remain required for the commit; assembled Web replay remains deferred under `MAIKO_BLOCKERS.md` B-002.
+The apply test pins the new keyed declaration and proves that its scroller injection is the same contract as the Workbench browser. A component scenario proves that Workbench renders projects only, selecting a panel removes that project tree, and the panel id, wide state, and keyed context reach the replacement. The full sidebar suite, GUI inventory, typecheck, lint, locale gates, and constraints pass. Assembled Web replay remains deferred under `MAIKO_BLOCKERS.md` B-002.
 
 ## Consequences
 

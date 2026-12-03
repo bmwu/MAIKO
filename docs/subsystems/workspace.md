@@ -492,6 +492,18 @@ scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope 
 @Remote async stat(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceFileStat>
 
 /**
+ * Replace one existing UTF-8 workspace file when it still has the version the caller observed.
+ * Unlike preview reads, the target must resolve inside the Session workspace; final links,
+ * missing paths, directories, creates, blind overwrites and stale versions are refused.
+ * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+ * @param path - absolute path or path relative to the workspace root.
+ * @param request - complete replacement text and the opaque observed version.
+ * @param signal - caller cancellation, honored before atomic publication.
+ * @returns metadata for the replacement the filesystem published.
+ */
+@Remote async writeText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileWriteRequest, signal: AbortSignal, ): Promise<WorkspaceFileWriteResult>
+
+/**
  * List the direct children of one directory of the Session's workspace: one
  * that resolves inside the workspace root, or one whose path, as the backend
  * spells it before following links, descends from the root by child names

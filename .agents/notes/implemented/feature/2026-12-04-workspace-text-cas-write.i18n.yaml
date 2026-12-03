@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-04-workspace-text-cas-write.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-workspace-text-cas-write.md
+/agent-note-workspace-text-edits-use-guarded-replacement:
+  en: 8c969384a317148d
+  zh: 0b241200cb3afa42
+/agent-note-workspace-text-edits-use-guarded-replacement/problem:
+  en: d46319fc9d1c7076
+  zh: 965bbcdd89f41348
+/agent-note-workspace-text-edits-use-guarded-replacement/decision:
+  en: 9b4667d70f67f5ff
+  zh: 8dc6b10d041a7932
+/agent-note-workspace-text-edits-use-guarded-replacement/alternatives-considered:
+  en: 158d51a184aafe4a
+  zh: a54d699782b78cea
+/agent-note-workspace-text-edits-use-guarded-replacement/verification:
+  en: e269254a268b6456
+  zh: aed015d2681d920a
+/agent-note-workspace-text-edits-use-guarded-replacement/consequences:
+  en: 8e4affa13cc0f893
+  zh: 9593a6018903f095

@@ -64,6 +64,20 @@ export interface WorkspaceFileText extends WorkspaceFileStat {
   readonly eof: boolean
 }
 
+/** Full UTF-8 replacement guarded by the version observed when the editor loaded the file. */
+export interface WorkspaceFileWriteRequest {
+  /** Complete replacement text. The Host refuses content above its complete-file byte cap. */
+  readonly text: string
+  /** Opaque version returned by `read` or `stat`; a different current version refuses the write. */
+  readonly version: string
+}
+
+/** Metadata of a file after a successful guarded replacement. */
+export interface WorkspaceFileWriteResult extends WorkspaceFileStat {
+  /** A guarded replacement never creates a file; this discriminator keeps the outcome explicit. */
+  readonly operation: 'update'
+}
+
 /** The byte window one `readBytes` returns. Offsets are 0-based. */
 export interface WorkspaceByteRange {
   /** First byte of the window. Defaults to 0. */
@@ -231,5 +245,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly path: string
       readonly kind: 'file' | 'symlink' | 'other'
     }
+    /** The file changed after the caller observed it, so its replacement was not applied. */
+    'workspace-file/stale-version': { readonly path: string }
+    /** The filesystem refused an otherwise valid guarded replacement. */
+    'workspace-file/write-failed': { readonly path: string }
   }
 }

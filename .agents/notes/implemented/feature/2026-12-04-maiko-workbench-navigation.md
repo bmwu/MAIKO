@@ -14,6 +14,12 @@ The Conversation and Workspace browser were reachable only as the absence of a s
 
 The row uses the shared Layers outline icon and the same 16px expanded / 18px collapsed icon geometry as registered panel rows. It cannot be unpinned and remains present when no plugin panel is registered, so the primary destination never disappears as optional features reload.
 
+## Alternatives considered
+
+**Keep Workbench implicit.** Retaining `activePanelId === null` without a visible row preserves upstream behavior but leaves users without a stable way to return from a global panel and makes the product's primary destination structurally different from every other destination.
+
+**Create a second Workbench main panel.** A dedicated keyed panel would duplicate Conversation and Workspace ownership, split Session navigation between two routes, and discard the existing responsive and lifecycle behavior that `selectPanel(null)` already provides.
+
 ## Verification
 
 The sidebar component tests describe and exercise the empty-panel state, late panel registration and disposal, wide and collapsed rendering, selected semantics, collapsed Tooltip, locale changes, analytics exclusion, global-panel selection, and return to the Conversation with `selectPanel(null)`. Existing pinning, disposal, and sidebar-root scenarios remain in the focused suite, and the rendered shell snapshots pin expanded, collapsed, Chinese, and Windows-caption markup. The full GUI inventory passes. The assembled Web replay was attempted but the root build stopped before the Web build because the supported local Node runtime lacks Node-API headers; `MAIKO_BLOCKERS.md` records the exact rerun acceptance under B-002.

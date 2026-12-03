@@ -5825,6 +5825,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the file\'s absolute path, current version, and byte size.',
       },
       {
+        signature: '@Remote async writeText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileWriteRequest, signal: AbortSignal, ): Promise<WorkspaceFileWriteResult>',
+        description: 'Replace one existing UTF-8 workspace file when it still has the version the caller observed. Unlike preview reads, the target must resolve inside the Session workspace; final links, missing paths, directories, creates, blind overwrites and stale versions are refused.',
+        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'absolute path or path relative to the workspace root.' }, { name: 'request', description: 'complete replacement text and the opaque observed version.' }, { name: 'signal', description: 'caller cancellation, honored before atomic publication.' }],
+        returns: 'metadata for the replacement the filesystem published.',
+      },
+      {
         signature: '@Remote async list(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceDirectoryListing>',
         description: 'List the direct children of one directory of the Session\'s workspace: one that resolves inside the workspace root, or one whose path, as the backend spells it before following links, descends from the root by child names through a link that resolves outside it.',
         parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'workspace path, absolute or relative to the workspace root.' }, { name: 'signal', description: 'caller cancellation.' }],
@@ -13019,6 +13025,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceFileWatchFrame',
     declaration: 'export type WorkspaceFileWatchFrame = {\n    readonly kind: \'ready\';\n} | {\n    readonly kind: \'change\';\n    readonly change: WorkspaceFileChange;\n};',
+  },
+  {
+    name: 'WorkspaceFileWriteRequest',
+    declaration: 'export interface WorkspaceFileWriteRequest {\n    readonly text: string;\n    readonly version: string;\n}',
+  },
+  {
+    name: 'WorkspaceFileWriteResult',
+    declaration: 'export interface WorkspaceFileWriteResult extends WorkspaceFileStat {\n    readonly operation: \'update\';\n}',
   },
   {
     name: 'WorkspaceFollowFrame',
