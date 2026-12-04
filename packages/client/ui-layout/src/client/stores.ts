@@ -8,11 +8,9 @@ import {
   clampWidth, RIGHTBAR_DEFAULT_RATIO, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN,
   SIDEBAR_AUTO_COLLAPSE, SIDEBAR_DEFAULT, SIDEBAR_DRAWER_BREAKPOINT, SIDEBAR_MAX, SIDEBAR_MIN,
 } from './columns.ts'
+import { clearLayoutPreferences, readLayoutPreferences, writeLayoutPreferences } from './persistence.ts'
 
-/**
- * Transient layout preferences. Responsive concessions never rewrite widths;
- * the right panel's expanded state belongs to its occupant.
- */
+/** Root layout state. Responsive concessions never rewrite persisted widths. */
 type LayoutState = {
   panelInfo: {
     /** Null selects the Conversation; global panels keep the current Session intact. */
@@ -70,26 +68,29 @@ type LayoutActions = {
  * Create the layout panel store handle. For the sidebar the preference IS the
  * width, so closing it forgets its drag width — reopening restores the contract
  * default. The document/tools panel initializes at 55% of the frame on first
- * opening and keeps that px preference across resizes and close. Drag writes clamp to
- * the current frame's range. Narrow sidebar toggles change only the expansion
- * override; opening the right panel clears that override.
+ * opening and keeps that px preference across resizes and close. Drag writes
+ * clamp to the current frame's range. Narrow sidebar toggles change only the
+ * expansion override; opening the right panel clears that override.
  * @returns the store handle (spec + type + identity + factory in one).
  */
 export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutActions>  {
   const handle = defineStore({
-    init: (): LayoutState => ({
-      panelInfo: { activePanelId: null },
-      layoutInfo: {
-        sidebar: SIDEBAR_DEFAULT,
-        viewportWidth: window.innerWidth,
-        narrowExpanded: false,
-        rightbar: null,
-        rightbarShown: false,
-        rightbarTrack: false,
-        rightbarFullscreen: false,
-        rightbarInstant: false,
-      },
-    }),
+    init: (): LayoutState => {
+      const preferences = readLayoutPreferences()
+      return {
+        panelInfo: { activePanelId: null },
+        layoutInfo: {
+          sidebar: preferences?.sidebar ?? SIDEBAR_DEFAULT,
+          viewportWidth: window.innerWidth,
+          narrowExpanded: false,
+          rightbar: preferences?.rightbar ?? null,
+          rightbarShown: false,
+          rightbarTrack: false,
+          rightbarFullscreen: false,
+          rightbarInstant: false,
+        },
+      }
+    },
     actions: {
       selectPanel: (d, panelId: MainPanelId | null) => {
         d.panelInfo.activePanelId = panelId
@@ -144,5 +145,24 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
       },
     },
   })
-  return handle
+  return {
+    ...handle,
+    create: (scopeKey?: string) => {
+      const instance = handle.create(scopeKey)
+      const persist = (): void => {
+        const { sidebar, rightbar } = instance.getSnapshot().layoutInfo
+        writeLayoutPreferences({ sidebar, rightbar })
+      }
+      return {
+        ...instance,
+        actions: {
+          ...instance.actions,
+          setSidebar: (px: number) => { instance.actions.setSidebar(px); persist() },
+          toggleSidebar: () => { instance.actions.toggleSidebar(); persist() },
+          setRightbar: (px: number) => { instance.actions.setRightbar(px); persist() },
+        },
+        clearPersisted: () => { instance.clearPersisted(); clearLayoutPreferences() },
+      }
+    },
+  }
 }

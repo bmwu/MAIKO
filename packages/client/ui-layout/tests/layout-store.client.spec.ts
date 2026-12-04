@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLayoutStore } from '../src/client/stores.ts'
 import type { MainPanelId } from '../src/client/service.ts'
 
-beforeEach(() => { vi.stubGlobal('innerWidth', 1920) })
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+beforeEach(() => { vi.stubGlobal('innerWidth', 1920); localStorage.clear() })
+afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('createLayoutStore', () => {
   it('starts with the default sidebar and no right panel preference', () => {
@@ -25,15 +25,24 @@ describe('createLayoutStore', () => {
     })
   })
 
-  it('creates independent instances without browser persistence', () => {
-    const write = vi.spyOn(Storage.prototype, 'setItem')
+  it('keeps live instances independent while restoring dragged widths into a recreated store', () => {
     const a = createLayoutStore().create()
     const b = createLayoutStore().create()
     a.actions.setSidebar(400)
-    a.actions.openRightbar(true, false)
+    a.actions.setRightbar(720)
     expect(b.store.getSnapshot().layoutInfo.sidebar).toBe(280)
     expect(b.store.getSnapshot().layoutInfo.rightbar).toBeNull()
-    expect(write).not.toHaveBeenCalled()
+
+    const restored = createLayoutStore().create().getSnapshot().layoutInfo
+    expect(restored).toMatchObject({
+      sidebar: 400,
+      rightbar: 720,
+      viewportWidth: 1920,
+      narrowExpanded: false,
+      rightbarShown: false,
+      rightbarTrack: false,
+      rightbarFullscreen: false,
+    })
   })
 
   it('clamps the sidebar to 264–420px', () => {
