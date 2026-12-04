@@ -275,6 +275,7 @@ export function TabStrip({ state, pane, callbacks, offsets }: TabStripProps): Re
   const stripIndex = target !== undefined && target.kind === 'strip' && target.paneId === pane.id
     ? target.index
     : undefined
+  const active = pane.activeTabId === undefined ? undefined : getTab(state, pane.activeTabId)
 
   /** Select a tab from a click or a key, unless it is the active pane's selected tab already: that changes nothing. */
   const activate = (tabId: TabId): void => {
@@ -296,6 +297,12 @@ export function TabStrip({ state, pane, callbacks, offsets }: TabStripProps): Re
     // float's own subtraction and swallows the panel's header and controls.
     <div className={css.tabStrip} role="tablist" data-dockkit-strip={pane.id}
       data-window-drag={state.floats.length === 0 ? true : undefined}>
+      {active !== undefined && callbacks.renderTabLeading !== undefined && (
+        <div className={css.stripLeading} data-dockkit-strip-leading data-window-drag-exclude
+          onClick={(event) => { event.stopPropagation() }}>
+          {callbacks.renderTabLeading(active, 'strip')}
+        </div>
+      )}
       <div ref={stripTabs} className={css.stripTabs} role="presentation" data-dockkit-strip-tabs={pane.id} data-window-drag-exclude>
         {pane.tabs.map((tabId, index) => {
           const tab = getTab(state, tabId)
@@ -482,6 +489,7 @@ export function PaneDropHints({ pane, callbacks }: Pick<TabPanelProps, 'pane' | 
 /** @param props - pane state and gestures. @returns one pane in the recursive, visibility-mounted layout. */
 export function TabPanel({ state, pane, callbacks }: TabPanelProps): ReactNode {
   const active = pane.activeTabId === undefined ? undefined : getTab(state, pane.activeTabId)
+  const leading = active === undefined ? undefined : callbacks.renderTabLeading?.(active, 'rail')
   return (
     <section
       className={css.pane}
@@ -492,12 +500,15 @@ export function TabPanel({ state, pane, callbacks }: TabPanelProps): ReactNode {
         if (state.activePaneId !== pane.id) callbacks.onFocusPane(pane.id)
       }}
     >
-      <TabStrip state={state} pane={pane} callbacks={callbacks} />
-      <div className={css.paneBody} data-dockkit-pane-body="">
-        {active === undefined
-          ? <p className={css.empty}>{callbacks.labels.emptyPane}</p>
-          : <TabBody tab={active} renderTab={callbacks.renderTab} />}
-        <PaneDropHints pane={pane} callbacks={callbacks} />
+      {leading !== undefined && <div className={css.paneLeading} data-dockkit-pane-leading>{leading}</div>}
+      <div className={css.paneMain} data-dockkit-pane-main>
+        <TabStrip state={state} pane={pane} callbacks={callbacks} />
+        <div className={css.paneBody} data-dockkit-pane-body="">
+          {active === undefined
+            ? <p className={css.empty}>{callbacks.labels.emptyPane}</p>
+            : <TabBody tab={active} renderTab={callbacks.renderTab} />}
+          <PaneDropHints pane={pane} callbacks={callbacks} />
+        </div>
       </div>
     </section>
   )

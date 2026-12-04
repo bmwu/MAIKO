@@ -7,8 +7,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
  * button in the conversation header, and own the seats a tab type registers
  * into.
  *
- * Two seats share one session-scoped store, which the slot runtime allows
- * because both are session-scoped (a handle may not span scopes). The panel seat
+ * The panel seats share one session-scoped store, which the slot runtime allows
+ * because all are session-scoped (a handle may not span scopes). The panel seat
  * in the frame draws the surface normally or fullscreen, retaining the track
  * on wide viewports; the header's corner seat draws the way back in
  * while the panel is hidden. The store is the layout's only source of truth; the docking
@@ -69,7 +69,7 @@ export type {
 export type {
   SidebarRightTabInfo, SidebarRightTabInjected, UseSidebarRightTabInfo, SidebarRightTabActions,
   SidebarRightTabMenuOwnerProps, SidebarRightTabNavigation, SidebarRightTabPlacement, SidebarRightGuideEntryOwnerProps,
-  SidebarRightGuideActionEntry, SidebarRightGuideActionsOwnerProps,
+  SidebarRightGuideActionEntry, SidebarRightGuideActionsOwnerProps, SidebarRightTabLeadingOwnerProps,
 } from './contract/slots.ts'
 export type {
   SidebarRightNavigationParams, SidebarRightResourceParams, SidebarRightResourceParamsMap,
@@ -248,6 +248,7 @@ export function apply(ctx: ClientContext): void {
         children: {
           'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: tabInfoFactory } } },
           'sidebar.right.pane.tab.title': { kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: tabInfoFactory } } },
+          'sidebar.right.pane.tab.leading': { kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: tabInfoFactory } } },
         },
         store,
         inject: (sessionId): SidebarRightInjected => ({

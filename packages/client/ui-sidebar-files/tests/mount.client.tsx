@@ -310,7 +310,7 @@ function mount(
   const placement: Placement = { ...given, tabId: TAB, signal: controller.signal }
   const { shared, ...hands } = harness(placement, controller, book)
   const { row, viewport } = measureRows(recordObservers)
-  const element = (): ReactNode => <div data-test-row>{draw(shared)}</div>
+  const element = (): ReactNode => <div data-test-row data-dockkit-pane={PANE}>{draw(shared)}</div>
   const view = render(element())
   return {
     ...hands, shared, view, placement, row, viewport,
@@ -348,13 +348,14 @@ export function mountNavigator(
   placement: Partial<Placement> = {},
   cwd: string | null = ROOT,
   book?: WorkspaceSearchPreferenceBook,
+  shell = false,
 ): Mounted {
   return mount({ contentId, ...placement, cwd }, shared => (
     <>
       <NavigatorToggle {...factoryProps(shared)} />
       {/* The slot renderer wraps an occurrence without a box of its own. */}
       <div style={{ display: 'contents' }}>
-        <FileNavigator {...factoryProps(shared)} page={false} />
+        <FileNavigator {...factoryProps(shared)} page={false} shell={shell} />
       </div>
     </>
   ), true, book)

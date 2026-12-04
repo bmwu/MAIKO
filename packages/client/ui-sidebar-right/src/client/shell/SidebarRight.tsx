@@ -58,7 +58,7 @@ import css from './SidebarRight.module.css'
 type Store = PropsStore<ReturnType<typeof createSidebarRightStore>>
 
 /** The child seats this component renders. */
-type Children = PropsRenderSlots<'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title'>
+type Children = PropsRenderSlots<'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title' | 'sidebar.right.pane.tab.leading'>
 
 /** What the panel reports to the frame: drawn or not, and whether it wants a track. */
 export interface SidebarRightPresentation {
@@ -254,6 +254,38 @@ function titlesFor(panel: PanelProps): TabRenderer {
   return tab => <TabSlot key={tab.id} {...panel} tab={tab} seat="sidebar.right.pane.tab.title" fallback={tab.title} />
 }
 
+/** Dispatch the selected tab's control-before-tabs and full-height leading rail. */
+function leadingFor(panel: PanelProps): NonNullable<DockSurfaceProps['renderTabLeading']> {
+  return (tab, placement) => <TabLeadingSlot key={`${tab.id}:${placement}`} {...panel} tab={tab} placement={placement} />
+}
+
+/** One selected tab's pane-leading extension with the same live tab hook as its body and title. */
+function TabLeadingSlot({
+  renderSlot, occurrence, useTabTypes, useTabNavigation, useStore, fullscreen, shortcuts, active, tab, placement,
+}: Pick<PanelProps, 'renderSlot' | 'occurrence' | 'useTabTypes' | 'useTabNavigation' | 'useStore' | 'fullscreen' | 'shortcuts' | 'active'> & {
+  readonly tab: TabRecord
+  readonly placement: 'strip' | 'rail'
+}): ReactNode {
+  const { signal, tabActions } = occurrence(tab)
+  const definition = useTabTypes(types => types.find(candidate => candidate.kind === tab.kind))
+  const hookContext = useMemo((): TabHookContext => ({
+    tabId: tab.id,
+    shortcuts,
+    title: false,
+    fullscreen,
+    active,
+    signal,
+    actions: tabActions,
+    useStore,
+    useTabNavigation,
+  }), [tab.id, shortcuts, fullscreen, active, signal, tabActions, useStore, useTabNavigation])
+  return renderSlot('sidebar.right.pane.tab.leading', { placement }, {
+    entryKey: definition?.id ?? tab.kind,
+    fallback: null,
+    hookContext,
+  })
+}
+
 /** While Conversation is hidden, the document strip owns the restore control. */
 function PanelChrome({ fullscreen, t, toggleFullscreen }: Pick<PanelProps, 't' | 'fullscreen' | 'toggleFullscreen'>): ReactNode {
   if (!fullscreen) return null
@@ -336,6 +368,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
           labels={dockLabels(t, panel.shortcuts.find(entry => entry.id === 'pane.split'), panel.shortcuts.find(entry => entry.id === 'page.close'))}
           renderTab={bodiesFor(panel)}
           renderTabTitle={titlesFor(panel)}
+          renderTabLeading={leadingFor(panel)}
           active={panel.active}
           keepMounted={tab => retainsBody(tab, types.find(type => type.kind === tab.kind))}
           getTabTriggerProps={panel.getTabTriggerProps} tabMenuOpen={panel.tabMenuOpen}

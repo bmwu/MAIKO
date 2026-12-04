@@ -12,7 +12,11 @@ import { seededController, TEST_LABELS } from './fixtures.client.ts'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-function mounted(controller = seededController(), options: Partial<ComponentProps<typeof TabLayout>> = {}) {
+function mounted(
+  controller = seededController(),
+  options: Partial<ComponentProps<typeof TabLayout>> = {},
+  callbackOptions: Partial<PaneCallbacks> = {},
+) {
   const callbacks: PaneCallbacks = {
     onFocusTab: (id) => { controller.focusTab(id); redraw() },
     onFocusPane: (id) => { controller.focusPane(id); redraw() },
@@ -20,9 +24,10 @@ function mounted(controller = seededController(), options: Partial<ComponentProp
     splitBlock: () => undefined, canAddTab: () => true, canCloseTab: () => true,
     dropTarget: undefined, draggingTabId: undefined, labels: TEST_LABELS,
     renderTab: tab => <input data-body={tab.id} defaultValue={tab.title} />,
-    renderTabTitle: undefined, renderTabMenuItems: undefined,
+    renderTabTitle: undefined, renderTabLeading: undefined, renderTabMenuItems: undefined,
     chromePaneId: getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).id,
     chrome: undefined,
+    ...callbackOptions,
   }
   const props = () => ({ state: controller.getSnapshot().state, callbacks, intents: controller, preview: undefined, ...options })
   const view = render(<TabLayout {...props()} />)
@@ -37,6 +42,39 @@ function mounted(controller = seededController(), options: Partial<ComponentProp
   }
   return { controller, view, redraw, callbacks, node, body: (id: TabId) => node(`[data-body="${id}"]`) }
 }
+
+it('draws selected-tab leading content before the tab chips and as a full-height sibling of the strip and body', () => {
+  const h = mounted(seededController(), {}, {
+    renderTabLeading: (tab, placement) => <span data-leading={placement}>{tab.title}</span>,
+  })
+  const pane = h.node('[data-dockkit-pane]')
+  const rail = h.node('[data-dockkit-pane-leading]')
+  const main = h.node('[data-dockkit-pane-main]')
+  const strip = h.node('[data-dockkit-strip]')
+  expect([...pane.children]).toEqual([rail, main])
+  expect(rail.querySelector('[data-leading="rail"]')).not.toBeNull()
+  expect(strip.firstElementChild?.hasAttribute('data-dockkit-strip-leading')).toBe(true)
+  expect(strip.firstElementChild?.querySelector('[data-leading="strip"]')).not.toBeNull()
+  expect(strip.children[1]?.hasAttribute('data-dockkit-strip-tabs')).toBe(true)
+  expect(main.contains(strip)).toBe(true)
+  expect(main.querySelector('[data-dockkit-pane-body]')).not.toBeNull()
+})
+
+it('keeps the same leading rail and before-title control when a document tab floats', () => {
+  const controller = seededController()
+  const tab = getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).tabs[0]!
+  controller.floatTab(tab, { x: 80, y: 60, width: 600, height: 420 })
+  const h = mounted(controller, {}, {
+    renderTabLeading: (record, placement) => <span data-leading={placement}>{record.title}</span>,
+  })
+  const float = h.node('[data-dockkit-float]')
+  const rail = float.querySelector<HTMLElement>('[data-dockkit-pane-leading]')!
+  const main = float.querySelector<HTMLElement>('[data-dockkit-float-main]')!
+  expect([...float.children].slice(0, 2)).toEqual([rail, main])
+  expect(rail.querySelector('[data-leading="rail"]')).not.toBeNull()
+  expect(main.querySelector('[data-dockkit-strip-leading] [data-leading="strip"]')).not.toBeNull()
+  expect(main.querySelector('[data-dockkit-float-title]')).not.toBeNull()
+})
 
 it.each([
   { active: false, targetControl: false },

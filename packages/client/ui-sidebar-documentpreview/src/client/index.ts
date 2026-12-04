@@ -25,6 +25,7 @@ import { SummaryPreview, SummaryTitle } from './SummaryPreview.tsx'
 import { TextPreview } from './TextPreview.tsx'
 import type { TextPreviewInjected } from './TextPreview.tsx'
 import { TextTitle } from './TextTitle.tsx'
+import { DocumentLeading } from './DocumentLeading.tsx'
 import { TEXTPREVIEW_ID, textDefinition } from './definition.ts'
 import { textFace } from './face.ts'
 import { createReadPage } from './rpc.ts'
@@ -129,6 +130,10 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
     { name: 'sidebar.right.pane.tab.title', key: TEXTPREVIEW_ID },
     TextTitle,
   )), 'ui-sidebar-documentpreview: text title')
+  ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.leading', () => ctx.slots.register(
+    { name: 'sidebar.right.pane.tab.leading', key: TEXTPREVIEW_ID },
+    DocumentLeading,
+  )), 'ui-sidebar-documentpreview: text pane leading')
   registerText(ctx)
   registerMarkdown(ctx)
   registerHtml(ctx)

@@ -36,6 +36,8 @@ export interface FileNavigatorInput {
   readonly useTabInfo: UseSidebarRightTabInfo
   /** Drawn for the `files` page: always shown and filling the page. */
   readonly page: boolean
+  /** Draw as the pane's full-height structural rail instead of an inset card. */
+  readonly shell?: boolean
   /** Ask the containing plugin to open a file. @param address - the file's resource address. */
   readonly onOpen: (address: string) => void
 }
@@ -167,7 +169,7 @@ function SearchFailure({ failure, onRetry, t }: {
  * @returns the navigator, or nothing while hidden or without a workspace.
  */
 export function FileNavigator({
-  useTabInfo, page, onOpen, sessionId, useSessions, useStore, actions, useRowWidth, useCanOpen, useSearchPreferences,
+  useTabInfo, page, shell = false, onOpen, sessionId, useSessions, useStore, actions, useRowWidth, useCanOpen, useSearchPreferences,
   attach, placeBeside, hold, toggle, scrolled, bodyDrawn, currentDrawn, navigatorDrawn,
   setQuery, toggleSearch, retrySearch, setSearchPreferences, searchDrawn, t, renderFactorySlot, useContextMenu,
 }: FactoryComponentPropsOf<'sidebar.files.navigator'>): ReactNode {
@@ -286,11 +288,12 @@ export function FileNavigator({
   return (
     <aside
       ref={navigatorRef}
-      className={clsx(css.navigator, shown === undefined ? css.wholePage : css[shown], dragging && css.dragging)}
+      className={clsx(css.navigator, shown === undefined ? css.wholePage : css[shown], shell && css.shell, dragging && css.dragging)}
       style={page ? undefined : { '--files-navigator-width': `${geometry.width}px` } as CSSProperties}
       aria-label={t('guide.title')}
       data-files-navigator={paneId}
       data-files-navigator-mode={shown}
+      data-files-navigator-shell={shell || undefined}
       data-files-state="tree"
       data-files-root={cwd}
       onKeyDown={(event) => {

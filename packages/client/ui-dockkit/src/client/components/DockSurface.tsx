@@ -63,6 +63,12 @@ export interface DockSurfaceProps {
    * slot, and nothing outside that embedder is expected to supply it.
    */
   readonly renderTabTitle?: TabRenderer
+  /**
+   * Content owned by the selected tab at the leading edge of its pane. The
+   * `strip` placement sits before the tab chips; `rail` is a full-height sibling
+   * of the strip and body, so an embedder can draw one continuous side column.
+   */
+  readonly renderTabLeading?: (tab: TabRecord, placement: 'strip' | 'rail') => ReactNode
   /** Whether the embedder popup is preparing or visible; suppresses tab tooltips. */
   readonly tabMenuOpen?: boolean | undefined
   /** Override the kit popup; the embedder owns rendering and dismissal. */
@@ -173,7 +179,7 @@ function sameSizes(a: readonly number[], b: readonly number[]): boolean {
 
 /** The split tree and the gestures over it. */
 function Surface({
-  state, canSplit, canAddTab, canCloseTab, intents, labels, renderTab, renderTabTitle, renderTabMenuItems,
+  state, canSplit, canAddTab, canCloseTab, intents, labels, renderTab, renderTabTitle, renderTabLeading, renderTabMenuItems,
   getTabTriggerProps, tabMenuOpen, chrome, onRoom,
   draw,
   dropZones = 'edges', minPaneFraction = MIN_PANE_FRACTION, hideSplitWhenBlocked = false,
@@ -301,6 +307,7 @@ function Surface({
     labels,
     renderTab,
     renderTabTitle,
+    renderTabLeading,
     renderTabMenuItems,
     getTabTriggerProps, tabMenuOpen,
     chromePaneId: topRightPaneId(state),

@@ -21,6 +21,7 @@ import { OfficeBody } from '../src/client/office/OfficeBody.tsx'
 import { SummaryPreview, SummaryTitle } from '../src/client/SummaryPreview.tsx'
 import { TextPreview } from '../src/client/TextPreview.tsx'
 import { TextTitle } from '../src/client/TextTitle.tsx'
+import { DocumentLeading } from '../src/client/DocumentLeading.tsx'
 import { TextBody } from '../src/client/text/TextBody.tsx'
 import { PLAIN_BODY_ID } from '../src/client/text/index.ts'
 import { MarkdownBody } from '../src/client/markdown/MarkdownBody.tsx'
@@ -100,6 +101,7 @@ describe('ui-sidebar-documentpreview apply', () => {
     expect(registered.map(entry => [entry.name, entry.key, entry.locale, entry.component])).toEqual([
       ['sidebar.right.pane.tab', TEXTPREVIEW_ID, 'sidebarDocumentPreview', TextPreview],
       ['sidebar.right.pane.tab.title', TEXTPREVIEW_ID, undefined, TextTitle],
+      ['sidebar.right.pane.tab.leading', TEXTPREVIEW_ID, undefined, DocumentLeading],
       ['sidebar.right.tab.document', PLAIN_BODY_ID, undefined, TextBody],
       ['sidebar.right.tab.document', MARKDOWN_BODY_ID, 'documentMarkdown', MarkdownBody],
       ['sidebar.right.tab.document.action', MARKDOWN_BODY_ID, 'documentMarkdown', MarkdownLayoutAction],

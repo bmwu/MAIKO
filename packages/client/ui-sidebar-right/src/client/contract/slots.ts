@@ -1,7 +1,7 @@
 /**
  * The right Sidebar's extension seats and its copy namespace.
  *
- * Four seats, each with a different reason to exist:
+ * Five seats, each with a different reason to exist:
  * - `sidebar.right.pane.tab` is how a tab type contributes a body. It is keyed by
  *   the type definition's `id`, so adding a type is a registration, never an
  *   edit here. The key domain stays the open string space because a tab type may
@@ -9,6 +9,8 @@
  * - `sidebar.right.pane.tab.title` is the same dispatch for what the chip shows
  *   as the tab's title. Registering is optional: without an entry the chip shows
  *   the title the registry captured when the tab opened.
+ * - `sidebar.right.pane.tab.leading` lets the selected type put a control before
+ *   its chip and a continuous rail beside the complete pane.
  * - `sidebar.right.tab.guide` lets a product replace the guide tab's contents
  *   without replacing the tab. It is a chain because the replacement decides for
  *   itself whether it applies, and the shipped guide is the owner's fallback.
@@ -73,6 +75,18 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'sidebar.right.pane.tab.title': {
       kind: 'keyed'
       scope: 'session'
+      hookContext: TabHookContext
+      inject: SidebarRightTabInjected
+    }
+    /**
+     * Selected-tab content at the pane's leading edge. A type may contribute a
+     * control before the tab chips and a full-height rail beside the complete
+     * strip/body column without putting either inside its document body.
+     */
+    'sidebar.right.pane.tab.leading': {
+      kind: 'keyed'
+      scope: 'session'
+      owner: SidebarRightTabLeadingOwnerProps
       hookContext: TabHookContext
       inject: SidebarRightTabInjected
     }
@@ -217,6 +231,12 @@ export type UseSidebarRightTabInfo = () => SidebarRightTabInfo
 /** The slot-owned hook shared by every tab body and title registration. */
 export interface SidebarRightTabInjected {
   hooks: { tabInfo: SlotHookFactory<'sidebar.right.pane.tab', UseSidebarRightTabInfo> }
+}
+
+/** Which pane-leading position a tab type is drawing into. */
+export interface SidebarRightTabLeadingOwnerProps {
+  /** Before the tab chips, or beside the complete tab-strip and body column. */
+  readonly placement: 'strip' | 'rail'
 }
 
 /** Owner share of one tab-menu item occurrence. */

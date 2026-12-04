@@ -211,10 +211,45 @@
 .pane {
   display: flex;
   flex: 1 1 auto;
-  flex-direction: column;
+  flex-direction: row;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+/* A selected tab may contribute one full-height rail. The main column keeps
+   the strip and body together, so the rail's divider spans both rows. */
+.paneLeading {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+}
+
+.paneLeading:empty {
+  display: none;
+}
+
+.paneMain {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* A retained floating tab uses the same rail/main-column structure. The
+   standalone FloatLayer keeps its original direct header/body children. */
+.floatWithRail {
+  flex-direction: row;
+}
+
+.floatMain {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 
 .pane:focus,
@@ -247,6 +282,13 @@
      lights) can widen it per pane; the fallback is the design's own 10px. */
   padding: 10px 6px 0 var(--dsh-dockkit-strip-inline-start, 10px);
   touch-action: none;
+}
+
+/* Embedder control before the chips, such as a full-height rail's toggle. */
+.stripLeading {
+  display: flex;
+  flex: none;
+  align-items: center;
 }
 
 /* The chips. Shrinks to nothing before any control after it moves; chips keep

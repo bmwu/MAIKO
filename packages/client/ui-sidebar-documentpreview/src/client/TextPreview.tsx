@@ -66,7 +66,7 @@ export type TextPreviewProps =
  */
 export function TextPreview({
   useTabInfo, useResource, useStore, actions, loadPage, reloadPages,
-  loadAll, reloadAll, prepareRenderer, useDocumentPreviews, renderSlot, renderFactorySlot, t,
+  loadAll, reloadAll, prepareRenderer, useDocumentPreviews, renderSlot, t,
   addResource, setResources, useContextMenu, sessionId,
 }: TextPreviewProps): ReactNode {
   const { tab, panel } = useTabInfo()
@@ -219,8 +219,6 @@ export function TextPreview({
   const frame = {
     path: displayPath,
     pathTrigger: getTriggerProps({ kind: 'file', value: { sessionId, path: displayPath, paneId: panel.id, ...(line === undefined ? {} : { line }) } }),
-    useTabInfo,
-    renderFactorySlot,
   }
   const handoff = fileOwner !== undefined && renderSlot('sidebar.right.tab.document.actions', fileOwner)
 

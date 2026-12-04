@@ -71,6 +71,17 @@ describe('FileNavigator beside a preview', () => {
     expect(h.view.container.querySelector('[data-files-navigator]')).not.toBeNull()
   })
 
+  it('draws the document navigator as a structural rail while measuring the complete pane', async () => {
+    const h = mountNavigator(A, {}, ROOT, undefined, true)
+    h.row.width = 900
+    await revealSrc(h)
+    const navigator = h.view.container.querySelector<HTMLElement>('[data-files-navigator]')
+    expect(navigator?.getAttribute('data-files-navigator-shell')).toBe('true')
+    expect(navigator?.getAttribute('data-files-navigator-mode')).toBe('push')
+    expect(navigator?.className).toMatch(/shell/)
+    expect(navigator?.style.getPropertyValue('--files-navigator-width')).toBe('260px')
+  })
+
   it('reveals the previewed file once, marks its row, and scrolls it into view', async () => {
     const scrolled = vi.fn()
     Element.prototype.scrollIntoView = scrolled

@@ -35,6 +35,11 @@ import { buildSearchTree } from './search-tree.ts'
  * @returns that ancestor, or `null` for a detached element.
  */
 function layoutParent(element: HTMLElement): HTMLElement | null {
+  // A structural navigator sits in its own rail; its immediate parent is only
+  // the rail's width. Layout thresholds and Escape belong to the complete pane.
+  if (element.hasAttribute('data-files-navigator-shell')) {
+    return element.closest<HTMLElement>('[data-dockkit-pane], [data-dockkit-float]')
+  }
   let parent = element.parentElement
   while (parent !== null && getComputedStyle(parent).display === 'contents') parent = parent.parentElement
   return parent

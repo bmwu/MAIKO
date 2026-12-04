@@ -78,11 +78,12 @@ function TabHost({ state, callbacks, intents, tab, pane, column, floats, focusRe
   const lifted = floating && floats.preview?.paneId === pane.id ? floats.preview.rect : undefined
   const rect = floating ? floats.rectOf(pane.id, floatRect(pane)) : undefined
   const depth = lifted === undefined ? state.floats.indexOf(pane.id) + 1 : state.floats.length + 1
+  const leading = selected ? callbacks.renderTabLeading?.(tab, 'rail') : undefined
   return (
     <div className={clsx(css.tabCell, floating && css.floatingCell)} hidden={!selected}
       data-dockkit-host={floating ? 'float' : 'dock'} data-dockkit-column={floating ? undefined : column}
       style={{ gridColumn: floating ? 1 : column * 2 + 1, gridRow: 1, order: floating ? depth : 0 }}>
-      <section ref={host} tabIndex={-1} className={clsx(css.tabHost, floating ? css.float : css.pane)}
+      <section ref={host} tabIndex={-1} className={clsx(css.tabHost, floating ? css.float : css.pane, floating && css.floatWithRail)}
         aria-hidden={!visible || undefined}
         data-dockkit-content={tab.id}
         data-dockkit-pane={!floating && selected ? pane.id : undefined}
@@ -93,16 +94,21 @@ function TabHost({ state, callbacks, intents, tab, pane, column, floats, focusRe
         style={rect === undefined ? undefined : floatStyle(rect, lifted !== undefined)}
         onPointerDown={() => { if (floating) floats.raise(pane.id) }}
         onClick={() => { if (!floating && state.activePaneId !== pane.id) callbacks.onFocusPane(pane.id) }}>
-        <div className={css.tabHostHeader}>
-          {selected && (floating
-            ? <FloatHeader paneId={pane.id} tab={tab} labels={callbacks.labels} intents={intents}
-              renderTabTitle={callbacks.renderTabTitle} canCloseTab={callbacks.canCloseTab} drag={floats.drag} />
-            : <TabStrip state={state} pane={pane} callbacks={callbacks} offsets={offsets} />)}
-        </div>
-        <div ref={body} className={clsx(css.tabHostBody, floating ? css.floatBody : css.paneBody)}
-          data-dockkit-pane-body={floating ? undefined : ''}>
-          {visited && (retained || (active && selected)) ? <TabBody tab={tab} renderTab={callbacks.renderTab} /> : null}
-          {!floating && <PaneDropHints pane={pane} callbacks={callbacks} />}
+        {leading !== undefined && <div className={css.paneLeading} data-dockkit-pane-leading>{leading}</div>}
+        <div className={floating ? css.floatMain : css.paneMain}
+          data-dockkit-pane-main={floating ? undefined : ''} data-dockkit-float-main={floating ? '' : undefined}>
+          <div className={css.tabHostHeader}>
+            {selected && (floating
+              ? <FloatHeader paneId={pane.id} tab={tab} labels={callbacks.labels} intents={intents}
+                renderTabTitle={callbacks.renderTabTitle} renderTabLeading={callbacks.renderTabLeading}
+                canCloseTab={callbacks.canCloseTab} drag={floats.drag} />
+              : <TabStrip state={state} pane={pane} callbacks={callbacks} offsets={offsets} />)}
+          </div>
+          <div ref={body} className={clsx(css.tabHostBody, floating ? css.floatBody : css.paneBody)}
+            data-dockkit-pane-body={floating ? undefined : ''}>
+            {visited && (retained || (active && selected)) ? <TabBody tab={tab} renderTab={callbacks.renderTab} /> : null}
+            {!floating && <PaneDropHints pane={pane} callbacks={callbacks} />}
+          </div>
         </div>
         {floating && <div className={css.floatResize} data-dockkit-float-resize={pane.id}
           onPointerDown={(event) => { floats.drag('resize', pane.id, event) }} />}

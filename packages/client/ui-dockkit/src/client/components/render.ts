@@ -39,6 +39,8 @@ export interface PaneCallbacks {
   readonly renderTab: TabRenderer
   /** A chip's or panel header's title content; absent means the record's `title` text. */
   readonly renderTabTitle: TabRenderer | undefined
+  /** Selected-tab content before its chips or beside the pane's complete main column. */
+  readonly renderTabLeading: ((tab: TabRecord, placement: 'strip' | 'rail') => ReactNode) | undefined
   /** Whether the embedder popup is preparing or visible; suppresses tab tooltips. */
   readonly tabMenuOpen?: boolean | undefined
   /** Override the kit popup; the embedder owns rendering and dismissal. */

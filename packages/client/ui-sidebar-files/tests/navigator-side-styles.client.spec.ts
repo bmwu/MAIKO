@@ -15,4 +15,9 @@ describe('FileNavigator side placement', () => {
   it('anchors overlay mode to the document row\'s left inset', () => {
     expect(css).toMatch(/\.overlay\s*\{[^{}]*\bposition: absolute;[^{}]*\bleft: 8px;/)
   })
+
+  it('turns the document shell into a flat full-height rail with one continuous right divider', () => {
+    expect(css).toMatch(/\.navigator\.shell\s*\{[^{}]*\bheight: 100%;[^{}]*\bmargin: 0;[^{}]*\bborder-right: 0\.5px solid/)
+    expect(css).toMatch(/\.navigator\.shell\s*\{[^{}]*\bborder-radius: 0;[^{}]*\bbox-shadow: none;/)
+  })
 })
