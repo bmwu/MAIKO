@@ -9,7 +9,7 @@
  * One content tree uses the frame's width normally and fills the viewport in
  * fullscreen. The frame retains a shown wide panel's track in both modes.
  *
- * Hidden, docked Grid items translate off the frame's right edge rather than
+ * Hidden, docked Grid items translate beneath the navigation sidebar rather than
  * unmounted, so showing and hiding are one slide in both presentations. The
  * transform rides the same variables as the frame's track transition (ui-theme
  * base.css); while squeezing, the panel's left edge and the conversation's right
@@ -40,7 +40,7 @@
   --dsh-dockkit-float-layer: 60;
   position: absolute;
   top: 0;
-  right: 0;
+  left: 0;
   bottom: 0;
   display: flex;
   flex-direction: column;
@@ -71,7 +71,7 @@
 .panel :global([data-dockkit-host='dock']),
 .panel :global([data-dockkit-empty]),
 .panel :global([data-dockkit-divider]) {
-  transform: translateX(var(--dsh-sidebar-width));
+  transform: translateX(calc(-1 * var(--dsh-sidebar-width)));
   visibility: hidden;
   transition:
     transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),
@@ -94,12 +94,14 @@
   .panel[data-sidebar-right-opening] :global([data-dockkit-host='dock']),
   .panel[data-sidebar-right-opening] :global([data-dockkit-empty]),
   .panel[data-sidebar-right-opening] :global([data-dockkit-divider]) {
-    transform: translateX(var(--dsh-sidebar-width));
+    transform: translateX(calc(-1 * var(--dsh-sidebar-width)));
   }
 }
 
 .panel[data-sidebar-right-panel='fullscreen'] {
   --dsh-dockkit-dock-layer: 40;
+  position: fixed;
+  left: 0;
 }
 
 /* Dockkit owns its pane exclusions and marked strip rows. Electron composes

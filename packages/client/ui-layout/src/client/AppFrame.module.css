@@ -63,10 +63,12 @@
   overflow: hidden;
   background: var(--dsw-specific-sidebar-fill);
   border-right: 0.5px solid var(--dsw-alias-border-l3);
+  position: relative;
+  z-index: 1;
 }
 
 .centerCol {
-  grid-column: 2;
+  grid-column: 3;
   grid-row: 1;
   min-width: 0;
   display: flex;
@@ -283,14 +285,12 @@
 }
 
 /*
- * The right column never clips: its occupant anchors a fixed-width panel to the
- * column's right edge (the frame's edge, which never moves) and lets the track
- * decide whether the centre makes room. With no track the panel hangs over the
- * centre from a zero-width column, and while the track animates the panel stays
- * where it is. The occupant draws its own left border.
+ * The tools column never clips: its occupant anchors a fixed-width panel to the
+ * column's leading edge and lets the track decide whether the conversation
+ * makes room. The occupant owns its opening motion and fullscreen geometry.
  */
 .rightbarCol {
-  grid-column: 3;
+  grid-column: 2;
   grid-row: 1;
   position: relative;
   min-width: 0;

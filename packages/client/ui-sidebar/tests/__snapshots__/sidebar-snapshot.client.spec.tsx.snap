@@ -11,31 +11,6 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
     style=""
   >
     <div
-      class="logoRow"
-      data-window-drag="true"
-    >
-      <button
-        aria-label="Open sidebar"
-        class="iconButton toggle"
-        data-sidebar-toggle="true"
-        type="button"
-      >
-        <svg
-          aria-hidden="true"
-          class="panelIcon"
-          data-content="d95b7908"
-          data-icon="dsw-icon-panel-left-outline-regular"
-          height="16"
-          width="16"
-        />
-        <div
-          data-plugin=""
-          data-slot="sidebar.toggle.badge"
-          style="display: contents;"
-        />
-      </button>
-    </div>
-    <div
       class="newSessionRow"
     >
       <div
@@ -67,73 +42,138 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
       </div>
     </div>
     <div
-      class="scrollRegion"
+      class="navigationRail"
     >
       <div
-        class="scrollArea"
+        class="logoRow"
+        data-window-drag="true"
       >
-        <nav
-          aria-label="Global panels"
-          class="panelList"
+        <button
+          aria-label="Open sidebar"
+          class="iconButton toggle"
+          data-sidebar-toggle="true"
+          type="button"
         >
+          <svg
+            aria-hidden="true"
+            class="panelIcon"
+            data-content="d95b7908"
+            data-icon="dsw-icon-panel-left-outline-regular"
+            height="16"
+            width="16"
+          />
           <div
-            class="panelEntry panelEntryActive"
-          >
-            <button
-              aria-current="page"
-              aria-label="Workbench"
-              class="panelRow"
-              type="button"
-            >
-              <span
-                aria-hidden="true"
-                class="panelGlyph"
-              >
-                <svg
-                  aria-hidden="true"
-                  data-content="14aad2e6"
-                  data-icon="dsw-icon-layers-outline-regular"
-                  height="18"
-                  width="18"
-                />
-              </span>
-            </button>
-          </div>
-        </nav>
+            data-plugin=""
+            data-slot="sidebar.toggle.badge"
+            style="display: contents;"
+          />
+        </button>
+      </div>
+      <nav
+        aria-label="Global panels"
+        class="panelList"
+      >
         <div
-          class="regionArea"
+          class="panelEntry panelEntryActive"
+        >
+          <button
+            aria-current="page"
+            aria-label="Workbench"
+            class="panelRow"
+            type="button"
+          >
+            <span
+              aria-hidden="true"
+              class="panelGlyph"
+            >
+              <svg
+                aria-hidden="true"
+                data-content="14aad2e6"
+                data-icon="dsw-icon-layers-outline-regular"
+                height="18"
+                width="18"
+              />
+            </span>
+          </button>
+        </div>
+      </nav>
+      <div
+        class="footArea"
+      >
+        <div
+          class="footerActions"
         >
           <div
             data-plugin=""
-            data-slot="sidebar.workspaces"
+            data-slot="sidebar.footer.action"
+            style="display: contents;"
+          />
+        </div>
+        <div
+          class="settingsArea"
+        >
+          <div
+            data-plugin=""
+            data-slot="sidebar.settings"
             style="display: contents;"
           />
         </div>
       </div>
-      <span
-        aria-hidden="true"
-        class="scrollFade"
-      />
     </div>
     <div
-      class="footArea"
+      class="contextPane"
+      hidden=""
     >
       <div
-        class="footerActions"
+        class="newSessionRow"
       >
         <div
           data-plugin=""
-          data-slot="sidebar.footer.action"
+          data-slot="sidebar.session.action"
           style="display: contents;"
-        />
+        >
+          <button
+            aria-label="New session"
+            class="newSession"
+            type="button"
+          >
+            <span
+              class="newSessionLabelMask"
+            >
+              <span
+                class="newSessionContent"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="6e5e38f3"
+                  data-icon="dsw-icon-new-chat-outline-regular"
+                  height="16"
+                  width="16"
+                />
+              </span>
+            </span>
+          </button>
+        </div>
       </div>
       <div
-        class="settingsArea"
+        class="scrollRegion"
       >
         <div
-          data-plugin=""
-          data-slot="sidebar.settings"
-          style="display: contents;"
+          class="scrollArea"
+        >
+          <div
+            class="regionArea"
+          >
+            <div
+              data-plugin=""
+              data-slot="sidebar.workspaces"
+              style="display: contents;"
+            />
+          </div>
+        </div>
+        <span
+          aria-hidden="true"
+          class="scrollFade"
         />
       </div>
     </div>
@@ -152,194 +192,143 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
     style="width: 300px;"
   >
     <div
-      class="logoRow"
-      data-window-drag="true"
-    >
-      <button
-        aria-label="New session"
-        class="brand wide"
-        type="button"
-      >
-        <span
-          aria-hidden="true"
-          class="brandIdentity"
-        >
-          <span
-            class="brandMark"
-          >
-            <div
-              data-plugin=""
-              data-slot="sidebar.brand.mark"
-              style="display: contents;"
-            >
-              <span
-                class="copyVersion"
-                data-copy-version="true"
-              >
-                <svg
-                  aria-hidden="true"
-                  data-content="965fe321"
-                  fill="none"
-                  height="17.6580310880829"
-                  viewBox="0 0 23.16 17.04"
-                  width="24"
-                />
-              </span>
-            </div>
-          </span>
-          <span
-            class="brandName"
-          >
-            <div
-              data-plugin=""
-              data-slot="sidebar.brand.name"
-              style="display: contents;"
-            >
-              <span
-                class="localBuildBrand copyVersion"
-                data-copy-version="true"
-              >
-                <span
-                  class="localBuildTitle"
-                >
-                  DSH Local Build
-                </span>
-                <span
-                  class="buildVersion"
-                >
-                  1.2.3-rc.4-abc1234-dirty
-                </span>
-              </span>
-            </div>
-          </span>
-        </span>
-      </button>
-      <button
-        aria-label="Collapse sidebar"
-        class="iconButton toggle"
-        data-sidebar-toggle="true"
-        type="button"
-      >
-        <svg
-          aria-hidden="true"
-          class="panelIcon"
-          data-content="d95b7908"
-          data-icon="dsw-icon-panel-left-outline-regular"
-          height="16"
-          width="16"
-        />
-      </button>
-    </div>
-    <div
-      class="newSessionRow"
+      class="navigationRail"
     >
       <div
-        data-plugin=""
-        data-slot="sidebar.session.action"
-        style="display: contents;"
+        class="logoRow"
+        data-window-drag="true"
       >
         <button
-          aria-label="New session"
-          class="newSession"
+          aria-label="Collapse sidebar"
+          class="iconButton toggle"
+          data-sidebar-toggle="true"
           type="button"
         >
-          <span
-            class="newSessionLabelMask"
+          <svg
+            aria-hidden="true"
+            class="panelIcon"
+            data-content="d95b7908"
+            data-icon="dsw-icon-panel-left-outline-regular"
+            height="16"
+            width="16"
+          />
+          <div
+            data-plugin=""
+            data-slot="sidebar.toggle.badge"
+            style="display: contents;"
+          />
+        </button>
+      </div>
+      <nav
+        aria-label="Global panels"
+        class="panelList"
+      >
+        <div
+          class="panelEntry panelEntryActive"
+        >
+          <button
+            aria-current="page"
+            aria-label="Workbench"
+            class="panelRow"
+            type="button"
           >
             <span
-              class="newSessionContent"
+              aria-hidden="true"
+              class="panelGlyph"
             >
               <svg
                 aria-hidden="true"
-                data-content="532cf99a"
-                data-icon="dsw-icon-new-chat-outline-medium"
-                height="14"
-                width="14"
+                data-content="14aad2e6"
+                data-icon="dsw-icon-layers-outline-regular"
+                height="18"
+                width="18"
               />
-              <span
-                class="newSessionLabel wide"
-              >
-                New Session
-              </span>
             </span>
-          </span>
-        </button>
-      </div>
-    </div>
-    <div
-      class="scrollRegion"
-    >
+          </button>
+        </div>
+      </nav>
       <div
-        class="scrollArea"
-        data-sidebar-scrollport=""
+        class="footArea"
       >
-        <nav
-          aria-label="Global panels"
-          class="panelList"
-        >
-          <div
-            class="panelEntry panelEntryWide panelEntryActive"
-          >
-            <button
-              aria-current="page"
-              aria-label="Workbench"
-              class="panelRow"
-              type="button"
-            >
-              <span
-                aria-hidden="true"
-                class="panelGlyph"
-              >
-                <svg
-                  aria-hidden="true"
-                  data-content="14aad2e6"
-                  data-icon="dsw-icon-layers-outline-regular"
-                  height="16"
-                  width="16"
-                />
-              </span>
-              <span
-                class="panelTitle wide"
-              >
-                Workbench
-              </span>
-            </button>
-          </div>
-        </nav>
         <div
-          class="regionArea"
+          class="footerActions"
         >
           <div
             data-plugin=""
-            data-slot="sidebar.workspaces"
+            data-slot="sidebar.footer.action"
+            style="display: contents;"
+          />
+        </div>
+        <div
+          class="settingsArea"
+        >
+          <div
+            data-plugin=""
+            data-slot="sidebar.settings"
             style="display: contents;"
           />
         </div>
       </div>
-      <span
-        aria-hidden="true"
-        class="scrollFade"
-      />
     </div>
     <div
-      class="footArea"
+      class="contextPane"
     >
       <div
-        class="footerActions"
+        class="newSessionRow"
       >
         <div
           data-plugin=""
-          data-slot="sidebar.footer.action"
+          data-slot="sidebar.session.action"
           style="display: contents;"
-        />
+        >
+          <button
+            aria-label="New session"
+            class="newSession"
+            type="button"
+          >
+            <span
+              class="newSessionLabelMask"
+            >
+              <span
+                class="newSessionContent"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="532cf99a"
+                  data-icon="dsw-icon-new-chat-outline-medium"
+                  height="14"
+                  width="14"
+                />
+                <span
+                  class="newSessionLabel wide"
+                >
+                  New Session
+                </span>
+              </span>
+            </span>
+          </button>
+        </div>
       </div>
       <div
-        class="settingsArea"
+        class="scrollRegion"
       >
         <div
-          data-plugin=""
-          data-slot="sidebar.settings"
-          style="display: contents;"
+          class="scrollArea"
+          data-sidebar-scrollport=""
+        >
+          <div
+            class="regionArea"
+          >
+            <div
+              data-plugin=""
+              data-slot="sidebar.workspaces"
+              style="display: contents;"
+            />
+          </div>
+        </div>
+        <span
+          aria-hidden="true"
+          class="scrollFade"
         />
       </div>
     </div>
@@ -347,7 +336,7 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
 </div>
 `;
 
-exports[`sidebar shell snapshots > renders the collapsed rail after the crossfade settles, in place 1`] = `
+exports[`sidebar shell snapshots > renders only the collapsed icon rail after the crossfade settles, in place 1`] = `
 <div
   data-plugin=""
   data-slot="sidebar"
@@ -358,148 +347,157 @@ exports[`sidebar shell snapshots > renders the collapsed rail after the crossfad
     style=""
   >
     <div
-      class="logoRow"
-      data-window-drag="true"
-    >
-      <button
-        aria-label="Open sidebar"
-        class="iconButton toggle"
-        data-sidebar-toggle="true"
-        type="button"
-      >
-        <span
-          aria-hidden="true"
-          class="railMark"
-        >
-          <div
-            data-plugin=""
-            data-slot="sidebar.brand.mark"
-            style="display: contents;"
-          >
-            <svg
-              aria-hidden="true"
-              data-content="965fe321"
-              fill="none"
-              height="17.6580310880829"
-              viewBox="0 0 23.16 17.04"
-              width="24"
-            />
-          </div>
-        </span>
-        <svg
-          aria-hidden="true"
-          class="panelIcon"
-          data-content="d95b7908"
-          data-icon="dsw-icon-panel-left-outline-regular"
-          height="18"
-          width="18"
-        />
-        <div
-          data-plugin=""
-          data-slot="sidebar.toggle.badge"
-          style="display: contents;"
-        />
-      </button>
-    </div>
-    <div
-      class="newSessionRow"
+      class="navigationRail"
     >
       <div
-        data-plugin=""
-        data-slot="sidebar.session.action"
-        style="display: contents;"
+        class="logoRow"
+        data-window-drag="true"
       >
         <button
-          aria-label="New session"
-          class="newSession"
+          aria-label="Open sidebar"
+          class="iconButton toggle"
+          data-sidebar-toggle="true"
           type="button"
         >
           <span
-            class="newSessionLabelMask"
+            aria-hidden="true"
+            class="railMark"
           >
-            <span
-              class="newSessionContent"
+            <div
+              data-plugin=""
+              data-slot="sidebar.brand.mark"
+              style="display: contents;"
             >
               <svg
                 aria-hidden="true"
-                data-content="6e5e38f3"
-                data-icon="dsw-icon-new-chat-outline-regular"
+                data-content="965fe321"
+                fill="none"
+                height="17.6580310880829"
+                viewBox="0 0 23.16 17.04"
+                width="24"
+              />
+            </div>
+          </span>
+          <svg
+            aria-hidden="true"
+            class="panelIcon"
+            data-content="d95b7908"
+            data-icon="dsw-icon-panel-left-outline-regular"
+            height="18"
+            width="18"
+          />
+          <div
+            data-plugin=""
+            data-slot="sidebar.toggle.badge"
+            style="display: contents;"
+          />
+        </button>
+      </div>
+      <nav
+        aria-label="Global panels"
+        class="panelList"
+      >
+        <div
+          class="panelEntry panelEntryActive"
+        >
+          <button
+            aria-current="page"
+            aria-label="Workbench"
+            class="panelRow"
+            type="button"
+          >
+            <span
+              aria-hidden="true"
+              class="panelGlyph"
+            >
+              <svg
+                aria-hidden="true"
+                data-content="14aad2e6"
+                data-icon="dsw-icon-layers-outline-regular"
                 height="18"
                 width="18"
               />
             </span>
-          </span>
-        </button>
+          </button>
+        </div>
+      </nav>
+      <div
+        class="footArea"
+      >
+        <div
+          class="footerActions"
+        >
+          <div
+            data-plugin=""
+            data-slot="sidebar.footer.action"
+            style="display: contents;"
+          />
+        </div>
+        <div
+          class="settingsArea"
+        >
+          <div
+            data-plugin=""
+            data-slot="sidebar.settings"
+            style="display: contents;"
+          />
+        </div>
       </div>
     </div>
     <div
-      class="scrollRegion"
+      class="contextPane"
+      hidden=""
     >
       <div
-        class="scrollArea"
+        class="newSessionRow"
       >
-        <nav
-          aria-label="Global panels"
-          class="panelList"
+        <div
+          data-plugin=""
+          data-slot="sidebar.session.action"
+          style="display: contents;"
         >
-          <div
-            class="panelEntry panelEntryActive"
+          <button
+            aria-label="New session"
+            class="newSession"
+            type="button"
           >
-            <button
-              aria-current="page"
-              aria-label="Workbench"
-              class="panelRow"
-              type="button"
+            <span
+              class="newSessionLabelMask"
             >
               <span
-                aria-hidden="true"
-                class="panelGlyph"
+                class="newSessionContent"
               >
                 <svg
                   aria-hidden="true"
-                  data-content="14aad2e6"
-                  data-icon="dsw-icon-layers-outline-regular"
+                  data-content="6e5e38f3"
+                  data-icon="dsw-icon-new-chat-outline-regular"
                   height="18"
                   width="18"
                 />
               </span>
-            </button>
-          </div>
-        </nav>
-        <div
-          class="regionArea"
-        >
-          <div
-            data-plugin=""
-            data-slot="sidebar.workspaces"
-            style="display: contents;"
-          />
+            </span>
+          </button>
         </div>
       </div>
-      <span
-        aria-hidden="true"
-        class="scrollFade"
-      />
-    </div>
-    <div
-      class="footArea"
-    >
       <div
-        class="footerActions"
+        class="scrollRegion"
       >
         <div
-          data-plugin=""
-          data-slot="sidebar.footer.action"
-          style="display: contents;"
-        />
-      </div>
-      <div
-        class="settingsArea"
-      >
-        <div
-          data-plugin=""
-          data-slot="sidebar.settings"
-          style="display: contents;"
+          class="scrollArea"
+        >
+          <div
+            class="regionArea"
+          >
+            <div
+              data-plugin=""
+              data-slot="sidebar.workspaces"
+              style="display: contents;"
+            />
+          </div>
+        </div>
+        <span
+          aria-hidden="true"
+          class="scrollFade"
         />
       </div>
     </div>
@@ -507,7 +505,7 @@ exports[`sidebar shell snapshots > renders the collapsed rail after the crossfad
 </div>
 `;
 
-exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsule, empty holes) 1`] = `
+exports[`sidebar shell snapshots > renders the expanded icon rail and Workbench context pane in English 1`] = `
 <div
   data-plugin=""
   data-slot="sidebar"
@@ -518,194 +516,162 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
     style="width: 300px;"
   >
     <div
-      class="logoRow"
-      data-window-drag="true"
+      class="navigationRail"
     >
-      <button
-        aria-label="New session"
-        class="brand wide"
-        type="button"
+      <div
+        class="logoRow"
+        data-window-drag="true"
       >
-        <span
-          aria-hidden="true"
-          class="brandIdentity"
+        <button
+          aria-label="Collapse sidebar"
+          class="iconButton toggle"
+          data-sidebar-toggle="true"
+          type="button"
         >
           <span
-            class="brandMark"
+            aria-hidden="true"
+            class="railMark"
           >
             <div
               data-plugin=""
               data-slot="sidebar.brand.mark"
               style="display: contents;"
             >
-              <span
-                class="copyVersion"
-                data-copy-version="true"
-              >
-                <svg
-                  aria-hidden="true"
-                  data-content="965fe321"
-                  fill="none"
-                  height="17.6580310880829"
-                  viewBox="0 0 23.16 17.04"
-                  width="24"
-                />
-              </span>
+              <svg
+                aria-hidden="true"
+                data-content="965fe321"
+                fill="none"
+                height="17.6580310880829"
+                viewBox="0 0 23.16 17.04"
+                width="24"
+              />
             </div>
           </span>
-          <span
-            class="brandName"
-          >
-            <div
-              data-plugin=""
-              data-slot="sidebar.brand.name"
-              style="display: contents;"
-            >
-              <span
-                class="localBuildBrand copyVersion"
-                data-copy-version="true"
-              >
-                <span
-                  class="localBuildTitle"
-                >
-                  DSH Local Build
-                </span>
-                <span
-                  class="buildVersion"
-                >
-                  1.2.3-rc.4-abc1234-dirty
-                </span>
-              </span>
-            </div>
-          </span>
-        </span>
-      </button>
-      <button
-        aria-label="Collapse sidebar"
-        class="iconButton toggle"
-        data-sidebar-toggle="true"
-        type="button"
+          <svg
+            aria-hidden="true"
+            class="panelIcon"
+            data-content="d95b7908"
+            data-icon="dsw-icon-panel-left-outline-regular"
+            height="18"
+            width="18"
+          />
+          <div
+            data-plugin=""
+            data-slot="sidebar.toggle.badge"
+            style="display: contents;"
+          />
+        </button>
+      </div>
+      <nav
+        aria-label="Global panels"
+        class="panelList"
       >
-        <svg
-          aria-hidden="true"
-          class="panelIcon"
-          data-content="d95b7908"
-          data-icon="dsw-icon-panel-left-outline-regular"
-          height="16"
-          width="16"
-        />
-      </button>
-    </div>
-    <div
-      class="newSessionRow"
-    >
-      <div
-        data-plugin=""
-        data-slot="sidebar.session.action"
-        style="display: contents;"
-      >
-        <button
-          aria-label="New session"
-          class="newSession"
-          type="button"
+        <div
+          class="panelEntry panelEntryActive"
         >
-          <span
-            class="newSessionLabelMask"
+          <button
+            aria-current="page"
+            aria-label="Workbench"
+            class="panelRow"
+            type="button"
           >
             <span
-              class="newSessionContent"
+              aria-hidden="true"
+              class="panelGlyph"
             >
               <svg
                 aria-hidden="true"
-                data-content="532cf99a"
-                data-icon="dsw-icon-new-chat-outline-medium"
-                height="14"
-                width="14"
+                data-content="14aad2e6"
+                data-icon="dsw-icon-layers-outline-regular"
+                height="18"
+                width="18"
               />
-              <span
-                class="newSessionLabel wide"
-              >
-                New Session
-              </span>
             </span>
-          </span>
-        </button>
-      </div>
-    </div>
-    <div
-      class="scrollRegion"
-    >
+          </button>
+        </div>
+      </nav>
       <div
-        class="scrollArea"
-        data-sidebar-scrollport=""
+        class="footArea"
       >
-        <nav
-          aria-label="Global panels"
-          class="panelList"
-        >
-          <div
-            class="panelEntry panelEntryWide panelEntryActive"
-          >
-            <button
-              aria-current="page"
-              aria-label="Workbench"
-              class="panelRow"
-              type="button"
-            >
-              <span
-                aria-hidden="true"
-                class="panelGlyph"
-              >
-                <svg
-                  aria-hidden="true"
-                  data-content="14aad2e6"
-                  data-icon="dsw-icon-layers-outline-regular"
-                  height="16"
-                  width="16"
-                />
-              </span>
-              <span
-                class="panelTitle wide"
-              >
-                Workbench
-              </span>
-            </button>
-          </div>
-        </nav>
         <div
-          class="regionArea"
+          class="footerActions"
         >
           <div
             data-plugin=""
-            data-slot="sidebar.workspaces"
+            data-slot="sidebar.footer.action"
+            style="display: contents;"
+          />
+        </div>
+        <div
+          class="settingsArea"
+        >
+          <div
+            data-plugin=""
+            data-slot="sidebar.settings"
             style="display: contents;"
           />
         </div>
       </div>
-      <span
-        aria-hidden="true"
-        class="scrollFade"
-      />
     </div>
     <div
-      class="footArea"
+      class="contextPane"
     >
       <div
-        class="footerActions"
+        class="newSessionRow"
       >
         <div
           data-plugin=""
-          data-slot="sidebar.footer.action"
+          data-slot="sidebar.session.action"
           style="display: contents;"
-        />
+        >
+          <button
+            aria-label="New session"
+            class="newSession"
+            type="button"
+          >
+            <span
+              class="newSessionLabelMask"
+            >
+              <span
+                class="newSessionContent"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="532cf99a"
+                  data-icon="dsw-icon-new-chat-outline-medium"
+                  height="14"
+                  width="14"
+                />
+                <span
+                  class="newSessionLabel wide"
+                >
+                  New Session
+                </span>
+              </span>
+            </span>
+          </button>
+        </div>
       </div>
       <div
-        class="settingsArea"
+        class="scrollRegion"
       >
         <div
-          data-plugin=""
-          data-slot="sidebar.settings"
-          style="display: contents;"
+          class="scrollArea"
+          data-sidebar-scrollport=""
+        >
+          <div
+            class="regionArea"
+          >
+            <div
+              data-plugin=""
+              data-slot="sidebar.workspaces"
+              style="display: contents;"
+            />
+          </div>
+        </div>
+        <span
+          aria-hidden="true"
+          class="scrollFade"
         />
       </div>
     </div>
@@ -713,7 +679,7 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
 </div>
 `;
 
-exports[`sidebar shell snapshots > renders the expanded column in the default locale (zh, no setLocale) 1`] = `
+exports[`sidebar shell snapshots > renders the expanded icon rail and Workbench context pane in the default locale 1`] = `
 <div
   data-plugin=""
   data-slot="sidebar"
@@ -724,194 +690,162 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
     style="width: 300px;"
   >
     <div
-      class="logoRow"
-      data-window-drag="true"
+      class="navigationRail"
     >
-      <button
-        aria-label="新建会话"
-        class="brand wide"
-        type="button"
+      <div
+        class="logoRow"
+        data-window-drag="true"
       >
-        <span
-          aria-hidden="true"
-          class="brandIdentity"
+        <button
+          aria-label="收起侧边栏"
+          class="iconButton toggle"
+          data-sidebar-toggle="true"
+          type="button"
         >
           <span
-            class="brandMark"
+            aria-hidden="true"
+            class="railMark"
           >
             <div
               data-plugin=""
               data-slot="sidebar.brand.mark"
               style="display: contents;"
             >
-              <span
-                class="copyVersion"
-                data-copy-version="true"
-              >
-                <svg
-                  aria-hidden="true"
-                  data-content="965fe321"
-                  fill="none"
-                  height="17.6580310880829"
-                  viewBox="0 0 23.16 17.04"
-                  width="24"
-                />
-              </span>
+              <svg
+                aria-hidden="true"
+                data-content="965fe321"
+                fill="none"
+                height="17.6580310880829"
+                viewBox="0 0 23.16 17.04"
+                width="24"
+              />
             </div>
           </span>
-          <span
-            class="brandName"
-          >
-            <div
-              data-plugin=""
-              data-slot="sidebar.brand.name"
-              style="display: contents;"
-            >
-              <span
-                class="localBuildBrand copyVersion"
-                data-copy-version="true"
-              >
-                <span
-                  class="localBuildTitle"
-                >
-                  DSH 本地构建
-                </span>
-                <span
-                  class="buildVersion"
-                >
-                  1.2.3-rc.4-abc1234-dirty
-                </span>
-              </span>
-            </div>
-          </span>
-        </span>
-      </button>
-      <button
-        aria-label="收起侧边栏"
-        class="iconButton toggle"
-        data-sidebar-toggle="true"
-        type="button"
+          <svg
+            aria-hidden="true"
+            class="panelIcon"
+            data-content="d95b7908"
+            data-icon="dsw-icon-panel-left-outline-regular"
+            height="18"
+            width="18"
+          />
+          <div
+            data-plugin=""
+            data-slot="sidebar.toggle.badge"
+            style="display: contents;"
+          />
+        </button>
+      </div>
+      <nav
+        aria-label="全局面板"
+        class="panelList"
       >
-        <svg
-          aria-hidden="true"
-          class="panelIcon"
-          data-content="d95b7908"
-          data-icon="dsw-icon-panel-left-outline-regular"
-          height="16"
-          width="16"
-        />
-      </button>
-    </div>
-    <div
-      class="newSessionRow"
-    >
-      <div
-        data-plugin=""
-        data-slot="sidebar.session.action"
-        style="display: contents;"
-      >
-        <button
-          aria-label="新建会话"
-          class="newSession"
-          type="button"
+        <div
+          class="panelEntry panelEntryActive"
         >
-          <span
-            class="newSessionLabelMask"
+          <button
+            aria-current="page"
+            aria-label="工作台"
+            class="panelRow"
+            type="button"
           >
             <span
-              class="newSessionContent"
+              aria-hidden="true"
+              class="panelGlyph"
             >
               <svg
                 aria-hidden="true"
-                data-content="532cf99a"
-                data-icon="dsw-icon-new-chat-outline-medium"
-                height="14"
-                width="14"
+                data-content="14aad2e6"
+                data-icon="dsw-icon-layers-outline-regular"
+                height="18"
+                width="18"
               />
-              <span
-                class="newSessionLabel wide"
-              >
-                新会话
-              </span>
             </span>
-          </span>
-        </button>
-      </div>
-    </div>
-    <div
-      class="scrollRegion"
-    >
+          </button>
+        </div>
+      </nav>
       <div
-        class="scrollArea"
-        data-sidebar-scrollport=""
+        class="footArea"
       >
-        <nav
-          aria-label="全局面板"
-          class="panelList"
-        >
-          <div
-            class="panelEntry panelEntryWide panelEntryActive"
-          >
-            <button
-              aria-current="page"
-              aria-label="工作台"
-              class="panelRow"
-              type="button"
-            >
-              <span
-                aria-hidden="true"
-                class="panelGlyph"
-              >
-                <svg
-                  aria-hidden="true"
-                  data-content="14aad2e6"
-                  data-icon="dsw-icon-layers-outline-regular"
-                  height="16"
-                  width="16"
-                />
-              </span>
-              <span
-                class="panelTitle wide"
-              >
-                工作台
-              </span>
-            </button>
-          </div>
-        </nav>
         <div
-          class="regionArea"
+          class="footerActions"
         >
           <div
             data-plugin=""
-            data-slot="sidebar.workspaces"
+            data-slot="sidebar.footer.action"
+            style="display: contents;"
+          />
+        </div>
+        <div
+          class="settingsArea"
+        >
+          <div
+            data-plugin=""
+            data-slot="sidebar.settings"
             style="display: contents;"
           />
         </div>
       </div>
-      <span
-        aria-hidden="true"
-        class="scrollFade"
-      />
     </div>
     <div
-      class="footArea"
+      class="contextPane"
     >
       <div
-        class="footerActions"
+        class="newSessionRow"
       >
         <div
           data-plugin=""
-          data-slot="sidebar.footer.action"
+          data-slot="sidebar.session.action"
           style="display: contents;"
-        />
+        >
+          <button
+            aria-label="新建会话"
+            class="newSession"
+            type="button"
+          >
+            <span
+              class="newSessionLabelMask"
+            >
+              <span
+                class="newSessionContent"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="532cf99a"
+                  data-icon="dsw-icon-new-chat-outline-medium"
+                  height="14"
+                  width="14"
+                />
+                <span
+                  class="newSessionLabel wide"
+                >
+                  新会话
+                </span>
+              </span>
+            </span>
+          </button>
+        </div>
       </div>
       <div
-        class="settingsArea"
+        class="scrollRegion"
       >
         <div
-          data-plugin=""
-          data-slot="sidebar.settings"
-          style="display: contents;"
+          class="scrollArea"
+          data-sidebar-scrollport=""
+        >
+          <div
+            class="regionArea"
+          >
+            <div
+              data-plugin=""
+              data-slot="sidebar.workspaces"
+              style="display: contents;"
+            />
+          </div>
+        </div>
+        <span
+          aria-hidden="true"
+          class="scrollFade"
         />
       </div>
     </div>

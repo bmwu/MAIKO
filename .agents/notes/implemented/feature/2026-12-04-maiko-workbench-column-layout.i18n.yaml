@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-workbench-column-layout.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-workbench-column-layout.md
+/agent-note-workbench-uses-a-persistent-navigation-rail-and-leading-tool-pane:
+  en: 38c6c64a1049f663
+  zh: e2db679d0b44fe7b
+/agent-note-workbench-uses-a-persistent-navigation-rail-and-leading-tool-pane/problem:
+  en: afcd23102f9da84d
+  zh: 8b448b303448a34b
+/agent-note-workbench-uses-a-persistent-navigation-rail-and-leading-tool-pane/decision:
+  en: 248fceaf89fac396
+  zh: f3bf745017736faf
+/agent-note-workbench-uses-a-persistent-navigation-rail-and-leading-tool-pane/alternatives-considered:
+  en: 791b2bd85e13ba91
+  zh: cf4a4ad1deddb0e4
+/agent-note-workbench-uses-a-persistent-navigation-rail-and-leading-tool-pane/verification:
+  en: 20e41420cb446a1d
+  zh: f510d94d778c009a
+/agent-note-workbench-uses-a-persistent-navigation-rail-and-leading-tool-pane/consequences:
+  en: fc80e01bcc17d137
+  zh: d3e1fe7783a6d293

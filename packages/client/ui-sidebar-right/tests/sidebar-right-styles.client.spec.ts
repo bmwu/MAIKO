@@ -19,9 +19,14 @@ describe('SidebarRight.module.css', () => {
     expect(css.match(/--dsh-sidebar-width:/g)).toHaveLength(2)
   })
 
-  it('starts docked items mounted by an opening at the closed position', () => {
+  it('anchors the Workbench tool pane beside the icon and project columns', () => {
+    expect(css).toMatch(/\.panel\s*\{[^{}]*\bwidth: var\(--dsh-sidebar-right-panel-width\);[^{}]*\bposition: absolute;[^{}]*\bleft: 0;/)
+    expect(css).toMatch(/\.panel\[data-sidebar-right-panel='fullscreen'\]\s*\{[^{}]*\bposition: fixed;[^{}]*\bleft: 0;/)
+  })
+
+  it('starts docked items mounted by an opening under the navigation columns', () => {
     expect(css).toMatch(new RegExp(String.raw`@starting-style\s*\{\s*\.panel\[data-sidebar-right-opening\] ${host},[^{}]*\{`
-      + String.raw`\s*transform: translateX\(var\(--dsh-sidebar-width\)\);\s*}\s*}`))
+      + String.raw`\s*transform: translateX\(calc\(-1 \* var\(--dsh-sidebar-width\)\)\);\s*}\s*}`))
   })
 
   it('removes the open slide as well as the close slide for reduced motion', () => {
