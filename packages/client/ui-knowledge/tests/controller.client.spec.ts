@@ -35,10 +35,18 @@ function renameValue(path: string, version = 'v2') {
   }
 }
 
+function moveValue(path: string, version = 'v2') {
+  return {
+    absolutePath: `${ROOT}/${path}`, previousAbsolutePath: `${ROOT}/guide.md`,
+    version, bytes: 1, operation: 'move' as const,
+  }
+}
+
 function remote(overrides: Partial<KnowledgeFilesRemote> = {}): KnowledgeFilesRemote {
   return {
     createText: vi.fn(async () => ({ ok: true as const, value: createValue('new.md') })),
     deleteText: vi.fn(async () => ({ ok: true as const, value: deleteValue() })),
+    moveText: vi.fn(async () => ({ ok: true as const, value: moveValue('archive/guide.md') })),
     readBytes: vi.fn(async () => ({ ok: true as const, value: readValue('# Guide\n') })),
     renameText: vi.fn(async () => ({ ok: true as const, value: renameValue('renamed.md') })),
     writeText: vi.fn(async () => ({ ok: true as const, value: writeValue('v2') })),
@@ -186,6 +194,268 @@ describe('KnowledgeController', () => {
     expect(controller.state.getSnapshot().tabs[0]).toMatchObject({
       text: '# Latest\n', savedText: '# Latest\n', version: 'v3', renaming: false,
     })
+  })
+
+  it('moves an open clean document to a directory and retains its tab as the same active document', async () => {
+    const moveText = vi.fn<KnowledgeFilesRemote['moveText']>()
+      .mockResolvedValueOnce({ ok: true, value: moveValue('archive/guide.md') })
+      .mockResolvedValueOnce({ ok: true, value: moveValue('guide.md', 'v3') })
+    const files = remote({ moveText })
+    const controller = new KnowledgeController(files)
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+
+    await expect(controller.move({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', directory: 'archive' }))
+      .resolves.toBeUndefined()
+
+    expect(files.moveText).toHaveBeenCalledWith(
+      SESSION, `${ROOT}/guide.md`, { directory: 'archive', version: 'v1' }, expect.any(AbortSignal),
+    )
+    expect(controller.state.getSnapshot()).toMatchObject({
+      activeId: knowledgeTabId(SESSION, `${ROOT}/archive/guide.md`),
+      tabs: [{
+        id: knowledgeTabId(SESSION, `${ROOT}/archive/guide.md`), path: 'archive/guide.md',
+        absolutePath: `${ROOT}/archive/guide.md`, title: 'guide.md', version: 'v2', moving: false,
+      }],
+    })
+
+    await expect(controller.move({ sessionId: SESSION, cwd: ROOT, path: 'archive/guide.md', directory: '' }))
+      .resolves.toBeUndefined()
+    expect(files.moveText).toHaveBeenLastCalledWith(
+      SESSION, `${ROOT}/archive/guide.md`, { directory: '', version: 'v2' }, expect.any(AbortSignal),
+    )
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({ path: 'guide.md', absolutePath: `${ROOT}/guide.md` })
+  })
+
+  it('uses the Host-canonical destination as the moved tab identity', async () => {
+    const canonicalPath = `/private${ROOT}/archive/guide.md`
+    const controller = new KnowledgeController(remote({
+      moveText: vi.fn(async () => ({
+        ok: true as const,
+        value: { ...moveValue('archive/guide.md'), absolutePath: canonicalPath },
+      })),
+    }))
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+
+    await expect(controller.move({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', directory: 'archive' }))
+      .resolves.toBeUndefined()
+
+    expect(controller.state.getSnapshot()).toMatchObject({
+      activeId: knowledgeTabId(SESSION, canonicalPath),
+      tabs: [{ id: knowledgeTabId(SESSION, canonicalPath), absolutePath: canonicalPath, path: 'archive/guide.md' }],
+    })
+  })
+
+  it('flushes an open dirty draft before moving and moves a closed tree document without an editor version', async () => {
+    const saved = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['writeText']>>>()
+    const moveText = vi.fn<KnowledgeFilesRemote['moveText']>()
+      .mockResolvedValueOnce({ ok: true, value: moveValue('archive/guide.md', 'v3') })
+      .mockResolvedValueOnce({ ok: true, value: {
+        ...moveValue('archive/closed.md', 'v4'), previousAbsolutePath: `${ROOT}/closed.md`,
+      } })
+    const files = remote({ writeText: vi.fn(() => saved.promise), moveText })
+    const controller = new KnowledgeController(files)
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+    const id = controller.state.getSnapshot().activeId!
+    controller.update(id, '# Latest\n')
+
+    const operation = controller.move({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', directory: 'archive' })
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({ moving: true, text: '# Latest\n' })
+    controller.update(id, 'ignored')
+    controller.save(id)
+    controller.setMode(id, 'preview')
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({ text: '# Latest\n', mode: 'edit' })
+    saved.resolve({ ok: true, value: writeValue('v2') })
+    await expect(operation).resolves.toBeUndefined()
+    expect(moveText).toHaveBeenNthCalledWith(
+      1, SESSION, `${ROOT}/guide.md`, { directory: 'archive', version: 'v2' }, expect.any(AbortSignal),
+    )
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({ savedText: '# Latest\n', version: 'v3', moving: false })
+
+    await expect(controller.move({ sessionId: SESSION, cwd: ROOT, path: 'closed.md', directory: 'archive' }))
+      .resolves.toBeUndefined()
+    expect(moveText).toHaveBeenNthCalledWith(
+      2, SESSION, `${ROOT}/closed.md`, { directory: 'archive' }, expect.any(AbortSignal),
+    )
+  })
+
+  it('keeps an open source tab when move save, collision, partial publication, or transport fails', async () => {
+    const writeText = vi.fn<KnowledgeFilesRemote['writeText']>().mockResolvedValueOnce({
+      ok: false, error: new RemoteError('workspace-file/stale-version', 'stale', { path: `${ROOT}/guide.md` }),
+    }).mockResolvedValueOnce({ ok: true, value: writeValue('v2') })
+    const moveText = vi.fn<KnowledgeFilesRemote['moveText']>().mockResolvedValueOnce({
+      ok: false, error: new RemoteError('workspace-file/move-incomplete', 'source retained', {
+        path: `${ROOT}/guide.md`, destination: `${ROOT}/archive/guide.md`,
+      }),
+    }).mockRejectedValueOnce(new Error('carrier closed'))
+    const controller = new KnowledgeController(remote({ writeText, moveText }))
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'archive/guide.md' })
+    await settle()
+    const [guide, occupied] = controller.state.getSnapshot().tabs
+    controller.update(guide!.id, 'draft')
+
+    await expect(controller.move({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', directory: 'archive' }))
+      .resolves.toEqual({ code: 'knowledge/move-tab-open', message: 'the destination document is already open' })
+    expect(moveText).not.toHaveBeenCalled()
+    controller.close(occupied!.id)
+
+    await expect(controller.move({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', directory: 'archive' }))
+      .resolves.toEqual({ code: 'workspace-file/stale-version', message: 'stale' })
+    expect(moveText).not.toHaveBeenCalled()
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({ moving: false, text: 'draft' })
+
+    await expect(controller.move({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', directory: 'archive' }))
+      .resolves.toEqual({ code: 'workspace-file/move-incomplete', message: 'source retained' })
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({
+      id: guide!.id, savedText: 'draft', moving: false,
+      moveFailure: { code: 'workspace-file/move-incomplete', message: 'source retained' },
+    })
+
+    await expect(controller.move({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', directory: 'archive' }))
+      .resolves.toEqual({ code: 'unexpected', message: 'carrier closed' })
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({
+      id: guide!.id, moving: false, moveFailure: { code: 'unexpected', message: 'carrier closed' },
+    })
+  })
+
+  it('aborts a pending move on close and disposal and ignores late settlement', async () => {
+    const deferred = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['moveText']>>>()
+    let moveSignal: AbortSignal | undefined
+    const controller = new KnowledgeController(remote({
+      moveText: vi.fn<KnowledgeFilesRemote['moveText']>((_session, _path, _request, signal) => {
+        moveSignal = signal
+        return deferred.promise
+      }),
+    }))
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+    const id = controller.state.getSnapshot().activeId!
+    const pending = controller.move({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', directory: 'archive' })
+    controller.close(id)
+    expect(moveSignal?.aborted).toBe(true)
+    deferred.resolve({ ok: true, value: moveValue('archive/guide.md') })
+    await expect(pending).resolves.toBeUndefined()
+    expect(controller.state.getSnapshot().tabs).toEqual([])
+
+    const disposed = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['moveText']>>>()
+    let disposedSignal: AbortSignal | undefined
+    const disposedController = new KnowledgeController(remote({
+      moveText: vi.fn<KnowledgeFilesRemote['moveText']>((_session, _path, _request, signal) => {
+        disposedSignal = signal
+        return disposed.promise
+      }),
+    }))
+    const disposedMove = disposedController.move({ sessionId: SESSION, cwd: ROOT, path: 'closed.md', directory: 'archive' })
+    disposedController.dispose()
+    expect(disposedSignal?.aborted).toBe(true)
+    disposed.reject(new Error('disposed'))
+    await expect(disposedMove).resolves.toBeUndefined()
+
+    const save = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['writeText']>>>()
+    const moveText = vi.fn<KnowledgeFilesRemote['moveText']>()
+    const saving = new KnowledgeController(remote({ writeText: vi.fn(() => save.promise), moveText }))
+    saving.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+    const savingId = saving.state.getSnapshot().activeId!
+    saving.update(savingId, 'dirty')
+    const savingMove = saving.move({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', directory: 'archive' })
+    saving.close(savingId)
+    save.resolve({ ok: true, value: writeValue('v2') })
+    await expect(savingMove).resolves.toBeUndefined()
+    expect(moveText).not.toHaveBeenCalled()
+  })
+
+  it('freezes every competing tab operation during a pending move and preserves another active tab', async () => {
+    const deferred = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['moveText']>>>()
+    const moveText = vi.fn<KnowledgeFilesRemote['moveText']>(() => deferred.promise)
+    const files = remote({ moveText })
+    const controller = new KnowledgeController(files)
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'other.md' })
+    await settle()
+    const [guide, other] = controller.state.getSnapshot().tabs
+
+    const pending = controller.move({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', directory: 'archive' })
+    controller.update(guide!.id, 'ignored')
+    controller.save(guide!.id)
+    controller.setMode(guide!.id, 'preview')
+    await expect(controller.rename(guide!.id, 'ignored.md')).resolves.toBeUndefined()
+    await expect(controller.deleteDocument(guide!.id)).resolves.toBeUndefined()
+    await expect(controller.move({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', directory: 'other' })).resolves.toBeUndefined()
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({ text: '# Guide\n', mode: 'edit', moving: true })
+    expect(files.writeText).not.toHaveBeenCalled()
+    expect(files.renameText).not.toHaveBeenCalled()
+    expect(files.deleteText).not.toHaveBeenCalled()
+    expect(moveText).toHaveBeenCalledOnce()
+
+    deferred.resolve({ ok: true, value: moveValue('archive/guide.md') })
+    await expect(pending).resolves.toBeUndefined()
+    expect(controller.state.getSnapshot().activeId).toBe(other!.id)
+  })
+
+  it('does not move a ready tab before its observed file version is available', async () => {
+    const files = remote()
+    const controller = new KnowledgeController(files)
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+    controller.state.update((draft) => { draft.tabs[0]!.version = undefined })
+
+    await expect(controller.move({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', directory: 'archive' }))
+      .resolves.toBeUndefined()
+
+    expect(files.moveText).not.toHaveBeenCalled()
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({ path: 'guide.md', moving: false })
+  })
+
+  it('contains closed-source failures and destination-tab conflicts without mutating open tabs', async () => {
+    const moveText = vi.fn<KnowledgeFilesRemote['moveText']>()
+      .mockResolvedValueOnce({
+        ok: false, error: new RemoteError('workspace-file/already-exists', 'occupied', { path: `${ROOT}/archive/closed.md` }),
+      })
+      .mockRejectedValueOnce(new Error('offline'))
+    const controller = new KnowledgeController(remote({ moveText }))
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'archive/closed.md' })
+    await settle()
+
+    await expect(controller.move({ sessionId: SESSION, cwd: ROOT, path: 'closed.md', directory: 'archive' }))
+      .resolves.toEqual({ code: 'knowledge/move-tab-open', message: 'the destination document is already open' })
+    expect(moveText).not.toHaveBeenCalled()
+    controller.close(controller.state.getSnapshot().activeId!)
+    await expect(controller.move({ sessionId: SESSION, cwd: ROOT, path: 'closed.md', directory: 'archive' }))
+      .resolves.toEqual({ code: 'workspace-file/already-exists', message: 'occupied' })
+    await expect(controller.move({ sessionId: SESSION, cwd: ROOT, path: 'closed.md', directory: 'archive' }))
+      .resolves.toEqual({ code: 'unexpected', message: 'offline' })
+    expect(controller.state.getSnapshot().tabs).toEqual([])
+  })
+
+  it('contains move settlement after tab state is independently removed during save or publication', async () => {
+    const saved = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['writeText']>>>()
+    const moved = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['moveText']>>>()
+    const controller = new KnowledgeController(remote({ writeText: vi.fn(() => saved.promise), moveText: vi.fn(() => moved.promise) }))
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+    const id = controller.state.getSnapshot().activeId!
+    controller.update(id, 'dirty')
+    const operation = controller.move({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', directory: 'archive' })
+    controller.state.set({ tabs: [], activeId: undefined })
+    saved.resolve({ ok: true, value: writeValue('v2') })
+    await settle()
+    moved.resolve({ ok: true, value: moveValue('archive/guide.md', 'v3') })
+    await expect(operation).resolves.toBeUndefined()
+    expect(controller.state.getSnapshot().tabs).toEqual([])
+
+    const published = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['moveText']>>>()
+    const second = new KnowledgeController(remote({ moveText: vi.fn(() => published.promise) }))
+    second.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+    const publication = second.move({ sessionId: SESSION, cwd: ROOT, path: 'guide.md', directory: 'archive' })
+    second.state.set({ tabs: [], activeId: undefined })
+    published.resolve({ ok: true, value: moveValue('archive/guide.md') })
+    await expect(publication).resolves.toBeUndefined()
+    expect(second.state.getSnapshot().tabs).toEqual([])
   })
 
   it('permanently deletes the observed file, discards its local draft and activates the adjacent tab', async () => {

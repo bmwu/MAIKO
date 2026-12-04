@@ -2,7 +2,7 @@
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type { WorkspaceDirectoryEntry, WorkspaceDirectoryListing } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode, SyntheticEvent } from 'react'
+import type { DragEvent, ReactNode, SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
@@ -59,7 +59,7 @@ function formatBytes(bytes: number | undefined): string {
 
 /** Knowledge tree with lazy directory reads and current-tab highlighting. */
 export function KnowledgeContext({
-  wide, useSessions, useSectionScroller, useKnowledge, files, watch, open, create, renderFactorySlot, t,
+  wide, useSessions, useSectionScroller, useKnowledge, files, watch, open, create, move, renderFactorySlot, t,
 }: KnowledgeContextProps): ReactNode {
   const sessionId = useSessions(sessions => Object.values(sessions.byId)
     .find(candidate => (candidate.retainedBy.mainView ?? 0) > 0)?.id)
@@ -78,6 +78,11 @@ export function KnowledgeContext({
   const [createPath, setCreatePath] = useState('')
   const [createFailure, setCreateFailure] = useState<string>()
   const [creating, setCreating] = useState(false)
+  const dragSource = useRef<string | undefined>(undefined)
+  const [draggingPath, setDraggingPath] = useState<string>()
+  const [dropDirectory, setDropDirectory] = useState<string>()
+  const [movingPath, setMovingPath] = useState<string>()
+  const [moveFailure, setMoveFailure] = useState<string>()
   const mounted = useRef(true)
   const rootNode = useRef<DirectoryNode | undefined>(undefined)
   const { bindScrollerRef } = useSectionScroller()
@@ -97,6 +102,11 @@ export function KnowledgeContext({
     setCreatePath('')
     setCreateFailure(undefined)
     setCreating(false)
+    dragSource.current = undefined
+    setDraggingPath(undefined)
+    setDropDirectory(undefined)
+    setMovingPath(undefined)
+    setMoveFailure(undefined)
     if (sessionId === undefined || cwd === undefined) return
     const lifetime = new AbortController()
     const directoryOf = (path: string): string => path.replace(/[/\\]+$/u, '') === cwd.replace(/[/\\]+$/u, '')
@@ -211,6 +221,61 @@ export function KnowledgeContext({
   } satisfies TreeDirectoryState])), [directories, t])
   const root = directories['']
 
+  const moveFailureText = (failure: KnowledgeFailure): string => {
+    if (failure.code === 'workspace-file/already-exists') return t('moveExists')
+    if (failure.code === 'workspace-file/stale-version') return t('stale')
+    if (failure.code === 'workspace-file/move-incomplete') return t('moveIncomplete')
+    if (failure.code === 'knowledge/move-tab-open') return t('moveTabOpen')
+    return t('moveFailed', { message: failure.message })
+  }
+  const parentDirectory = (path: string): string => {
+    const cut = path.lastIndexOf('/')
+    return cut === -1 ? '' : path.slice(0, cut)
+  }
+  const beginDrag = (event: DragEvent<HTMLLIElement>, path: string): void => {
+    if (movingPath !== undefined) { event.preventDefault(); return }
+    dragSource.current = path
+    setDraggingPath(path)
+    setMoveFailure(undefined)
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', path)
+  }
+  const finishDrag = (): void => {
+    if (movingPath === undefined) setDraggingPath(undefined)
+    setDropDirectory(undefined)
+    dragSource.current = undefined
+  }
+  const allowDrop = (event: DragEvent<HTMLElement>, directory: string): void => {
+    const source = dragSource.current
+    if (source === undefined || parentDirectory(source) === directory) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    setDropDirectory(directory)
+  }
+  const drop = (event: DragEvent<HTMLElement>, directory: string): void => {
+    event.preventDefault()
+    event.stopPropagation()
+    const path = dragSource.current
+    dragSource.current = undefined
+    setDraggingPath(undefined)
+    setDropDirectory(undefined)
+    if (path === undefined || sessionId === undefined || cwd === undefined || parentDirectory(path) === directory) return
+    setMovingPath(path)
+    setMoveFailure(undefined)
+    void move({ sessionId, cwd, path, directory }).then((failure) => {
+      if (!mounted.current) return
+      if (failure !== undefined) setMoveFailure(moveFailureText(failure))
+      else {
+        setCatalogGeneration(value => value + 1)
+        void rootNode.current?.refresh()
+      }
+    }).catch((error: unknown) => {
+      if (mounted.current) setMoveFailure(t('moveFailed', { message: error instanceof Error ? error.message : String(error) }))
+    }).finally(() => {
+      if (mounted.current) setMovingPath(undefined)
+    })
+  }
+
   const submitCreate = (event: SyntheticEvent<HTMLFormElement>): void => {
     event.preventDefault()
     if (sessionId === undefined || cwd === undefined || creating) return
@@ -313,6 +378,33 @@ export function KnowledgeContext({
     root: '', entries, expanded, directories: states,
     ...(active?.sessionId === sessionId ? { current: active.path } : {}),
     canOpen: entry => isMarkdownPath(entry.path),
+    rowProps: (entry, kind) => {
+      if (kind === 'file' && isMarkdownPath(entry.path)) return {
+        draggable: movingPath === undefined,
+        onDragStart: (event) => { beginDrag(event, entry.path) },
+        onDragEnd: finishDrag,
+        className: entry.path === movingPath ? css.movePending : entry.path === draggingPath ? css.dragging : undefined,
+      }
+      if (kind === 'directory') return {
+        onDragEnter: (event) => { event.stopPropagation(); allowDrop(event, entry.path) },
+        onDragOver: (event) => { event.stopPropagation(); allowDrop(event, entry.path) },
+        onDragLeave: (event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropDirectory(undefined)
+        },
+        onDrop: (event) => { drop(event, entry.path) },
+        className: dropDirectory === entry.path ? css.dropTarget : undefined,
+      }
+      return {}
+    },
+    rootProps: {
+      onDragEnter: (event) => { allowDrop(event, '') },
+      onDragOver: (event) => { allowDrop(event, '') },
+      onDragLeave: (event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropDirectory(undefined)
+      },
+      onDrop: (event) => { drop(event, '') },
+      className: dropDirectory === '' ? css.dropTarget : undefined,
+    },
     onOpen: (entry) => { if (isMarkdownPath(entry.path)) open({ sessionId, cwd, path: entry.path }) },
     onToggle: (entry, next) => {
       const updated = next
@@ -357,6 +449,7 @@ export function KnowledgeContext({
         </span>
         {createFailure !== undefined && <span className={css.createError} role="alert">{createFailure}</span>}
       </form>}
+      {moveFailure !== undefined && <div className={css.moveFailure} role="alert">{moveFailure}</div>}
       <div ref={bindScrollerRef} className={css.scroller}>{body}</div>
     </section>
     {selectedImage !== undefined && sessionId !== undefined && cwd !== undefined && createPortal(

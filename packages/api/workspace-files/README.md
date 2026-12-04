@@ -1,5 +1,5 @@
 ---
-description: "Workspace file service for the web GUI: bounded reads, guarded text creation, replacement, rename and permanent deletion, target-scoped filesystem watches, workspace-rooted directory listing, and name or path search."
+description: "Workspace file service for the web GUI: bounded reads, guarded text creation, replacement, rename, cross-directory move and permanent deletion, target-scoped filesystem watches, workspace-rooted directory listing, and name or path search."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Preview Session-readable files in the web client and safely create, replace, rename, or permanently delete UTF-8 workspace files. The service reads text pages, byte windows or complete files, resolves related paths, reports metadata, follows file or direct-directory changes, and searches entries by name or relative path. Guarded creation publishes only to an absent path; guarded replacement, same-directory rename, and removal require a version from `read` or `stat`. Mutations stay inside the Session workspace. Reads and file watches may target outside paths; directory listing, directory watches, search, and mutation remain workspace-rooted, while listings may follow links that resolve outside it.
+Preview Session-readable files and safely create, replace, rename, move, or permanently delete UTF-8 workspace files. The service reads text pages and byte windows, resolves related paths, reports metadata, watches direct changes, and searches by name or relative path. Guarded mutations use observed versions and preserve occupied destinations; a closed tree move uses the Host-inspected current version. Every mutation stays inside the Session workspace. File reads and watches may address outside paths; directory listings, directory watches, search, and mutations remain workspace-rooted, although listings may follow links outside it.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Preview Session-readable files in the web client and safely create, replace, ren
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the package beside `dsh-fs`, `dsh-sandbox-policy`, the Session store, and the Typert Gateway; the bundle does so right after the Session Controller. Every method takes the Session identity on the wire, so a Client calls `remote.workspaceFiles.read(sessionId, path, range, signal)`, `stat(sessionId, path, signal)`, `createText(sessionId, path, request, signal)`, `writeText(sessionId, path, request, signal)`, `renameText(sessionId, path, request, signal)`, `deleteText(sessionId, path, request, signal)`, `readBytes(sessionId, path, options, signal)`, `list(sessionId, path, signal)`, `search(sessionId, request, signal)`, or `changes(sessionId, path, signal)` and never names a root itself. The Host uses the workspace root the sandbox policy resolves for a live Session, or a cold Session's recorded directory from the projection cache beside its persisted header, falling back to the header directory; it does not activate an Agent, read the event body, or borrow a parent Session's root. `workspaceFiles.scopeOf(sessionId, signal)` offers that resolution to other Host services that open the same `session/<id>/<path>` addresses. Session persistence is optional for live operations, but without it a cold Session cannot resolve and the Gateway returns `gateway/lookup-not-found`.
+Mount the package beside `dsh-fs`, `dsh-sandbox-policy`, the Session store, and the Typert Gateway; the bundle does so right after the Session Controller. Every method takes the Session identity on the wire, so a Client calls `remote.workspaceFiles.read(sessionId, path, range, signal)`, `stat(sessionId, path, signal)`, `createText(sessionId, path, request, signal)`, `writeText(sessionId, path, request, signal)`, `renameText(sessionId, path, request, signal)`, `moveText(sessionId, path, request, signal)`, `deleteText(sessionId, path, request, signal)`, `readBytes(sessionId, path, options, signal)`, `list(sessionId, path, signal)`, `search(sessionId, request, signal)`, or `changes(sessionId, path, signal)` and never names a root itself. The Host uses the workspace root the sandbox policy resolves for a live Session, or a cold Session's recorded directory from the projection cache beside its persisted header, falling back to the header directory; it does not activate an Agent, read the event body, or borrow a parent Session's root. `workspaceFiles.scopeOf(sessionId, signal)` offers that resolution to other Host services that open the same `session/<id>/<path>` addresses. Session persistence is optional for live operations, but without it a cold Session cannot resolve and the Gateway returns `gateway/lookup-not-found`.
 
 | Method | Returns | Purpose |
 |---|---|---|
@@ -34,6 +34,7 @@ Mount the package beside `dsh-fs`, `dsh-sandbox-policy`, the Session store, and 
 | `createText(path, { text })` | `WorkspaceFileCreateResult` = stat + `{ operation: 'create' }` | Atomically create an in-workspace UTF-8 file only when the path is absent |
 | `writeText(path, { text, version })` | `WorkspaceFileWriteResult` = stat + `{ operation: 'update' }` | Atomically replace an existing in-workspace text file if its observed version is still current |
 | `renameText(path, { name, version })` | `WorkspaceFileRenameResult` = stat + `{ operation: 'rename', previousAbsolutePath }` | Rename an observed regular file within its directory only when the sibling destination is absent |
+| `moveText(path, { directory, version? })` | `WorkspaceFileMoveResult` = stat + `{ operation: 'move', previousAbsolutePath }` | Preserve the filename while moving a regular file to an existing in-workspace directory |
 | `deleteText(path, { version })` | `WorkspaceFileDeleteResult { operation: 'delete', absolutePath }` | Permanently remove only the observed in-workspace regular file |
 | `readBytes(path, { range?, baseFile? })` | `WorkspaceFileBytes` = stat + `{ offset, data, eof }` | Complete file or bounded byte range as `Uint8Array`; optionally resolve from another file's directory |
 | `list(path)` | `WorkspaceDirectoryListing { path, entries, truncated }` | Direct children of one directory |
@@ -42,7 +43,7 @@ Mount the package beside `dsh-fs`, `dsh-sandbox-policy`, the Session store, and 
 
 ### Addressing and paths
 
-`read`, `readBytes`, `stat`, `writeText`, `renameText`, and `deleteText` accept an absolute path or one relative to the selected Session's workspace root. The composed filesystem decides whether a path is readable; the service does not impose workspace containment on file reads. Mutations always require containment. `renameText` accepts a filename, never a path, and derives a sibling destination from the canonical source. `readBytes` with `options.baseFile` resolves the relative target `path` from that file's directory, including when either file is outside the workspace. The base file itself accepts an absolute or workspace-relative path. Both files receive the same regular-file checks; an empty target, absolute target, URL, or NUL-containing target is rejected. File results report the absolute path in the filesystem's execution world. `list` accepts a directory that passes the workspace check described under File-read and directory checks, and reports it relative to that root. `changes` uses the same path resolution: file watches follow file-read authority, while directory watches pass the same workspace check.
+`read`, `readBytes`, `stat`, `writeText`, `renameText`, `moveText`, and `deleteText` accept an absolute path or one relative to the selected Session's workspace root. The composed filesystem decides whether a path is readable; the service does not impose workspace containment on file reads. Mutations always require containment. `renameText` accepts a filename, never a path, and derives a sibling destination from the canonical source. `moveText` accepts an existing workspace-relative directory and preserves the source filename. `readBytes` with `options.baseFile` resolves the relative target `path` from that file's directory, including when either file is outside the workspace. The base file itself accepts an absolute or workspace-relative path. Both files receive the same regular-file checks; an empty target, absolute target, URL, or NUL-containing target is rejected. File results report the absolute path in the filesystem's execution world. `list` accepts a directory that passes the workspace check described under File-read and directory checks, and reports it relative to that root. `changes` uses the same path resolution: file watches follow file-read authority, while directory watches pass the same workspace check.
 
 ### Pages
 
@@ -71,6 +72,12 @@ Pass the required options object as `{}` for a complete file under `maxFileBytes
 `renameText(path, { name, version })` changes only the observed regular file's final name. It trims `name`, rejects empty names, path separators, NUL, `.` and `..`, derives the destination in the canonical source directory, and refuses any existing sibling as `workspace-file/already-exists`. The source and destination must stay inside the Session workspace. The source version uses the same opaque compare-and-swap guard as `writeText`; an exact current filename is a guarded no-op.
 
 The filesystem publishes the absent destination and then removes the source under one two-path lock. Those two effects are not one atomic rename. If destination publication succeeds but source removal fails, the service returns `workspace-file/rename-incomplete` with both paths; callers must assume both files can exist and must not present the operation as complete. Case-only names that resolve to the same filesystem target are reported as an existing destination. The service does not enforce vault-wide filename uniqueness or rewrite Markdown links.
+
+### Guarded text move
+
+`moveText(path, { directory, version? })` preserves the source basename and targets an existing workspace-relative directory; an empty directory selects the workspace root. Source, directory and destination must resolve inside the Session workspace, the destination must be absent, and a final link is not a directory target. An open editor supplies its observed version after saving any dirty draft. A closed tree item omits the version, so the Host guards the move with the version inspected immediately before the filesystem move.
+
+As with rename, destination publication and source removal are two effects under the filesystem's canonical two-path lock. A retained source returns `workspace-file/move-incomplete`; other failures remain typed as stale, missing, wrong-kind, occupied, or `workspace-file/move-failed`. A same-directory request is a guarded no-op.
 
 ### File-read and directory checks
 
@@ -107,7 +114,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 
 ### Failures
 
-Each failure is one `RemoteError` code with typed details, declared in [`src/types.ts`](src/types.ts): `workspace-file/not-found`, `workspace-file/outside-workspace` (directory listing, watching, or mutation), `workspace-file/watch-unsupported` (watch initialization failed), `workspace-file/too-large` (with `limit`, the applicable page, window, complete-file, or mutation cap), `workspace-file/not-text`, `workspace-file/not-regular-file` (`kind`: `directory`, `symlink`, or `other`), `workspace-file/not-directory` (`kind`: `file`, `symlink`, or `other`), `workspace-file/stale-version`, `workspace-file/already-exists`, `workspace-file/rename-incomplete`, `workspace-file/rename-failed`, `workspace-file/delete-failed`, and `workspace-file/write-failed`. Callers branch on the code, never on message text.
+Each failure is one `RemoteError` code with typed details, declared in [`src/types.ts`](src/types.ts): `workspace-file/not-found`, `workspace-file/outside-workspace` (directory listing, watching, or mutation), `workspace-file/watch-unsupported` (watch initialization failed), `workspace-file/too-large` (with `limit`, the applicable page, window, complete-file, or mutation cap), `workspace-file/not-text`, `workspace-file/not-regular-file` (`kind`: `directory`, `symlink`, or `other`), `workspace-file/not-directory` (`kind`: `file`, `symlink`, or `other`), `workspace-file/stale-version`, `workspace-file/already-exists`, `workspace-file/rename-incomplete`, `workspace-file/rename-failed`, `workspace-file/move-incomplete`, `workspace-file/move-failed`, `workspace-file/delete-failed`, and `workspace-file/write-failed`. Callers branch on the code, never on message text.
 
 ### Client file resources
 
@@ -139,7 +146,7 @@ Complete-file reads delegate size enforcement to `fs.readBytes` and return raw b
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `WorkspaceFiles`: the `workspaceFiles` service and Remote namespace, `Config`, path checks, the page cutter, `read`, `readBytes`, `createText`, `writeText`, `renameText`, `deleteText`, `stat`, `list`, `search` |
+| [`src/index.ts`](src/index.ts) | `WorkspaceFiles`: the `workspaceFiles` service and Remote namespace, `Config`, path checks, the page cutter, `read`, `readBytes`, `createText`, `writeText`, `renameText`, `moveText`, `deleteText`, `stat`, `list`, `search` |
 | [`src/search.ts`](src/search.ts) | rg arguments, file-ancestor inference, sorting and bounded search |
 | [`src/changes.ts`](src/changes.ts) | `WorkspaceChangeFeed`: target watchers, matching `fs/observed` notifications, and one queue per generation |
 | [`src/descent.ts`](src/descent.ts) | `workspaceDescent`: whether the backend's spelling of a directory is the root's spelling followed by child names |
@@ -181,7 +188,7 @@ None; this package neither assembles nor sends a provider request.
 - **Provider watch support** — unsupported backends, including SSH, report `watch-unsupported`; ordinary reads and manual refresh remain available, without polling for external changes.
 - **Linux parent-directory recreation** — automatic watch recovery after a parent directory is deleted and recreated is deferred; see [fs-local](../../fs/fs-local/README.md).
 - **Directories start at the workspace root** — directory listing and watches reach a directory outside the Session workspace only through a link below the root; file reads and watches use the filesystem backend's read authority.
-- **Narrow mutations** — guarded text creation, replacement, same-directory rename, and permanent single-file deletion are exposed. Directory moves, directory deletion, recycle-bin restore, and attachment writing remain outside this package.
+- **Narrow mutations** — guarded text creation, replacement, single-file rename or cross-directory move, and permanent single-file deletion are exposed. Directory-tree moves, directory deletion, recycle-bin restore, and attachment writing remain outside this package.
 - **Link cycles are not detected** — a directory link that leads back to one of its ancestors lists again at every level, inside the workspace or through a link that leaves it. Each `list` call returns one level and each directory watch covers one level, so no call recurses; a path with more links than the platform resolves in one path fails with the filesystem backend's error.
 - **No total line count** — a page reports `eof`, not how many lines follow; a consumer that needs the total pages to the end or estimates from `bytes`.
 - **One giant line has no page** — a single line above `maxBytes` fails `too-large` at every window that includes it, because pages are cut by lines, not bytes.

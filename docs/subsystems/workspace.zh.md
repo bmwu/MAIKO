@@ -543,6 +543,19 @@ scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope 
 @Remote async renameText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileRenameRequest, signal: AbortSignal, ): Promise<WorkspaceFileRenameResult>
 
 /**
+ * Move one regular workspace file to an existing directory while preserving its filename.
+ * An open editor may supply its observed version; a closed tree item is guarded by the
+ * version inspected immediately before the move. Source, directory and destination must
+ * all resolve inside the Session workspace, and an occupied destination is preserved.
+ * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+ * @param path - existing absolute path or path relative to the workspace root.
+ * @param request - destination workspace directory and optional observed source version.
+ * @param signal - caller cancellation, honored before destination publication.
+ * @returns metadata for the moved destination, or current metadata for a same-directory no-op.
+ */
+@Remote async moveText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileMoveRequest, signal: AbortSignal, ): Promise<WorkspaceFileMoveResult>
+
+/**
  * List the direct children of one directory of the Session's workspace: one
  * that resolves inside the workspace root, or one whose path, as the backend
  * spells it before following links, descends from the root by child names

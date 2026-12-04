@@ -57,6 +57,8 @@ import type {
   WorkspaceFileCreateResult,
   WorkspaceFileDeleteRequest,
   WorkspaceFileDeleteResult,
+  WorkspaceFileMoveRequest,
+  WorkspaceFileMoveResult,
   WorkspaceFileRenameRequest,
   WorkspaceFileRenameResult,
   WorkspaceFileWriteRequest,
@@ -616,6 +618,116 @@ export class WorkspaceFiles extends TypertRemoteService {
     return {
       operation: 'rename',
       previousAbsolutePath,
+      absolutePath: this.ctx.fs.processPath(destination),
+      version: outcome.destination.version,
+      bytes: Buffer.byteLength(outcome.destination.after, 'utf8'),
+    }
+  }
+
+  /**
+   * Move one regular workspace file to an existing directory while preserving its filename.
+   * An open editor may supply its observed version; a closed tree item is guarded by the
+   * version inspected immediately before the move. Source, directory and destination must
+   * all resolve inside the Session workspace, and an occupied destination is preserved.
+   * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+   * @param path - existing absolute path or path relative to the workspace root.
+   * @param request - destination workspace directory and optional observed source version.
+   * @param signal - caller cancellation, honored before destination publication.
+   * @returns metadata for the moved destination, or current metadata for a same-directory no-op.
+   */
+  @Remote
+  async moveText(
+    workspaceFileScope: WorkspaceFileScope,
+    path: string,
+    request: WorkspaceFileMoveRequest,
+    signal: AbortSignal,
+  ): Promise<WorkspaceFileMoveResult> {
+    if (request.directory.includes('\u0000')) {
+      throw new RemoteError('gateway/bad-request', 'directory must not contain NUL', {})
+    }
+    const { workspaceRoot } = workspaceFileScope
+    const root = await this.ctx.fs.resolve(workspaceRoot, { signal })
+    const { target: source, info } = await this.locateFile(workspaceFileScope, path, signal)
+    if (!this.ctx.fs.contains(root, source)) {
+      throw new RemoteError('workspace-file/outside-workspace', `"${path}" is outside the workspace`, { path })
+    }
+    if (request.version !== undefined && info.version !== request.version) {
+      throw new RemoteError('workspace-file/stale-version', `"${path}" changed after it was opened`, { path })
+    }
+
+    const previousAbsolutePath = this.ctx.fs.processPath(source)
+    /* v8 ignore next -- the Windows arm executes only for a drive-rooted canonical source. */
+    const paths = previousAbsolutePath.startsWith('/') ? posix : win32
+    const directoryPath = request.directory.length === 0 ? workspaceRoot : request.directory
+    const directoryEntry = await this.ctx.fs.lstat(directoryPath, { cwd: workspaceRoot }, signal)
+    if (directoryEntry === undefined) {
+      throw new RemoteError('workspace-file/not-found', `no entry at "${request.directory}"`, { path: request.directory })
+    }
+    if (directoryEntry.type !== 'directory') {
+      throw new RemoteError(
+        'workspace-file/not-directory', `"${request.directory}" is a ${directoryEntry.type}`,
+        { path: request.directory, kind: directoryEntry.type },
+      )
+    }
+    const directory = await this.ctx.fs.resolve(directoryPath, { cwd: workspaceRoot, signal })
+    if (!this.ctx.fs.contains(root, directory)) {
+      throw new RemoteError('workspace-file/outside-workspace', `"${request.directory}" is outside the workspace`, { path: request.directory })
+    }
+    const destinationPath = paths.join(this.ctx.fs.processPath(directory), paths.basename(previousAbsolutePath))
+    if (destinationPath === previousAbsolutePath) {
+      return { operation: 'move', previousAbsolutePath, ...this.statOf(source, info) }
+    }
+    const destinationEntry = await this.ctx.fs.lstat(destinationPath, undefined, signal)
+    if (destinationEntry !== undefined) {
+      throw new RemoteError('workspace-file/already-exists', `an entry already exists at "${destinationPath}"`, { path: destinationPath })
+    }
+    const destination = await this.ctx.fs.resolve(destinationPath, { signal })
+    if (!this.ctx.fs.contains(root, destination)) {
+      throw new RemoteError('workspace-file/outside-workspace', `"${destinationPath}" is outside the workspace`, { path: destinationPath })
+    }
+
+    let outcome: Awaited<ReturnType<Context['fs']['moveFile']>>
+    try {
+      outcome = await this.ctx.fs.moveFile(
+        source,
+        destination,
+        {
+          expectedSource: { version: info.version },
+          expectedDestination: { kind: 'createIfAbsent' },
+        },
+        signal,
+        { mode: 'workspace-write', workspaceRoot },
+      )
+    } catch (cause: unknown) {
+      signal.throwIfAborted()
+      const code = typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined
+      if (code === 'FS_STALE_VERSION') {
+        throw new RemoteError('workspace-file/stale-version', `"${path}" changed after it was opened`, { path }, { cause })
+      }
+      if (code === 'FS_NOT_OBSERVED' || code === 'FS_ALREADY_EXISTS' || code === 'FS_SAME_TARGET') {
+        throw new RemoteError(
+          'workspace-file/already-exists', `an entry already exists at "${destinationPath}"`, { path: destinationPath }, { cause },
+        )
+      }
+      if (code === 'FS_NOT_FOUND') {
+        throw new RemoteError('workspace-file/not-found', `no entry at "${path}"`, { path }, { cause })
+      }
+      if (code === 'FS_NOT_REGULAR_FILE') {
+        throw new RemoteError('workspace-file/not-regular-file', `"${path}" is not a regular file`, { path, kind: 'other' }, { cause })
+      }
+      throw new RemoteError(
+        'workspace-file/move-failed', `could not move "${path}"`, { path, destination: destinationPath }, { cause },
+      )
+    }
+    if (!outcome.sourceDeleted) {
+      throw new RemoteError(
+        'workspace-file/move-incomplete',
+        `move destination "${destinationPath}" was published but source "${path}" was retained`,
+        { path, destination: destinationPath },
+      )
+    }
+    return {
+      operation: 'move', previousAbsolutePath,
       absolutePath: this.ctx.fs.processPath(destination),
       version: outcome.destination.version,
       bytes: Buffer.byteLength(outcome.destination.after, 'utf8'),

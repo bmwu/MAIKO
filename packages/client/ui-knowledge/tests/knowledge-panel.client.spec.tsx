@@ -16,7 +16,8 @@ function tab(id: string, text: string, savedText = text, phase: KnowledgeTab['ph
   return {
     id, sessionId: SESSION, path: `${id}.md`, absolutePath: `/work/${id}.md`, title: `${id}.md`, phase,
     mode: 'edit', text, savedText, version: 'v1', failure: undefined, saving: false, saveFailure: undefined,
-    renaming: false, renameFailure: undefined, deleting: false, deleteFailure: undefined,
+    renaming: false, renameFailure: undefined, moving: false, moveFailure: undefined,
+    deleting: false, deleteFailure: undefined,
   }
 }
 
@@ -264,6 +265,32 @@ describe('KnowledgePanel', () => {
       act(() => { h.store.update((state) => {
         state.tabs[0]!.renaming = false
         state.tabs[0]!.renameFailure = { code, message }
+      }) })
+      expect(screen.getByRole('alert').textContent).toContain(expected)
+    }
+  })
+
+  it('reports move progress and every guarded move failure while freezing document controls', () => {
+    const h = mount({ tabs: [tab('note', '# Note')], activeId: 'note' })
+    act(() => { h.store.update((state) => { state.tabs[0]!.moving = true }) })
+    expect(screen.getByText('正在移动…').textContent).toBe('正在移动…')
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '编辑 note.md' }).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '重命名' }).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '删除' }).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '保存' }).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '关闭 note.md' }).disabled).toBe(true)
+
+    const failures = [
+      ['workspace-file/already-exists', 'exists', '目标目录中已存在同名文档。'],
+      ['workspace-file/stale-version', 'stale', '文件已在其他位置被修改'],
+      ['workspace-file/move-incomplete', 'partial', '目标文件已创建，但原文件未能删除'],
+      ['knowledge/move-tab-open', 'open', '目标文档已在另一个标签页中打开。'],
+      ['gateway/internal', 'offline', '移动失败：offline'],
+    ] as const
+    for (const [code, message, expected] of failures) {
+      act(() => { h.store.update((state) => {
+        state.tabs[0]!.moving = false
+        state.tabs[0]!.moveFailure = { code, message }
       }) })
       expect(screen.getByRole('alert').textContent).toContain(expected)
     }

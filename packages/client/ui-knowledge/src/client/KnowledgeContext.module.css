@@ -6,6 +6,32 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.dragging {
+  opacity: 0.45;
+}
+
+.movePending {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.dropTarget {
+  border-radius: var(--dsw-radius-md);
+  outline: 1px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -1px;
+  background: var(--dsw-alias-state-business-tertiary);
+}
+
+.moveFailure {
+  margin: 2px 8px 5px;
+  padding: 7px 9px;
+  border-radius: var(--dsw-radius-md);
+  color: var(--dsw-alias-state-error-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .header {
   display: flex;
   align-items: center;

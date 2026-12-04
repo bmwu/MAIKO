@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-knowledge",
-  "description": "MAIKO knowledge workspace with Session-backed files, tags, images, and guarded multi-tab Markdown editing, rename and permanent deletion",
+  "description": "MAIKO knowledge workspace with Session-backed files, tags, images, and guarded multi-tab Markdown editing, drag-to-folder move, rename and permanent deletion",
   "version": "0.2.3-alpha.3",
   "type": "module",
   "main": "lib/index.js",

@@ -32,6 +32,7 @@ function isKnowledgeFace(value: Record<string, unknown>): value is Record<string
     && typeof value.create === 'function'
     && typeof value.setMode === 'function' && typeof value.update === 'function' && typeof value.save === 'function'
     && typeof value.rename === 'function'
+    && typeof value.move === 'function'
     && typeof value.close === 'function' && typeof value.retry === 'function'
     && typeof value.hooks === 'object' && value.hooks !== null
 }
@@ -50,6 +51,7 @@ describe('real Loader composition', () => {
       list: vi.fn(),
       createText: vi.fn(),
       deleteText: vi.fn(),
+      moveText: vi.fn(),
       readBytes: vi.fn(async () => ({ ok: true as const, value: {
         absolutePath: '/work/wiki/guide.md', version: 'v1', bytes: 8,
         offset: 0, data: encoder.encode('# Guide\n'), eof: true,

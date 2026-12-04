@@ -46,7 +46,14 @@ This file records issues deliberately skipped so they do not block the next inde
 
 ## B-007 — Repository-wide lint finds pre-existing Agent preset assertions
 
-- Observed: `pnpm run lint` reports nine `typescript(no-unnecessary-type-assertion)` findings in `packages/client/ui-agent-preset/tests/agent-preset-panel.client.spec.tsx`; that file is unchanged by the Knowledge Images feature. Focused type-aware lint over every changed TypeScript and TSX source/test file passes.
-- Impact: Knowledge Images has green focused lint, typecheck, package coverage and the complete GUI inventory, but the repository-wide lint aggregate is not green on this checkout.
+- Observed: `pnpm run lint` reports nine `typescript(no-unnecessary-type-assertion)` findings in `packages/client/ui-agent-preset/tests/agent-preset-panel.client.spec.tsx`; that file is unchanged by the current Knowledge features. Focused type-aware lint over every changed TypeScript and TSX source/test file passes.
+- Impact: the current Knowledge features have green focused lint, typecheck, package coverage and the complete GUI inventory, but the repository-wide lint aggregate is not green on this checkout.
 - Why deferred: removing assertions in an unrelated Agent preset test would mix an independent cleanup into the feature commit and violate the task-scoped commit boundary.
 - Acceptance: remove only the redundant assertions, run the focused Agent preset suite, then rerun `pnpm run lint` and confirm the repository-wide aggregate passes.
+
+## B-008 — Client domain graph has an unbaselined repository backlog
+
+- Observed: `pnpm run verify-client-domain-graph` reports 139 cross-domain import violations in existing Client packages such as `ui-primitives`, `ui-dockkit`, `ui-sidebar-browser`, and `ui-sidebar-documentpreview`. None of the reported paths belongs to the Knowledge move, Workspace files, or reusable file-tree changes.
+- Impact: package dependency policy and Client package-mode checks pass, and focused type-aware lint covers every changed TypeScript and TSX file, but this optional repository-wide topology check is not green on the current upstream checkout.
+- Why deferred: repairing 139 unrelated package boundaries would mix a repository architecture migration into one independently verifiable Knowledge feature and would require separate ownership decisions for each domain contract.
+- Acceptance: establish an accepted baseline or migrate every reported import behind its owning package contract, then rerun `pnpm run verify-client-domain-graph` with zero unclassified violations.

@@ -3,23 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/api/workspace-files/README.md
 /:
-  en: 111daf5d60004e94
-  zh: 2e0ff5baff223077
+  en: 5112a0de3dd68a60
+  zh: acf59b0702035d9c
 /deepseek-ai-dsh-api-workspace-files:
   en: d2885c72d12d9924
   zh: e111f03d02383229
 /deepseek-ai-dsh-api-workspace-files/summary:
-  en: 9e625c5a2e5a6a52
-  zh: 8a60ac3f39f26cd1
+  en: c5d49acd35398a15
+  zh: 0ad3c889c3c221bd
 /deepseek-ai-dsh-api-workspace-files/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-api-workspace-files/use-this-package:
-  en: 94937639d0315adf
-  zh: 08f9ae57d02577f9
+  en: 0c2c966f169cfecd
+  zh: a5d7fa8a22884948
 /deepseek-ai-dsh-api-workspace-files/use-this-package/addressing-and-paths:
-  en: d73430c2161beb7e
-  zh: 944ebee811cd1e8e
+  en: e2ab7e6bde3248ea
+  zh: db6c80b29d9dd770
 /deepseek-ai-dsh-api-workspace-files/use-this-package/pages:
   en: 9cd68b8be3390c80
   zh: 26049ce447f00452
@@ -38,6 +38,9 @@
 /deepseek-ai-dsh-api-workspace-files/use-this-package/guarded-text-rename:
   en: 6cfa93935b273288
   zh: 626c1544ac953f59
+/deepseek-ai-dsh-api-workspace-files/use-this-package/guarded-text-move:
+  en: 2cd4fcaae21d71db
+  zh: 073d513b4b25de7a
 /deepseek-ai-dsh-api-workspace-files/use-this-package/file-read-and-directory-checks:
   en: ad31392bbb93729b
   zh: 2d109b34f29848b7
@@ -51,8 +54,8 @@
   en: 2a0f71b95e89b8ae
   zh: 8a85c6783188c5ba
 /deepseek-ai-dsh-api-workspace-files/use-this-package/failures:
-  en: 6656f89d669e3664
-  zh: 2d15c61f73a0fadc
+  en: 45d3cedaa9dfda74
+  zh: 3fa8563a9f609057
 /deepseek-ai-dsh-api-workspace-files/use-this-package/client-file-resources:
   en: a65379b33d6b922d
   zh: 2925cac40d157243
@@ -63,8 +66,8 @@
   en: 7be0a2f52f44b0e3
   zh: 472f4dbdbb8b914c
 /deepseek-ai-dsh-api-workspace-files/understand-the-implementation/source-map:
-  en: d17e089d154c7424
-  zh: 2949b447b57f082f
+  en: c387c15d9f9849b9
+  zh: c386a3c8b2a4a428
 /deepseek-ai-dsh-api-workspace-files/further-exploration:
   en: 71f00fb919d12181
   zh: 1e3819cd90dfca31
@@ -75,8 +78,8 @@
   en: ca75c51c89c2c9b0
   zh: 03126f3b1aac5859
 /deepseek-ai-dsh-api-workspace-files/known-limitations-and-deferred-work:
-  en: c55ef9b0da15ede3
-  zh: 3d42ff67279fa4ab
+  en: bb72a59b071acf03
+  zh: 92b24ababd33b3c5
 /deepseek-ai-dsh-api-workspace-files/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

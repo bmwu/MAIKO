@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-api-workspace-files",
-  "description": "Workspace file service and Client resource provider: bounded reads, guarded text creation, replacement, rename and permanent deletion, directory listing, and live metadata over the workspaceFiles Remote namespace",
+  "description": "Workspace file service and Client resource provider: bounded reads, guarded text creation, replacement, rename, move and permanent deletion, directory listing, and live metadata over the workspaceFiles Remote namespace",
   "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"

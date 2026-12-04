@@ -1,5 +1,5 @@
 ---
-description: "面向 Web GUI 的工作区文件服务：有界文件读取、受保护的文本新建、替换、重命名与永久删除、按目标监听文件系统变化，以及工作区根内的目录列举和搜索。"
+description: "面向 Web GUI 的工作区文件服务：有界文件读取、受保护的文本新建、替换、重命名、跨目录移动与永久删除、按目标监听文件系统变化，以及工作区根内的目录列举和搜索。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在 Web Client 中预览 Session 可读文件，并安全新建、替换、重命名或永久删除工作区 UTF-8 文件。服务可读取文本分页、字节窗口或完整文件，解析关联路径，报告元数据，跟随文件或目录直接子项的变化，并按名称或相对路径搜索条目。受保护新建只发布到不存在的路径；受保护替换、同目录重命名与删除要求提供 `read` 或 `stat` 返回的版本。变更都限制在 Session 工作区内。文件读取和文件监听可指向工作区外路径；目录列举、目录监听、搜索与变更均从工作区根出发，其中列举可以跟随解析到工作区外的链接。
+预览 Session 可读文件，并安全新建、替换、重命名、移动或永久删除工作区 UTF-8 文件。服务读取文本分页与字节窗口、解析关联路径、报告元数据、监听直接变化，并按名称或相对路径搜索。受保护的变更使用观察版本且不覆盖已有目标；移动关闭的目录树条目时使用 Host 刚检查到的当前版本。所有变更都限制在 Session 工作区内。文件读取与文件监听可指向工作区外路径；目录列举、目录监听、搜索和变更仍从工作区根出发，但列举可跟随解析到工作区外的链接。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-把本包与 `dsh-fs`、`dsh-sandbox-policy`、Session store 和 Typert Gateway 一起挂载；bundle 把它紧随 Session Controller 之后挂载。每个方法都在线路上携带 Session 身份，Client 调用 `remote.workspaceFiles.read(sessionId, path, range, signal)`、`stat(sessionId, path, signal)`、`createText(sessionId, path, request, signal)`、`writeText(sessionId, path, request, signal)`、`renameText(sessionId, path, request, signal)`、`deleteText(sessionId, path, request, signal)`、`readBytes(sessionId, path, options, signal)`、`list(sessionId, path, signal)`、`search(sessionId, request, signal)` 或 `changes(sessionId, path, signal)`，从不自己指定根。Host 对 live Session 使用沙箱策略解析出的工作区根，cold Session 则读取持久化 header 旁投影缓存中记录的目录，再回退到 header 目录；它不会激活 Agent、读取事件正文或借用父 Session 的根。`workspaceFiles.scopeOf(sessionId, signal)` 把这一解析提供给打开同一种 `session/<id>/<path>` 地址的其他 Host 服务。live 操作不要求挂载 Session persistence；未挂载时 cold Session 无法解析，Gateway 返回 `gateway/lookup-not-found`。
+把本包与 `dsh-fs`、`dsh-sandbox-policy`、Session store 和 Typert Gateway 一起挂载；bundle 把它紧随 Session Controller 之后挂载。每个方法都在线路上携带 Session 身份，Client 调用 `remote.workspaceFiles.read(sessionId, path, range, signal)`、`stat(sessionId, path, signal)`、`createText(sessionId, path, request, signal)`、`writeText(sessionId, path, request, signal)`、`renameText(sessionId, path, request, signal)`、`moveText(sessionId, path, request, signal)`、`deleteText(sessionId, path, request, signal)`、`readBytes(sessionId, path, options, signal)`、`list(sessionId, path, signal)`、`search(sessionId, request, signal)` 或 `changes(sessionId, path, signal)`，从不自己指定根。Host 对 live Session 使用沙箱策略解析出的工作区根，cold Session 则读取持久化 header 旁投影缓存中记录的目录，再回退到 header 目录；它不会激活 Agent、读取事件正文或借用父 Session 的根。`workspaceFiles.scopeOf(sessionId, signal)` 把这一解析提供给打开同一种 `session/<id>/<path>` 地址的其他 Host 服务。live 操作不要求挂载 Session persistence；未挂载时 cold Session 无法解析，Gateway 返回 `gateway/lookup-not-found`。
 
 | 方法 | 返回 | 用途 |
 |---|---|---|
@@ -34,6 +34,7 @@ kind: "package-reference"
 | `createText(path, { text })` | `WorkspaceFileCreateResult` = stat + `{ operation: 'create' }` | 仅在路径不存在时原子新建工作区内 UTF-8 文件 |
 | `writeText(path, { text, version })` | `WorkspaceFileWriteResult` = stat + `{ operation: 'update' }` | 仅当观察到的版本仍为当前版本时，原子替换工作区内已存在的文本文件 |
 | `renameText(path, { name, version })` | `WorkspaceFileRenameResult` = stat + `{ operation: 'rename', previousAbsolutePath }` | 仅当同目录目标不存在时，重命名已观察的普通文件 |
+| `moveText(path, { directory, version? })` | `WorkspaceFileMoveResult` = stat + `{ operation: 'move', previousAbsolutePath }` | 保留文件名，把普通文件移动到工作区内已存在的目录 |
 | `deleteText(path, { version })` | `WorkspaceFileDeleteResult { operation: 'delete', absolutePath }` | 只永久删除工作区内已观察的普通文件 |
 | `readBytes(path, { range?, baseFile? })` | `WorkspaceFileBytes` = stat + `{ offset, data, eof }` | 以 `Uint8Array` 返回完整文件或有界字节范围；可从另一个文件所在目录解析目标 |
 | `list(path)` | `WorkspaceDirectoryListing { path, entries, truncated }` | 一个目录的直接子项 |
@@ -42,7 +43,7 @@ kind: "package-reference"
 
 ### 寻址与路径
 
-`read`、`readBytes`、`stat`、`writeText`、`renameText` 与 `deleteText` 接受绝对路径或相对于所选 Session 工作区根的路径。组合文件系统决定路径是否可读；本服务不额外要求文件读取限定于工作区。变更始终要求目标位于工作区内。`renameText` 接受文件名而不是路径，并从规范源路径派生同级目标。`readBytes` 携带 `options.baseFile` 时，从基准文件所在目录解析相对目标 `path`，基准文件或目标文件位于工作区外时同样适用。基准文件本身接受绝对路径或工作区相对路径。两个文件执行相同的普通文件检查；目标为空、绝对路径、URL 或含 NUL 时拒绝。文件结果报告文件系统执行环境中的绝对路径。`list` 接受通过“文件读取与目录检查”一节所述工作区检查的目录，并以相对于该根的路径报告它。`changes` 使用相同的路径解析：文件监听沿用文件读取权限，目录监听通过同一工作区检查。
+`read`、`readBytes`、`stat`、`writeText`、`renameText`、`moveText` 与 `deleteText` 接受绝对路径或相对于所选 Session 工作区根的路径。组合文件系统决定路径是否可读；本服务不额外要求文件读取限定于工作区。变更始终要求目标位于工作区内。`renameText` 接受文件名而不是路径，并从规范源路径派生同级目标。`moveText` 接受工作区相对的已有目录并保留源文件名。`readBytes` 携带 `options.baseFile` 时，从基准文件所在目录解析相对目标 `path`，基准文件或目标文件位于工作区外时同样适用。基准文件本身接受绝对路径或工作区相对路径。两个文件执行相同的普通文件检查；目标为空、绝对路径、URL 或含 NUL 时拒绝。文件结果报告文件系统执行环境中的绝对路径。`list` 接受通过“文件读取与目录检查”一节所述工作区检查的目录，并以相对于该根的路径报告它。`changes` 使用相同的路径解析：文件监听沿用文件读取权限，目录监听通过同一工作区检查。
 
 ### 分页
 
@@ -71,6 +72,12 @@ kind: "package-reference"
 `renameText(path, { name, version })` 只修改已观察普通文件的末级名称。它裁剪 `name`，拒绝空名称、路径分隔符、NUL、`.` 与 `..`，在规范源目录内派生目标，并把任何已有同级条目拒绝为 `workspace-file/already-exists`。源与目标都必须留在 Session 工作区内。源版本使用与 `writeText` 相同的不透明比较并交换保护；名称与当前文件名完全相同时执行受保护空操作。
 
 文件系统在同一个双路径锁内先发布不存在的目标，再删除源文件。这两个效果不是一次原子重命名。目标发布成功但源删除失败时，服务返回带两个路径的 `workspace-file/rename-incomplete`；调用方必须假设两个文件都可能存在，不能把操作展示为完成。只改变大小写且解析到同一文件系统目标的名称会报告为目标已存在。服务不强制 vault 范围文件名唯一，也不重写 Markdown 链接。
+
+### 受保护的文本移动
+
+`moveText(path, { directory, version? })` 保留源文件的 basename，并把目标指向一个已有的工作区相对目录；空目录表示工作区根。源、目录与目标都必须解析在 Session 工作区内，目标必须不存在，末端链接不能充当目录目标。已打开的编辑器会先保存脏草稿，再提供观察版本。关闭的目录树条目省略版本，由 Host 使用文件系统移动前刚检查到的版本保护操作。
+
+与重命名相同，目标发布与源删除是在文件系统规范双路径锁下完成的两个效果。源文件残留时返回 `workspace-file/move-incomplete`；其他失败继续按版本过期、不存在、类型错误、目标占用或 `workspace-file/move-failed` 分类。同目录请求是受保护空操作。
 
 ### 文件读取与目录检查
 
@@ -107,7 +114,7 @@ kind: "package-reference"
 
 ### 失败
 
-每种失败都是一个带类型化 details 的 `RemoteError` 代码，声明于 [`src/types.ts`](src/types.ts)：`workspace-file/not-found`、`workspace-file/outside-workspace`（目录列举、监听或变更）、`workspace-file/watch-unsupported`（监听初始化失败）、`workspace-file/too-large`（带 `limit`，即适用的页、窗口、完整文件或变更上限）、`workspace-file/not-text`、`workspace-file/not-regular-file`（`kind` 为 `directory`、`symlink` 或 `other`）、`workspace-file/not-directory`（`kind` 为 `file`、`symlink` 或 `other`）、`workspace-file/stale-version`、`workspace-file/already-exists`、`workspace-file/rename-incomplete`、`workspace-file/rename-failed`、`workspace-file/delete-failed` 以及 `workspace-file/write-failed`。调用方按代码分支，绝不按消息文本。
+每种失败都是一个带类型化 details 的 `RemoteError` 代码，声明于 [`src/types.ts`](src/types.ts)：`workspace-file/not-found`、`workspace-file/outside-workspace`（目录列举、监听或变更）、`workspace-file/watch-unsupported`（监听初始化失败）、`workspace-file/too-large`（带 `limit`，即适用的页、窗口、完整文件或变更上限）、`workspace-file/not-text`、`workspace-file/not-regular-file`（`kind` 为 `directory`、`symlink` 或 `other`）、`workspace-file/not-directory`（`kind` 为 `file`、`symlink` 或 `other`）、`workspace-file/stale-version`、`workspace-file/already-exists`、`workspace-file/rename-incomplete`、`workspace-file/rename-failed`、`workspace-file/move-incomplete`、`workspace-file/move-failed`、`workspace-file/delete-failed` 以及 `workspace-file/write-failed`。调用方按代码分支，绝不按消息文本。
 
 ### Client 文件资源
 
@@ -139,7 +146,7 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `WorkspaceFiles`：`workspaceFiles` 服务与 Remote 命名空间、`Config`、路径检查、切页器、`read`、`readBytes`、`createText`、`writeText`、`renameText`、`deleteText`、`stat`、`list`、`search` |
+| [`src/index.ts`](src/index.ts) | `WorkspaceFiles`：`workspaceFiles` 服务与 Remote 命名空间、`Config`、路径检查、切页器、`read`、`readBytes`、`createText`、`writeText`、`renameText`、`moveText`、`deleteText`、`stat`、`list`、`search` |
 | [`src/search.ts`](src/search.ts) | rg 参数、文件祖先推导、排序与有界搜索 |
 | [`src/changes.ts`](src/changes.ts) | `WorkspaceChangeFeed`：目标监听、匹配的 `fs/observed` 通知与每代流各自的队列 |
 | [`src/descent.ts`](src/descent.ts) | `workspaceDescent`：后端对目录的写法是否等于根的写法后接子项名称 |
@@ -181,7 +188,7 @@ Typert 生成 `./typert` 与 `./remote` 暴露的 Host 与 Client Remote 产物�
 - **提供方监听支持**——包括 SSH 在内的不支持后端报告 `watch-unsupported`；普通读取与手动刷新仍可用，不轮询外部变化。
 - **Linux 父目录重建**——父目录删除并重建后的自动监听恢复仍延期，见 [fs-local](../../fs/fs-local/README.zh.md)。
 - **目录从工作区根出发**——目录列举与监听只能经工作区根下的链接到达 Session 工作区外的目录；文件读取与监听沿用文件系统后端的读取权限。
-- **变更范围较窄**——本包提供受保护的文本新建、替换、同目录重命名与单文件永久删除。跨目录移动、目录删除、回收站恢复与附件写入仍在本包范围之外。
+- **变更范围较窄**——本包提供受保护的文本新建、替换、单文件重命名或跨目录移动，以及单文件永久删除。目录树移动、目录删除、回收站恢复与附件写入仍在本包范围之外。
 - **不检测链接成环**——指回自身某个祖先的目录链接在每一层都会再次列出，无论它位于工作区内还是经离开工作区的链接到达。每次 `list` 调用只返回一层，每个目录监听只覆盖一层，因此没有调用会递归；路径中的链接数超过平台在一条路径内解析的上限时，以文件系统后端的错误失败。
 - **没有总行数**——页只报告 `eof`，不报告后面还有多少行；需要总数的消费方要翻到末尾或按 `bytes` 估算。
 - **超长单行没有页**——超过 `maxBytes` 的单行在包含它的每个窗口都以 `too-large` 失败，因为页按行而非按字节切。

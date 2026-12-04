@@ -92,6 +92,14 @@ export interface WorkspaceFileRenameRequest {
   readonly version: string
 }
 
+/** Cross-directory move guarded by an optional version observed by an open editor. */
+export interface WorkspaceFileMoveRequest {
+  /** Existing workspace-relative destination directory; empty selects the workspace root. */
+  readonly directory: string
+  /** Opaque observed source version. Omit when moving a closed tree item. */
+  readonly version?: string
+}
+
 /** Metadata of a file after a successful guarded creation. */
 export interface WorkspaceFileCreateResult extends WorkspaceFileStat {
   /** Guarded creation publishes only when no entry already owns the path. */
@@ -117,6 +125,14 @@ export interface WorkspaceFileRenameResult extends WorkspaceFileStat {
   /** A guarded rename publishes at an absent sibling path and removes the observed source. */
   readonly operation: 'rename'
   /** Canonical source path before the rename. */
+  readonly previousAbsolutePath: string
+}
+
+/** Metadata of a file after a successful guarded cross-directory move. */
+export interface WorkspaceFileMoveResult extends WorkspaceFileStat {
+  /** A guarded move publishes at an absent destination and removes the source. */
+  readonly operation: 'move'
+  /** Canonical source path before the move. */
   readonly previousAbsolutePath: string
 }
 
@@ -295,6 +311,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'workspace-file/rename-incomplete': { readonly path: string; readonly destination: string }
     /** The filesystem refused an otherwise valid guarded rename before publishing a complete result. */
     'workspace-file/rename-failed': { readonly path: string; readonly destination: string }
+    /** The move destination was published but the source could not be removed. */
+    'workspace-file/move-incomplete': { readonly path: string; readonly destination: string }
+    /** The filesystem refused an otherwise valid guarded move. */
+    'workspace-file/move-failed': { readonly path: string; readonly destination: string }
     /** The filesystem refused an otherwise valid guarded permanent removal. */
     'workspace-file/delete-failed': { readonly path: string }
     /** The filesystem refused an otherwise valid guarded replacement. */

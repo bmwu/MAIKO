@@ -94,7 +94,7 @@ kind: "package-reference"
 
 拥有第二棵工作区目录树的调用方可以请求 Workspace files API 的运行时辅助项 `createDirectoryWatch` 与 `DirectoryNode`。`createDirectoryWatch(remote)` 把 `workspaceFiles.changes` 转为可取消的 `ready`/`change` 流；`DirectoryNode` 持有对应监听、合并重复读取、恢复指定后代，并关闭已移除或折叠的子树。调用方仍拥有列举、可见状态、展开偏好、错误和渲染；应复用这些 API 生命周期工具，而不是复制 Files 页面的私有 store 或从该功能插件导入运行时值。
 
-`FileTreeInput` 携带 `root`、扁平 `entries`、`expanded`、`onToggle(entry, expanded)` 和 `onOpen(entry)`。可选的 `directories` 按键提供加载、本地化失败和截断状态，并通过 `omitted` 决定没有绘制条目的目录显示什么：`hidden` 说明其隐藏条目未显示，`unmatched` 用于搜索匹配这类选取结果，什么也不显示。可选的 `highlight` 在名称中标出其文字的每次出现，不区分大小写；`current` 与 `currentRef` 标记并提供当前文件按钮。`canOpen(entry)` 可以拒绝打开文件而不禁用其附件。`rowTriggerProps(entry, kind)` 为文件夹行和可打开的文件行提供右键菜单处理器。Factory 通过 files locale 拥有加载、空目录、截断与不可用文案；调用方负责数据访问、展开、打开、祖先定位和滚动。
+`FileTreeInput` 携带 `root`、扁平 `entries`、`expanded`、`onToggle(entry, expanded)` 和 `onOpen(entry)`。可选的 `directories` 按键提供加载、本地化失败和截断状态，并通过 `omitted` 决定没有绘制条目的目录显示什么：`hidden` 说明其隐藏条目未显示，`unmatched` 用于搜索匹配这类选取结果，什么也不显示。可选的 `highlight` 在名称中标出其文字的每次出现，不区分大小写；`current` 与 `currentRef` 标记并提供当前文件按钮。`canOpen(entry)` 可以拒绝打开文件而不禁用其附件。`rowTriggerProps(entry, kind)` 为文件夹行和可打开的文件行提供右键菜单处理器。`rowProps(entry, kind)` 与 `rootProps` 把调用方拥有的语义 HTML 属性传到条目外层和根列表，同时保留目录树类名与身份属性；调用方无需复制目录树即可组合拖放。Factory 通过 files locale 拥有加载、空目录、截断与不可用文案；调用方负责数据访问、展开、打开、祖先定位、滚动和可选行交互。
 
 `TreeEntry` 为 `{ path, name, meta?: { kind?, hidden?, size? } }`。只有 `/` 分隔层级；父级是最后一个 `/` 前的部分，没有 `/` 时为 `root`。名字保持调用方传入的值；重复路径保留首个条目。根键条目被忽略，包括空根。缺少的中间目录只补一次，显式条目优先。省略 kind 时，路径下有条目则为目录，否则为文件。隐藏行用弱化文字颜色显示，不过滤；大小不显示。只有可见层排序，目录优先，再按名字的自然顺序、不区分大小写排列；各层保留排序缓存，直到名字或目录类型变化。
 

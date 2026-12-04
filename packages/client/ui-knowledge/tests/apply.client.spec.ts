@@ -26,7 +26,8 @@ it('registers the icon, Session tree and main editor over one controller and rem
     }),
   }
   const workspaceFiles = {
-    createText: vi.fn(), deleteText: vi.fn(), readBytes: vi.fn(), renameText: vi.fn(), writeText: vi.fn(), list: vi.fn(), changes: vi.fn(),
+    createText: vi.fn(), deleteText: vi.fn(), moveText: vi.fn(), readBytes: vi.fn(),
+    renameText: vi.fn(), writeText: vi.fn(), list: vi.fn(), changes: vi.fn(),
   }
   ctx.provide('slots', slots as never)
   ctx.provide('locale', locale as never)
@@ -40,11 +41,19 @@ it('registers the icon, Session tree and main editor over one controller and rem
     ['sidebar.panel.context', 'knowledge', KnowledgeContext],
   ])
   expect(dictionaries.get('knowledge')).toEqual({ zh, en, ja, es, fr, de, ru, pt })
-  const main = registered[0]!.options.inject as () => { hooks: object; open: unknown; create: unknown }
-  const tree = registered[2]!.options.inject as () => { hooks: object; open: unknown; create: unknown; files: unknown; watch: unknown }
+  const main = registered[0]!.options.inject as () => { hooks: object; open: unknown; create: unknown; move: unknown }
+  const tree = registered[2]!.options.inject as () => {
+    hooks: object
+    open: unknown
+    create: unknown
+    move: unknown
+    files: unknown
+    watch: unknown
+  }
   expect(tree().hooks).toBe(main().hooks)
   expect(tree().open).toBe(main().open)
   expect(tree().create).toBe(main().create)
+  expect(tree().move).toBe(main().move)
   expect(tree().files).toBe(workspaceFiles)
   expect(tree().watch).toEqual(expect.any(Function))
   const label = registered[1]!.options.label as () => string

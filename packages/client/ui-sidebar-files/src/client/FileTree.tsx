@@ -9,7 +9,7 @@
  * query to highlight, it marks each occurrence of the query inside a name.
  */
 import { memo, useMemo } from 'react'
-import type { ReactNode } from 'react'
+import type { HTMLAttributes, ReactNode } from 'react'
 import clsx from 'clsx'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ContextMenuTriggerProps } from '@deepseek-ai/dsh-client-ui-context-menu/client'
@@ -109,6 +109,13 @@ export interface FileTreeInput {
    * @returns the handlers spread onto the row's button.
    */
   readonly rowTriggerProps?: ((entry: TreeEntry, kind: 'file' | 'directory') => ContextMenuTriggerProps) | undefined
+  /**
+   * Optional semantic props for an entry's outer row, such as HTML drag/drop handlers.
+   * The tree retains its own class and data attributes; the caller owns the interaction.
+   */
+  readonly rowProps?: ((entry: TreeEntry, kind: TreeEntryKind) => HTMLAttributes<HTMLLIElement>) | undefined
+  /** Optional semantic props for the root level, for interactions such as dropping into the tree root. */
+  readonly rootProps?: HTMLAttributes<HTMLUListElement> | undefined
 }
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -220,12 +227,13 @@ function Name({ name, highlight }: { name: string; highlight: string | undefined
 function Entry({ node, tree }: { node: TreeNode; tree: TreeContext }): ReactNode {
   const { input, Accessory } = tree
   const { entry, kind } = node
+  const { className: rowClassName, ...rowProps } = input.rowProps?.(entry, kind) ?? {}
   const hidden = entry.meta?.hidden === true && css.hidden
   const label = <Name name={entry.name} highlight={input.highlight} />
   if (kind === 'directory') {
     const expanded = tree.expanded.has(entry.path)
     return (
-      <li className={css.item} data-files-entry="directory" data-files-path={entry.path}>
+      <li {...rowProps} className={clsx(css.item, rowClassName)} data-files-entry="directory" data-files-path={entry.path}>
         <div className={css.row}>
           <button type="button" className={clsx(css.action, hidden)} aria-expanded={expanded} onClick={() => { input.onToggle(entry, !expanded) }}
             {...input.rowTriggerProps?.(entry, 'directory')}>
@@ -241,7 +249,7 @@ function Entry({ node, tree }: { node: TreeNode; tree: TreeContext }): ReactNode
   if (kind === 'file' && input.canOpen?.(entry) !== false) {
     const current = entry.path === input.current
     return (
-      <li className={css.item} data-files-entry="file" data-files-path={entry.path}>
+      <li {...rowProps} className={clsx(css.item, rowClassName)} data-files-entry="file" data-files-path={entry.path}>
         <div className={clsx(css.row, current && css.current)}>
           <button type="button" className={clsx(css.action, hidden)} aria-current={current || undefined}
             ref={current ? input.currentRef : undefined}
@@ -258,7 +266,7 @@ function Entry({ node, tree }: { node: TreeNode; tree: TreeContext }): ReactNode
   // A file the caller refuses is listed like anything else that does not open.
   const file = kind === 'file'
   return (
-    <li className={css.item} data-files-entry={kind} data-files-path={entry.path}>
+    <li {...rowProps} className={clsx(css.item, rowClassName)} data-files-entry={kind} data-files-path={entry.path}>
       <div className={clsx(css.row, css.inactive)}>
         <span className={clsx(css.action, hidden, css.other)} aria-disabled="true" title={tree.t(file ? 'entry.noViewer' : 'entry.other')}>
           {file && <FileTypeIcon kind={classifyFileType(entry.name)} size={16} className={css.fileIcon} />}
@@ -308,7 +316,8 @@ function FileTreeView({ t, useFactorySlot, ...input }: FactoryComponentPropsOf<'
   const levels = useMemo(() => levelsOf(input.entries, input.root), [input.entries, input.root])
   const expanded = useMemo(() => new Set(input.expanded), [input.expanded])
   const tree: TreeContext = { levels, expanded, input, t, Accessory }
-  return <ul className={css.level}><Level path={input.root} tree={tree} /></ul>
+  const { className: rootClassName, ...rootProps } = input.rootProps ?? {}
+  return <ul {...rootProps} className={clsx(css.level, rootClassName)}><Level path={input.root} tree={tree} /></ul>
 }
 
 /**

@@ -5862,6 +5862,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'metadata for the renamed destination, or current metadata for an exact-name no-op.',
       },
       {
+        signature: '@Remote async moveText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileMoveRequest, signal: AbortSignal, ): Promise<WorkspaceFileMoveResult>',
+        description: 'Move one regular workspace file to an existing directory while preserving its filename. An open editor may supply its observed version; a closed tree item is guarded by the version inspected immediately before the move. Source, directory and destination must all resolve inside the Session workspace, and an occupied destination is preserved.',
+        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'existing absolute path or path relative to the workspace root.' }, { name: 'request', description: 'destination workspace directory and optional observed source version.' }, { name: 'signal', description: 'caller cancellation, honored before destination publication.' }],
+        returns: 'metadata for the moved destination, or current metadata for a same-directory no-op.',
+      },
+      {
         signature: '@Remote async list(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceDirectoryListing>',
         description: 'List the direct children of one directory of the Session\'s workspace: one that resolves inside the workspace root, or one whose path, as the backend spells it before following links, descends from the root by child names through a link that resolves outside it.',
         parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'workspace path, absolute or relative to the workspace root.' }, { name: 'signal', description: 'caller cancellation.' }],
@@ -13060,6 +13066,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceFileDiff',
     declaration: 'export type WorkspaceFileDiff = {\n    kind: \'text\';\n    path: string;\n    display: string;\n    before: boolean;\n    after: boolean;\n    hunks: WorkspaceDiffHunk[];\n    coarse: boolean;\n} | {\n    kind: \'binary\';\n    path: string;\n    display: string;\n} | {\n    kind: \'oversized\';\n    path: string;\n    display: string;\n};',
+  },
+  {
+    name: 'WorkspaceFileMoveRequest',
+    declaration: 'export interface WorkspaceFileMoveRequest {\n    readonly directory: string;\n    readonly version?: string;\n}',
+  },
+  {
+    name: 'WorkspaceFileMoveResult',
+    declaration: 'export interface WorkspaceFileMoveResult extends WorkspaceFileStat {\n    readonly operation: \'move\';\n    readonly previousAbsolutePath: string;\n}',
   },
   {
     name: 'WorkspaceFileRange',

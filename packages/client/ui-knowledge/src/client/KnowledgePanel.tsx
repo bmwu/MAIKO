@@ -31,6 +31,14 @@ function deleteFailureText(failure: KnowledgeFailure, t: KnowledgePanelProps['t'
   return t('deleteFailed', { message: failure.message })
 }
 
+function moveFailureText(failure: KnowledgeFailure, t: KnowledgePanelProps['t']): string {
+  if (failure.code === 'workspace-file/already-exists') return t('moveExists')
+  if (failure.code === 'workspace-file/stale-version') return t('stale')
+  if (failure.code === 'workspace-file/move-incomplete') return t('moveIncomplete')
+  if (failure.code === 'knowledge/move-tab-open') return t('moveTabOpen')
+  return t('moveFailed', { message: failure.message })
+}
+
 function KnowledgePreview({ tab, t }: Pick<KnowledgePanelProps, 't'> & { readonly tab: KnowledgeTab }): ReactNode {
   const labels = useMemo<MarkdownLabels>(() => ({
     code: {
@@ -83,13 +91,13 @@ export function KnowledgePanel({
     }
   }, [deleteId, deleteTarget])
   const cancelRename = (): void => {
-    if (active?.renaming || active?.deleting) return
+    if (active?.renaming || active?.moving || active?.deleting) return
     setRenameId(undefined)
     setRenameInputFailure(undefined)
     renameSubmitting.current = false
   }
   const beginRename = (tab: KnowledgeTab): void => {
-    if (tab.saving || tab.renaming || tab.deleting) return
+    if (tab.saving || tab.renaming || tab.moving || tab.deleting) return
     setRenameId(tab.id)
     setRenameValue(renameBase(tab.title))
     setRenameInputFailure(undefined)
@@ -141,7 +149,7 @@ export function KnowledgePanel({
             {dirty(tab) && <span className={css.dirty} aria-label={t('unsaved')}>●</span>}
           </button>
           <button type="button" className={css.close} aria-label={t('closeTab', { title: tab.title })}
-            disabled={tab.deleting}
+            disabled={tab.moving || tab.deleting}
             onClick={(event) => { closeTab(event, tab) }}><IconCloseOutlineRegular size={13} /></button>
         </div>)}
       </div>}
@@ -166,36 +174,41 @@ export function KnowledgePanel({
                 {renameInputFailure !== undefined && <span className={css.renameError} role="alert">{renameInputFailure}</span>}
               </span> : <span className={css.path} title={active.absolutePath}
                 onDoubleClick={() => { beginRename(active) }}>{active.path}</span>}
-              <button type="button" className={css.renameAction} disabled={active.saving || active.renaming || active.deleting}
+              <button type="button" className={css.renameAction} disabled={active.saving || active.renaming || active.moving || active.deleting}
                 onClick={() => { beginRename(active) }}>{t('rename')}</button>
               <button type="button" className={css.deleteAction}
-                disabled={active.saving || active.renaming || active.deleting || editingName}
+                disabled={active.saving || active.renaming || active.moving || active.deleting || editingName}
                 onClick={() => { beginDelete(active) }}>{t('deleteDocument')}</button>
               <span className={css.modes} role="group" aria-label={t('mode')}>
                 {(['edit', 'preview'] as const).map(mode => <button key={mode} type="button"
                   className={`${css.mode} ${active.mode === mode ? css.modeActive : ''}`}
-                  disabled={active.renaming || active.deleting} aria-pressed={active.mode === mode}
+                  disabled={active.renaming || active.moving || active.deleting} aria-pressed={active.mode === mode}
                   onClick={() => { setMode(active.id, mode) }}>
                   {t(mode)}
                 </button>)}
               </span>
-              <span className={active.saveFailure === undefined && active.renameFailure === undefined && active.deleteFailure === undefined
+              <span className={active.saveFailure === undefined && active.renameFailure === undefined
+                && active.moveFailure === undefined && active.deleteFailure === undefined
                 ? css.status : `${css.status} ${css.errorStatus}`}
-              {...(active.saveFailure === undefined && active.renameFailure === undefined && active.deleteFailure === undefined
+              {...(active.saveFailure === undefined && active.renameFailure === undefined
+                && active.moveFailure === undefined && active.deleteFailure === undefined
                 ? {} : { role: 'alert' as const })}>
                 {active.deleting ? t('deleting') : active.deleteFailure !== undefined ? deleteFailureText(active.deleteFailure, t)
-                  : active.renaming ? t('renaming') : active.renameFailure !== undefined ? renameFailureText(active.renameFailure, t)
-                    : active.saving ? t('saving') : active.saveFailure?.code === 'workspace-file/stale-version' ? t('stale')
-                      : active.saveFailure !== undefined ? t('writeFailed', { message: active.saveFailure.message })
-                        : dirty(active) ? t('unsaved') : t('saved')}
+                  : active.moving ? t('moving') : active.moveFailure !== undefined ? moveFailureText(active.moveFailure, t)
+                    : active.renaming ? t('renaming') : active.renameFailure !== undefined ? renameFailureText(active.renameFailure, t)
+                      : active.saving ? t('saving') : active.saveFailure?.code === 'workspace-file/stale-version' ? t('stale')
+                        : active.saveFailure !== undefined ? t('writeFailed', { message: active.saveFailure.message })
+                          : dirty(active) ? t('unsaved') : t('saved')}
               </span>
               <Button className={css.save} variant="primary" size="sm"
-                disabled={!dirty(active) || active.saving || active.renaming || active.deleting} onClick={() => { save(active.id) }}>
+                disabled={!dirty(active) || active.saving || active.renaming || active.moving || active.deleting}
+                onClick={() => { save(active.id) }}>
                 {active.saving ? t('saving') : t('save')}
               </Button>
             </div>
             {active.mode === 'edit'
-              ? <textarea autoFocus className={css.editor} value={active.text} disabled={active.renaming || active.deleting}
+              ? <textarea autoFocus className={css.editor} value={active.text}
+                disabled={active.renaming || active.moving || active.deleting}
                 aria-label={t('editorLabel', { title: active.title })}
                 spellCheck={false} onKeyDown={(event) => { shortcut(event, active) }}
                 onChange={(event) => { update(active.id, event.target.value) }} />

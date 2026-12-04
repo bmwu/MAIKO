@@ -24,6 +24,8 @@ export interface KnowledgeTab {
   saveFailure: KnowledgeFailure | undefined
   renaming: boolean
   renameFailure: KnowledgeFailure | undefined
+  moving: boolean
+  moveFailure: KnowledgeFailure | undefined
   deleting: boolean
   deleteFailure: KnowledgeFailure | undefined
 }
@@ -41,7 +43,7 @@ export interface KnowledgeState {
 }
 
 /** File operations the knowledge editor performs. */
-export type KnowledgeFilesRemote = Pick<ClientRemote['workspaceFiles'], 'createText' | 'deleteText' | 'readBytes' | 'renameText' | 'writeText'>
+export type KnowledgeFilesRemote = Pick<ClientRemote['workspaceFiles'], 'createText' | 'deleteText' | 'moveText' | 'readBytes' | 'renameText' | 'writeText'>
 
 /** Input from a Session-backed file tree. */
 export interface OpenKnowledgeDocument {
@@ -56,6 +58,12 @@ export interface CreateKnowledgeDocument extends OpenKnowledgeDocument {
   readonly text: string
 }
 
+/** Input for moving one Markdown document to an existing workspace directory. */
+export interface MoveKnowledgeDocument extends OpenKnowledgeDocument {
+  /** Workspace-relative destination directory; empty selects the workspace root. */
+  readonly directory: string
+}
+
 /** Business face injected into both knowledge components. */
 export interface KnowledgeInjected {
   readonly open: (input: OpenKnowledgeDocument) => void
@@ -65,6 +73,7 @@ export interface KnowledgeInjected {
   readonly update: (id: string, text: string) => void
   readonly save: (id: string) => void
   readonly rename: (id: string, name: string) => Promise<KnowledgeFailure | undefined>
+  readonly move: (input: MoveKnowledgeDocument) => Promise<KnowledgeFailure | undefined>
   readonly deleteDocument: (id: string) => Promise<KnowledgeFailure | undefined>
   readonly close: (id: string) => void
   readonly retry: (id: string) => void
@@ -153,6 +162,7 @@ export class KnowledgeController implements KnowledgeInjected {
   private readonly requests = new Map<string, AbortController>()
   private readonly createRequests = new Map<string, AbortController>()
   private readonly renameRequests = new Map<string, AbortController>()
+  private readonly moveRequests = new Map<string, AbortController>()
   private readonly deleteRequests = new Map<string, AbortController>()
 
   constructor(private readonly remote: KnowledgeFilesRemote) {}
@@ -164,7 +174,7 @@ export class KnowledgeController implements KnowledgeInjected {
   face(): KnowledgeInjected {
     return {
       open: this.open, create: this.create, select: this.select, setMode: this.setMode, update: this.update, save: this.save,
-      rename: this.rename, deleteDocument: this.deleteDocument,
+      rename: this.rename, move: this.move, deleteDocument: this.deleteDocument,
       close: this.close, retry: this.retry, hooks: this.hooks,
     }
   }
@@ -182,6 +192,7 @@ export class KnowledgeController implements KnowledgeInjected {
         id, sessionId: input.sessionId, path: input.path, absolutePath, title: titleOf(input.path),
         mode: 'edit', phase: 'loading', text: '', savedText: '', version: undefined, failure: undefined,
         saving: false, saveFailure: undefined, renaming: false, renameFailure: undefined,
+        moving: false, moveFailure: undefined,
         deleting: false, deleteFailure: undefined,
       })
       draft.activeId = id
@@ -206,7 +217,8 @@ export class KnowledgeController implements KnowledgeInjected {
           id, sessionId: input.sessionId, path: input.path, absolutePath, title: titleOf(input.path),
           mode: 'edit', phase: 'ready', text: input.text, savedText: input.text, version: result.value.version,
           failure: undefined, saving: false, saveFailure: undefined,
-          renaming: false, renameFailure: undefined, deleting: false, deleteFailure: undefined,
+          renaming: false, renameFailure: undefined, moving: false, moveFailure: undefined,
+          deleting: false, deleteFailure: undefined,
         })
         draft.activeId = id
       })
@@ -227,24 +239,25 @@ export class KnowledgeController implements KnowledgeInjected {
   setMode = (id: string, mode: KnowledgeTabMode): void => {
     this.state.update((draft) => {
       const tab = draft.tabs.find(candidate => candidate.id === id)
-      if (tab !== undefined && !tab.renaming && !tab.deleting) tab.mode = mode
+      if (tab !== undefined && !tab.renaming && !tab.moving && !tab.deleting) tab.mode = mode
     })
   }
 
   update = (id: string, text: string): void => {
     this.state.update((draft) => {
       const tab = draft.tabs.find(candidate => candidate.id === id)
-      if (tab?.phase !== 'ready' || tab.renaming || tab.deleting) return
+      if (tab?.phase !== 'ready' || tab.renaming || tab.moving || tab.deleting) return
       tab.text = text
       tab.saveFailure = undefined
       tab.renameFailure = undefined
+      tab.moveFailure = undefined
       tab.deleteFailure = undefined
     })
   }
 
   save = (id: string): void => {
     const tab = this.state.getSnapshot().tabs.find(candidate => candidate.id === id)
-    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.renaming || tab.deleting
+    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.renaming || tab.moving || tab.deleting
       || tab.text === tab.savedText) return
     const { sessionId, absolutePath, text, version } = tab
     this.state.update((draft) => {
@@ -272,7 +285,7 @@ export class KnowledgeController implements KnowledgeInjected {
 
   rename = async (id: string, name: string): Promise<KnowledgeFailure | undefined> => {
     const tab = this.state.getSnapshot().tabs.find(candidate => candidate.id === id)
-    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.renaming || tab.deleting) return undefined
+    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.renaming || tab.moving || tab.deleting) return undefined
     const nextAbsolutePath = replaceFileName(tab.absolutePath, name)
     const nextId = knowledgeTabId(tab.sessionId, nextAbsolutePath)
     if (nextId !== id && this.state.getSnapshot().tabs.some(candidate => candidate.id === nextId)) {
@@ -293,7 +306,8 @@ export class KnowledgeController implements KnowledgeInjected {
       const current = draft.tabs.find(candidate => candidate.id === id)
       /* v8 ignore next -- the tab was found above and this synchronous update precedes the first await. */
       if (current !== undefined) {
-        current.renaming = true; current.renameFailure = undefined; current.saveFailure = undefined; current.deleteFailure = undefined
+        current.renaming = true; current.renameFailure = undefined; current.moveFailure = undefined
+        current.saveFailure = undefined; current.deleteFailure = undefined
       }
     })
     try {
@@ -333,9 +347,86 @@ export class KnowledgeController implements KnowledgeInjected {
     }
   }
 
+  move = async (input: MoveKnowledgeDocument): Promise<KnowledgeFailure | undefined> => {
+    const absolutePath = resolveWorkspacePath(input.cwd, input.path)
+    const id = knowledgeTabId(input.sessionId, absolutePath)
+    const tab = this.state.getSnapshot().tabs.find(candidate => candidate.id === id)
+    if (tab !== undefined) {
+      if (tab.phase !== 'ready' || tab.saving || tab.renaming || tab.moving || tab.deleting) return undefined
+      if (tab.version === undefined) return undefined
+    }
+
+    const title = tab?.title ?? titleOf(input.path)
+    const nextPath = input.directory.length === 0 ? title : `${input.directory}/${title}`
+    const nextAbsolutePath = resolveWorkspacePath(input.cwd, nextPath)
+    const nextId = knowledgeTabId(input.sessionId, nextAbsolutePath)
+    if (nextId !== id && this.state.getSnapshot().tabs.some(candidate => candidate.id === nextId)) {
+      const failure = { code: 'knowledge/move-tab-open', message: 'the destination document is already open' }
+      if (tab !== undefined) this.state.update((draft) => {
+        const current = draft.tabs.find(candidate => candidate.id === id)
+        /* v8 ignore next -- the destination check found this tab synchronously and no callback runs before this update. */
+        if (current !== undefined) current.moveFailure = failure
+      })
+      return failure
+    }
+
+    const request = new AbortController()
+    this.moveRequests.get(id)?.abort()
+    this.moveRequests.set(id, request)
+    let version = tab?.version
+    if (tab !== undefined) this.state.update((draft) => {
+      const current = draft.tabs.find(candidate => candidate.id === id)
+      /* v8 ignore next -- the tab was found above and this update precedes the first await. */
+      if (current !== undefined) {
+        current.moving = true; current.moveFailure = undefined; current.saveFailure = undefined
+        current.renameFailure = undefined; current.deleteFailure = undefined
+      }
+    })
+    try {
+      if (tab !== undefined && tab.text !== tab.savedText) {
+        const saved = await this.remote.writeText(
+          input.sessionId, absolutePath, { text: tab.text, version: tab.version as string }, request.signal,
+        )
+        if (this.moveRequests.get(id) !== request) return undefined
+        if (!saved.ok) return this.failMove(id, failureOf(saved.error))
+        version = saved.value.version
+        this.state.update((draft) => {
+          const current = draft.tabs.find(candidate => candidate.id === id)
+          if (current !== undefined) { current.savedText = tab.text; current.version = version }
+        })
+      }
+      const result = await this.remote.moveText(
+        input.sessionId,
+        absolutePath,
+        { directory: input.directory, ...(version === undefined ? {} : { version }) },
+        request.signal,
+      )
+      if (this.moveRequests.get(id) !== request) return undefined
+      if (!result.ok) return this.failMove(id, failureOf(result.error))
+      if (tab !== undefined) this.state.update((draft) => {
+        const current = draft.tabs.find(candidate => candidate.id === id)
+        if (current === undefined) return
+        const actualId = knowledgeTabId(input.sessionId, result.value.absolutePath)
+        current.id = actualId
+        current.path = nextPath
+        current.absolutePath = result.value.absolutePath
+        current.version = result.value.version
+        current.moving = false
+        current.moveFailure = undefined
+        if (draft.activeId === id) draft.activeId = actualId
+      })
+      return undefined
+    } catch (error: unknown) {
+      if (this.moveRequests.get(id) !== request) return undefined
+      return this.failMove(id, unexpectedFailure(error))
+    } finally {
+      if (this.moveRequests.get(id) === request) this.moveRequests.delete(id)
+    }
+  }
+
   deleteDocument = async (id: string): Promise<KnowledgeFailure | undefined> => {
     const tab = this.state.getSnapshot().tabs.find(candidate => candidate.id === id)
-    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.renaming || tab.deleting) return undefined
+    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.renaming || tab.moving || tab.deleting) return undefined
     const request = new AbortController()
     this.deleteRequests.set(id, request)
     const { sessionId, absolutePath, version } = tab
@@ -343,7 +434,8 @@ export class KnowledgeController implements KnowledgeInjected {
       const current = draft.tabs.find(candidate => candidate.id === id)
       /* v8 ignore next -- the tab was found above and this synchronous update precedes the first await. */
       if (current !== undefined) {
-        current.deleting = true; current.deleteFailure = undefined; current.saveFailure = undefined; current.renameFailure = undefined
+        current.deleting = true; current.deleteFailure = undefined; current.saveFailure = undefined
+        current.renameFailure = undefined; current.moveFailure = undefined
       }
     })
     try {
@@ -365,6 +457,8 @@ export class KnowledgeController implements KnowledgeInjected {
     this.requests.delete(id)
     this.renameRequests.get(id)?.abort()
     this.renameRequests.delete(id)
+    this.moveRequests.get(id)?.abort()
+    this.moveRequests.delete(id)
     this.deleteRequests.get(id)?.abort()
     this.deleteRequests.delete(id)
     this.removeTab(id)
@@ -387,10 +481,12 @@ export class KnowledgeController implements KnowledgeInjected {
     for (const request of this.requests.values()) request.abort()
     for (const request of this.createRequests.values()) request.abort()
     for (const request of this.renameRequests.values()) request.abort()
+    for (const request of this.moveRequests.values()) request.abort()
     for (const request of this.deleteRequests.values()) request.abort()
     this.requests.clear()
     this.createRequests.clear()
     this.renameRequests.clear()
+    this.moveRequests.clear()
     this.deleteRequests.clear()
   }
 
@@ -445,6 +541,14 @@ export class KnowledgeController implements KnowledgeInjected {
     this.state.update((draft) => {
       const tab = draft.tabs.find(candidate => candidate.id === id)
       if (tab !== undefined) { tab.deleting = false; tab.deleteFailure = failure }
+    })
+    return failure
+  }
+
+  private failMove(id: string, failure: KnowledgeFailure): KnowledgeFailure {
+    this.state.update((draft) => {
+      const tab = draft.tabs.find(candidate => candidate.id === id)
+      if (tab !== undefined) { tab.moving = false; tab.moveFailure = failure }
     })
     return failure
   }

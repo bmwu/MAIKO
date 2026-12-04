@@ -17,6 +17,22 @@ import { zh } from '../src/client/locales.ts'
 const SESSION = 'tree-session' as SessionId
 const ROOT = '/work/wiki'
 
+interface DragTransferStub {
+  effectAllowed: string
+  dropEffect: string
+  setData: ReturnType<typeof vi.fn>
+}
+
+function dragEvent(
+  transfer: DragTransferStub = { effectAllowed: 'none', dropEffect: 'none', setData: vi.fn() },
+  containsRelatedTarget = false,
+): never {
+  return {
+    preventDefault: vi.fn(), stopPropagation: vi.fn(), dataTransfer: transfer,
+    currentTarget: { contains: () => containsRelatedTarget }, relatedTarget: containsRelatedTarget ? {} : null,
+  } as never
+}
+
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 function sessions(cwd: string | null = ROOT): SessionListState {
@@ -58,17 +74,18 @@ function mount(files: KnowledgeTreeRemote, list = sessions(), wide = true, watch
   const knowledge = createSnapshotStore<KnowledgeState>({ tabs: [], activeId: undefined })
   const open = vi.fn()
   const create = vi.fn<KnowledgeInjected['create']>().mockResolvedValue(undefined)
+  const move = vi.fn<KnowledgeInjected['move']>().mockResolvedValue(undefined)
   let tree: FileTreeInput | undefined
   const useKnowledge: KnowledgeContextProps['useKnowledge'] = selector => selector(useSyncExternalStore(
     listener => knowledge.subscribe(listener), () => knowledge.getSnapshot(),
   ))
   const props = {
     wide, useSessions: <T,>(selector: (state: SessionListState) => T) => selector(list),
-    useSectionScroller: () => ({ bindScrollerRef: () => undefined }), useKnowledge, files, watch, open, create,
+    useSectionScroller: () => ({ bindScrollerRef: () => undefined }), useKnowledge, files, watch, open, create, move,
     renderFactorySlot: (_name: string, input: FileTreeInput) => { tree = input; return <div data-testid="tree" /> },
     t: makeTranslate(zh),
   } as KnowledgeContextProps
-  return { open, create, knowledge, get tree() { return tree }, view: render(<KnowledgeContext {...props} />) }
+  return { open, create, move, knowledge, get tree() { return tree }, view: render(<KnowledgeContext {...props} />) }
 }
 
 describe('KnowledgeContext', () => {
@@ -266,9 +283,140 @@ describe('KnowledgeContext', () => {
     h.knowledge.update((state) => { state.tabs = [{
       id: 'open', sessionId: SESSION, path: 'README.md', absolutePath: `${ROOT}/README.md`, title: 'README.md',
       mode: 'edit', phase: 'ready', text: '', savedText: '', version: 'v1', failure: undefined, saving: false, saveFailure: undefined,
-      renaming: false, renameFailure: undefined, deleting: false, deleteFailure: undefined,
+      renaming: false, renameFailure: undefined, moving: false, moveFailure: undefined,
+      deleting: false, deleteFailure: undefined,
     }]; state.activeId = 'open' })
     await waitFor(() => { expect(h.tree?.current).toBe('README.md') })
+  })
+
+  it('moves a Markdown tree row onto a directory or the root, prevents same-directory drops, and refreshes after success', async () => {
+    const list = vi.fn<KnowledgeTreeRemote['list']>(async (_session, path) => ({ ok: true, value: path === ROOT
+      ? { path: '', entries: [{ name: 'docs', type: 'directory' }, { name: 'README.md', type: 'file' }], truncated: false }
+      : { path: 'docs', entries: [{ name: 'nested.md', type: 'file' }], truncated: false } }))
+    const h = mount({ list })
+    await waitFor(() => { expect(h.tree?.entries).toHaveLength(2) })
+    act(() => { h.tree!.onToggle({ path: 'docs', name: 'docs', meta: { kind: 'directory' } }, true) })
+    await waitFor(() => { expect(h.tree?.entries.some(entry => entry.path === 'docs/nested.md')).toBe(true) })
+    const transfer = { effectAllowed: 'none', dropEffect: 'none', setData: vi.fn() }
+
+    const source = { path: 'README.md', name: 'README.md', meta: { kind: 'file' as const } }
+    act(() => { h.tree!.rowProps?.(source, 'file').onDragStart?.(dragEvent(transfer)) })
+    expect(transfer.effectAllowed).toBe('move')
+    expect(transfer.setData).toHaveBeenCalledWith('text/plain', 'README.md')
+    expect(h.tree?.rowProps?.(source, 'file').className).toBeTruthy()
+    const over = dragEvent(transfer)
+    act(() => {
+      h.tree!.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').onDragEnter?.(over)
+      h.tree!.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').onDragOver?.(over)
+    })
+    expect((over as { preventDefault: ReturnType<typeof vi.fn> }).preventDefault).toHaveBeenCalled()
+    expect((over as { stopPropagation: ReturnType<typeof vi.fn> }).stopPropagation).toHaveBeenCalledTimes(2)
+    expect(h.tree?.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').className).toBeTruthy()
+    const retainedLeave = dragEvent(transfer, true)
+    act(() => { h.tree!.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').onDragLeave?.(retainedLeave) })
+    expect(h.tree?.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').className).toBeTruthy()
+    act(() => { h.tree!.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').onDragLeave?.(dragEvent(transfer)) })
+    expect(h.tree?.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').className).toBeUndefined()
+    act(() => { h.tree!.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').onDragOver?.(dragEvent(transfer)) })
+    act(() => { h.tree!.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').onDrop?.(dragEvent(transfer)) })
+    await waitFor(() => { expect(h.move).toHaveBeenCalledWith({ sessionId: SESSION, cwd: ROOT, path: 'README.md', directory: 'docs' }) })
+    await waitFor(() => { expect(list.mock.calls.filter(([, path]) => path === ROOT).length).toBeGreaterThan(1) })
+
+    act(() => { h.tree!.rowProps?.({ path: 'docs/nested.md', name: 'nested.md' }, 'file').onDragStart?.(dragEvent(transfer)) })
+    act(() => { h.tree!.rootProps?.onDragEnter?.(dragEvent(transfer)); h.tree!.rootProps?.onDragOver?.(dragEvent(transfer)) })
+    expect(h.tree?.rootProps?.className).toBeTruthy()
+    const retainedRootLeave = dragEvent(transfer, true)
+    act(() => { h.tree!.rootProps?.onDragLeave?.(retainedRootLeave) })
+    expect(h.tree?.rootProps?.className).toBeTruthy()
+    act(() => { h.tree!.rootProps?.onDragLeave?.(dragEvent(transfer)) })
+    expect(h.tree?.rootProps?.className).toBeUndefined()
+    act(() => { h.tree!.rootProps?.onDragOver?.(dragEvent(transfer)) })
+    act(() => { h.tree!.rootProps?.onDrop?.(dragEvent(transfer)) })
+    await waitFor(() => { expect(h.move).toHaveBeenLastCalledWith({ sessionId: SESSION, cwd: ROOT, path: 'docs/nested.md', directory: '' }) })
+
+    const calls = h.move.mock.calls.length
+    act(() => { h.tree!.rowProps?.(source, 'file').onDragStart?.(dragEvent(transfer)) })
+    const sameDirectory = dragEvent(transfer)
+    act(() => { h.tree!.rootProps?.onDragOver?.(sameDirectory); h.tree!.rootProps?.onDrop?.(sameDirectory) })
+    expect(h.move).toHaveBeenCalledTimes(calls)
+    expect(h.tree?.rowProps?.({ path: 'plain.bin', name: 'plain.bin' }, 'other')).toEqual({})
+
+    act(() => { h.tree!.rowProps?.(source, 'file').onDragStart?.(dragEvent(transfer)) })
+    act(() => { h.tree!.rowProps?.(source, 'file').onDragEnd?.(dragEvent(transfer)) })
+    act(() => { h.tree!.rootProps?.onDrop?.(dragEvent(transfer)) })
+    expect(h.move).toHaveBeenCalledTimes(calls)
+  })
+
+  it('freezes duplicate drags while moving and keeps a source-backed move refusal visible', async () => {
+    const files = { list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+      ok: true, value: { path: '', entries: [{ name: 'docs', type: 'directory' }, { name: 'guide.md', type: 'file' }], truncated: false },
+    }) }
+    const pending = Promise.withResolvers<Awaited<ReturnType<KnowledgeInjected['move']>>>()
+    const h = mount(files)
+    h.move.mockImplementationOnce(() => pending.promise)
+    await waitFor(() => { expect(h.tree?.entries).toHaveLength(2) })
+    const transfer = { effectAllowed: 'none', dropEffect: 'none', setData: vi.fn() }
+    const source = { path: 'guide.md', name: 'guide.md', meta: { kind: 'file' as const } }
+
+    act(() => { h.tree!.rowProps?.(source, 'file').onDragStart?.(dragEvent(transfer)) })
+    act(() => { h.tree!.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').onDrop?.(dragEvent(transfer)) })
+    await waitFor(() => { expect(h.tree?.rowProps?.(source, 'file').draggable).toBe(false) })
+    act(() => { h.tree!.rowProps?.(source, 'file').onDragEnd?.(dragEvent(transfer)) })
+    const blocked = dragEvent(transfer)
+    act(() => { h.tree!.rowProps?.(source, 'file').onDragStart?.(blocked) })
+    expect((blocked as { preventDefault: ReturnType<typeof vi.fn> }).preventDefault).toHaveBeenCalled()
+    pending.resolve({ code: 'workspace-file/already-exists', message: 'occupied' })
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('目标目录中已存在同名文档。') })
+    expect(h.tree?.rowProps?.(source, 'file').draggable).toBe(true)
+
+    const failures = [
+      [{ code: 'workspace-file/stale-version', message: 'stale' }, '文件已在其他位置被修改'],
+      [{ code: 'workspace-file/move-incomplete', message: 'partial' }, '目标文件已创建，但原文件未能删除'],
+      [{ code: 'knowledge/move-tab-open', message: 'open' }, '目标文档已在另一个标签页中打开'],
+      [{ code: 'gateway/internal', message: 'offline' }, '移动失败：offline'],
+    ] as const
+    for (const [failure, expected] of failures) {
+      h.move.mockResolvedValueOnce(failure)
+      act(() => { h.tree!.rowProps?.(source, 'file').onDragStart?.(dragEvent(transfer)) })
+      act(() => { h.tree!.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').onDrop?.(dragEvent(transfer)) })
+      await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain(expected) })
+    }
+
+    h.move.mockRejectedValueOnce(new Error('transport down'))
+    act(() => { h.tree!.rowProps?.(source, 'file').onDragStart?.(dragEvent(transfer)) })
+    act(() => { h.tree!.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').onDrop?.(dragEvent(transfer)) })
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('transport down') })
+    h.move.mockRejectedValueOnce('carrier down')
+    act(() => { h.tree!.rowProps?.(source, 'file').onDragStart?.(dragEvent(transfer)) })
+    act(() => { h.tree!.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').onDrop?.(dragEvent(transfer)) })
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('carrier down') })
+  })
+
+  it('drops late move success or failure after unmount without touching released state', async () => {
+    const files = { list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+      ok: true, value: { path: '', entries: [{ name: 'docs', type: 'directory' }, { name: 'guide.md', type: 'file' }], truncated: false },
+    }) }
+    const source = { path: 'guide.md', name: 'guide.md', meta: { kind: 'file' as const } }
+
+    const success = Promise.withResolvers<Awaited<ReturnType<KnowledgeInjected['move']>>>()
+    const first = mount(files)
+    first.move.mockImplementationOnce(() => success.promise)
+    await waitFor(() => { expect(first.tree?.entries).toHaveLength(2) })
+    act(() => { first.tree!.rowProps?.(source, 'file').onDragStart?.(dragEvent()) })
+    act(() => { first.tree!.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').onDrop?.(dragEvent()) })
+    first.view.unmount()
+    success.resolve(undefined)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+
+    const failure = Promise.withResolvers<Awaited<ReturnType<KnowledgeInjected['move']>>>()
+    const second = mount(files)
+    second.move.mockImplementationOnce(() => failure.promise)
+    await waitFor(() => { expect(second.tree?.entries).toHaveLength(2) })
+    act(() => { second.tree!.rowProps?.(source, 'file').onDragStart?.(dragEvent()) })
+    act(() => { second.tree!.rowProps?.({ path: 'docs', name: 'docs' }, 'directory').onDrop?.(dragEvent()) })
+    second.view.unmount()
+    failure.reject(new Error('late move failure'))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
   })
 
   it('shows no-workspace, empty and failure/retry states without inventing files', async () => {
@@ -305,6 +453,7 @@ describe('KnowledgeContext', () => {
         id: 'open', sessionId: SESSION, path: 'notes/b.md', absolutePath: `${ROOT}/notes/b.md`, title: 'b.md',
         mode: 'edit', phase: 'ready', text: '', savedText: '', version: 'v1', failure: undefined,
         saving: false, saveFailure: undefined, renaming: false, renameFailure: undefined,
+        moving: false, moveFailure: undefined,
         deleting: false, deleteFailure: undefined,
       }]
       state.activeId = 'open'

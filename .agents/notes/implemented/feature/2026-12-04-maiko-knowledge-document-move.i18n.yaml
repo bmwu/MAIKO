@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-knowledge-document-move.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-knowledge-document-move.md
+/agent-note-knowledge-moves-markdown-documents-between-folders:
+  en: 536d203c8f0d6ca8
+  zh: b6e3adc5d10cc5e7
+/agent-note-knowledge-moves-markdown-documents-between-folders/problem:
+  en: 3608eec8656c5b2b
+  zh: 5876b32835b4003f
+/agent-note-knowledge-moves-markdown-documents-between-folders/decision:
+  en: ab3db7078a443ff3
+  zh: ade8da03c23b8558
+/agent-note-knowledge-moves-markdown-documents-between-folders/source-confirmation:
+  en: 76b8e463e76a4a03
+  zh: 3089d7ffdff7886e
+/agent-note-knowledge-moves-markdown-documents-between-folders/verification:
+  en: 78509392ae16008f
+  zh: 246cfb7605d4d4f4
+/agent-note-knowledge-moves-markdown-documents-between-folders/alternatives-considered:
+  en: a839836a164c0180
+  zh: 3aec92139693245e
+/agent-note-knowledge-moves-markdown-documents-between-folders/consequences:
+  en: c936087eaecce4d4
+  zh: e63e1d27257f11bc

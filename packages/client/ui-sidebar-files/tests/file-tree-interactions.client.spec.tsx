@@ -63,3 +63,29 @@ it('leaves an accessory enabled when the caller refuses to open its file', () =>
   expect(accessory).toHaveBeenCalledTimes(1)
   expect(onOpen).not.toHaveBeenCalled()
 })
+
+it('passes caller-owned drag and drop semantics to entry rows and the root without replacing tree identity', () => {
+  const onDragStart = vi.fn()
+  const onDrop = vi.fn()
+  const onRootDrop = vi.fn()
+  const entry = { path: 'pr/src', name: 'src', meta: { kind: 'directory' as const } }
+  const view = render(<FileTree root="pr" entries={[entry, file]} expanded={['pr/src']} onOpen={vi.fn()} onToggle={vi.fn()}
+    rowProps={(candidate, kind) => candidate.path === entry.path
+      ? { onDrop: (event) => { event.stopPropagation(); onDrop() }, className: 'caller-row' }
+      : { draggable: kind === 'file', onDragStart }}
+    rootProps={{ onDrop: onRootDrop, className: 'caller-root', 'aria-label': 'Drop at root' }} />)
+
+  const directoryRow = view.container.querySelector('[data-files-path="pr/src"]')
+  const fileRow = view.container.querySelector('[data-files-path="pr/src/a"]')
+  expect(directoryRow?.classList.contains('caller-row')).toBe(true)
+  expect(directoryRow?.getAttribute('data-files-entry')).toBe('directory')
+  expect(directoryRow?.getAttribute('draggable')).toBeNull()
+  expect(fileRow?.getAttribute('draggable')).toBe('true')
+  fireEvent.dragStart(fileRow as Element)
+  fireEvent.drop(directoryRow as Element)
+  fireEvent.drop(view.getByRole('list', { name: 'Drop at root' }))
+  expect(onDragStart).toHaveBeenCalledTimes(1)
+  expect(onDrop).toHaveBeenCalledTimes(1)
+  expect(onRootDrop).toHaveBeenCalledTimes(1)
+  expect(view.getByRole('list', { name: 'Drop at root' }).classList.contains('caller-root')).toBe(true)
+})
