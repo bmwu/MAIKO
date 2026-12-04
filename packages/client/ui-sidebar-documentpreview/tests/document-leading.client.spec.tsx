@@ -19,7 +19,7 @@ describe('DocumentLeading', () => {
     )
   })
 
-  it('puts the workspace tree in the pane rail and replaces the current document when a file opens', () => {
+  it('puts the workspace tree in the pane rail and opens a clicked file as another document tab', () => {
     const openResource = vi.fn()
     let input: FileNavigatorInput | undefined
     const renderFactorySlot = vi.fn((name: string, value: unknown) => {
@@ -35,8 +35,6 @@ describe('DocumentLeading', () => {
     expect(view.container.querySelector('[data-test-tree]')).not.toBeNull()
     expect(input).toMatchObject({ useTabInfo: props.useTabInfo, page: false, shell: true })
     input?.onOpen('dsh-resource://file/session/s-1/next.md')
-    expect(openResource).toHaveBeenCalledExactlyOnceWith(
-      'dsh-resource://file/session/s-1/next.md', { replaceTab: true },
-    )
+    expect(openResource).toHaveBeenCalledExactlyOnceWith('dsh-resource://file/session/s-1/next.md')
   })
 })

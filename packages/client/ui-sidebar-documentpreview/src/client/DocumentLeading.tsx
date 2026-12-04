@@ -16,7 +16,7 @@ export const DocumentLeading = memo(function DocumentLeading({
 }: DocumentLeadingProps): ReactNode {
   const { tab } = useTabInfo()
   const onOpen = useCallback((address: string): void => {
-    tab.actions.openResource(address, { replaceTab: true })
+    tab.actions.openResource(address)
   }, [tab.actions])
   return placement === 'strip'
     ? renderFactorySlot('sidebar.files.navigator.toggle', { useTabInfo })
