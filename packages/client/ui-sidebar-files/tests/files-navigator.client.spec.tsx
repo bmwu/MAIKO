@@ -58,6 +58,23 @@ function focusedPath(): string | null | undefined {
 }
 
 describe('FileNavigator beside a preview', () => {
+  it('shows the tree scrollbar during scrolling and hides it after scrolling settles', async () => {
+    const h = mountNavigator(A)
+    await revealSrc(h)
+    const scroller = h.view.container.querySelector<HTMLElement>('[data-files-body]')!
+    vi.useFakeTimers()
+    try {
+      fireEvent.scroll(scroller, { target: { scrollTop: 20 } })
+      expect(scroller.hasAttribute('data-scrollbars-active')).toBe(true)
+      act(() => { vi.advanceTimersByTime(599) })
+      expect(scroller.hasAttribute('data-scrollbars-active')).toBe(true)
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(scroller.hasAttribute('data-scrollbars-active')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('stays hidden and lists nothing until the toggle shows it', async () => {
     const h = mountNavigator(A)
     expect(h.view.container.querySelector('[data-files-navigator]')).toBeNull()

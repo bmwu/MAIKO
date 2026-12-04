@@ -138,6 +138,24 @@ function click(container: HTMLElement, selector: string): void {
 }
 
 describe('TextPreview — pages', () => {
+  it('shows the document scrollbar during scrolling and hides it after scrolling settles', async () => {
+    const h = harness({ 1: page(1, ['a', 'b'], true) })
+    const view = render(<TextPreview {...h.props()} />)
+    await settle()
+    const scroller = body(view.container)
+    vi.useFakeTimers()
+    try {
+      fireEvent.scroll(scroller, { target: { scrollTop: 20 } })
+      expect(scroller.hasAttribute('data-scrollbars-active')).toBe(true)
+      act(() => { vi.advanceTimersByTime(599) })
+      expect(scroller.hasAttribute('data-scrollbars-active')).toBe(true)
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(scroller.hasAttribute('data-scrollbars-active')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it.each([ABSOLUTE_PATH, 'C:\\work\\project\\notes.md', '\\\\host\\share\\notes.md'])(
     'shows the Host path %s in the header and tooltip even when text cannot be read',
     async (absolutePath) => {

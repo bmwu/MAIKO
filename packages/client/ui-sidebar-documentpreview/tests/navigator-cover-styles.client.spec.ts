@@ -20,6 +20,12 @@ function declarationsOf(selector: string): string {
 const NAVIGATOR = "[data-slot-factory='sidebar.files.navigator']"
 
 describe('preview content row under a filling navigator', () => {
+  it('keeps document scrollbars quiet until the active scrollport reports scrolling', () => {
+    expect(declarationsOf('.body')).toContain('--dsh-scrollbar-thumb: transparent')
+    expect(declarationsOf('.body[data-scrollbars-active],\n.body [data-scrollbars-active]'))
+      .toContain('--dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2)')
+  })
+
   it('gives the document body the flexible row after the leading navigator factory', () => {
     expect(declarationsOf(`.content > :not(${NAVIGATOR})`)).toContain('flex: 1 1 auto')
   })

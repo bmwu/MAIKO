@@ -61,6 +61,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /** One keyboard resize step. */
 const RESIZE_STEP = 20
+/** Keep the thumb visible briefly after the final native scroll event. */
+const SCROLLBAR_HIDE_DELAY_MS = 600
 
 /**
  * How a preview's navigator shares its row with the body: beside it, taking
@@ -201,6 +203,7 @@ export function FileNavigator({
   const drag = useRef<{ readonly x: number; readonly width: number } | undefined>(undefined)
   const input = useRef<HTMLInputElement | null>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
+  const scrollbarTimer = useRef<number | undefined>(undefined)
   // Stable, so each element registers once per drawing rather than on every render.
   const navigatorRef = useCallback(
     (element: HTMLElement | null) => { navigatorDrawn(paneId, element, !page) },
@@ -220,6 +223,9 @@ export function FileNavigator({
   const currentRef = useCallback((row: HTMLElement | null) => { currentDrawn(paneId, row) }, [currentDrawn, paneId])
 
   useEffect(() => attach(paneId, tab.id, tab.signal), [attach, paneId, tab.id, tab.signal])
+  useEffect(() => () => {
+    if (scrollbarTimer.current !== undefined) window.clearTimeout(scrollbarTimer.current)
+  }, [])
   // Only a navigator that can draw a tree keeps the workspace command on its tab.
   useEffect(() => page || cwd === undefined ? undefined : placeBeside(tab.id), [page, cwd, placeBeside, tab.id])
   useEffect(() => cwd === undefined || !open ? undefined : hold(paneId, cwd), [cwd, open, paneId, hold])
@@ -404,7 +410,16 @@ export function FileNavigator({
         data-files-body
         data-files-view={resultsShown ? 'search' : 'tree'}
         aria-busy={pending}
-        onScroll={(event) => { scrolled(paneId, event.currentTarget.scrollTop) }}
+        onScroll={(event) => {
+          const body = event.currentTarget
+          body.setAttribute('data-scrollbars-active', '')
+          if (scrollbarTimer.current !== undefined) window.clearTimeout(scrollbarTimer.current)
+          scrollbarTimer.current = window.setTimeout(() => {
+            body.removeAttribute('data-scrollbars-active')
+            scrollbarTimer.current = undefined
+          }, SCROLLBAR_HIDE_DELAY_MS)
+          scrolled(paneId, body.scrollTop)
+        }}
       >
         {view === undefined || entries === undefined || directories === undefined
           ? <p className={css.note} data-files-row="loading">{t('loading')}</p>

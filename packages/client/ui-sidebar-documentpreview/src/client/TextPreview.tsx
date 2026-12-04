@@ -42,6 +42,9 @@ import css from './TextPreview.module.css'
 export { linesOf, loadedPages, lastLineLoaded, scrollToLine } from './text/lines.ts'
 export type { LoadedPage } from './text/lines.ts'
 
+/** Keep the thumb visible briefly after the final native scroll event. */
+const SCROLLBAR_HIDE_DELAY_MS = 600
+
 /** Private registration inputs; the framework binds the registry source to useDocumentPreviews. */
 export interface TextPreviewInjected extends TextInjected {
   readonly hooks: { readonly documentPreviews: ObservableSnapshot<readonly DocumentPreviewDefinition[]> }
@@ -101,6 +104,7 @@ export function TextPreview({
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const scrollportRef = useRef<HTMLElement | null>(null)
   const storedScrollTopRef = useRef(0)
+  const scrollbarTimer = useRef<number | undefined>(undefined)
   const [menuOpen, setMenuOpen] = useState(false)
   const absolutePath = meta.value?.absolutePath ?? current?.complete?.absolutePath
   const displayPath = absolutePath ?? file.path
@@ -121,8 +125,21 @@ export function TextPreview({
   }, [])
   const bindScrollport = useCallback((scrollport: HTMLElement | null): void => {
     const next = scrollport ?? bodyRef.current
+    if (scrollportRef.current !== next) scrollportRef.current?.removeAttribute('data-scrollbars-active')
     scrollportRef.current = next
     if (next !== null) next.scrollTop = storedScrollTopRef.current
+  }, [])
+  const revealScrollbars = useCallback((scrollport: HTMLElement): void => {
+    scrollport.setAttribute('data-scrollbars-active', '')
+    if (scrollbarTimer.current !== undefined) window.clearTimeout(scrollbarTimer.current)
+    scrollbarTimer.current = window.setTimeout(() => {
+      scrollport.removeAttribute('data-scrollbars-active')
+      scrollbarTimer.current = undefined
+    }, SCROLLBAR_HIDE_DELAY_MS)
+  }, [])
+  useEffect(() => () => {
+    if (scrollbarTimer.current !== undefined) window.clearTimeout(scrollbarTimer.current)
+    scrollportRef.current?.removeAttribute('data-scrollbars-active')
   }, [])
 
   // First mount reads the first page; a body coming back to a tab with content
@@ -374,6 +391,7 @@ export function TextPreview({
           /* v8 ignore next -- callback refs bind the scrollport during commit, before user input. */
           if (body === null) return
           if (event.target !== body) return
+          revealScrollbars(body)
           // Shorter or emptied content pins the body to its end below the remembered
           // offset; that clamp is layout, not the reader, so the offset survives it.
           const clamped = body.scrollTop >= body.scrollHeight - body.clientHeight - 1

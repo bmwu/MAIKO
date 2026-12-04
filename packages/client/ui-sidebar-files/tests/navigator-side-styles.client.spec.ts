@@ -7,6 +7,11 @@ const css = readFileSync(fileURLToPath(new URL('../src/client/FilesBody.module.c
   .replace(/\/\*[\s\S]*?\*\//g, ' ')
 
 describe('FileNavigator side placement', () => {
+  it('reveals the reserved tree scrollbar only while the tree is scrolling', () => {
+    expect(css).toMatch(/\.body\s*\{[^{}]*--dsh-scrollbar-thumb: transparent;/)
+    expect(css).toMatch(/\.body\[data-scrollbars-active\]\s*\{[^{}]*--dsh-scrollbar-thumb: var\(--dsw-alias-scrollbar-bg-l2\);/)
+  })
+
   it('draws and resizes from its right edge when placed before document content', () => {
     expect(css).toMatch(/\.navigator\s*\{[^{}]*\bborder-right: 0\.5px solid/)
     expect(css).toMatch(/\.separator\s*\{[^{}]*\bright: -4px;/)
