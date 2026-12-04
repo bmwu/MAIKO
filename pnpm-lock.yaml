@@ -117,6 +117,9 @@ importers:
       '@deepseek-ai/dsh-forge-gitlab':
         specifier: workspace:*
         version: link:packages/experimental/forge-gitlab
+      '@deepseek-ai/dsh-hindsight-memory':
+        specifier: workspace:*
+        version: link:packages/extensions/hindsight-memory
       '@deepseek-ai/dsh-hooks-claude-code':
         specifier: workspace:*
         version: link:packages/experimental/hooks-claude-code
@@ -192,9 +195,6 @@ importers:
       '@deepseek-ai/dsh-working-directory':
         specifier: workspace:*
         version: link:packages/session/working-directory
-      '@maiko/hindsight-memory':
-        specifier: workspace:*
-        version: link:packages/extensions/hindsight-memory
       '@stylistic/eslint-plugin':
         specifier: ^5.10.0
         version: 5.10.0(eslint@10.5.0(jiti@2.7.0)(supports-color@9.4.0))
@@ -468,6 +468,9 @@ importers:
       '@deepseek-ai/dsh-headless':
         specifier: workspace:*
         version: link:../../packages/bundle/headless
+      '@deepseek-ai/dsh-hindsight-memory':
+        specifier: workspace:*
+        version: link:../../packages/extensions/hindsight-memory
       '@deepseek-ai/dsh-hmr':
         specifier: workspace:*
         version: link:../../packages/boot/hmr
@@ -627,9 +630,6 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../vendor/schemastery
         version: link:../../vendor/schemastery
-      '@maiko/hindsight-memory':
-        specifier: workspace:*
-        version: link:../../packages/extensions/hindsight-memory
       commander:
         specifier: ^15.0.0
         version: 15.0.0

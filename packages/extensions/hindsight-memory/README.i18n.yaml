@@ -5,54 +5,54 @@
 /:
   en: 9c41c31b17beaacb
   zh: 0b4260207cbadab6
-/maiko-hindsight-memory:
-  en: 3fd668372abdf52d
-  zh: fa8021965645c06e
-/maiko-hindsight-memory/summary:
+/deepseek-ai-dsh-hindsight-memory:
+  en: 060b0d69942fdf44
+  zh: 1f63e93b38663213
+/deepseek-ai-dsh-hindsight-memory/summary:
   en: d894cbfa2c05dc38
   zh: 64455f4e9ca1c9fe
-/maiko-hindsight-memory/table-of-contents:
+/deepseek-ai-dsh-hindsight-memory/table-of-contents:
   en: d152484eb41ac6b4
   zh: b3ad7867f23dad1c
-/maiko-hindsight-memory/use-this-package:
+/deepseek-ai-dsh-hindsight-memory/use-this-package:
   en: 0d137a208c9db145
   zh: f765b0e998502fac
-/maiko-hindsight-memory/understand-the-implementation:
+/deepseek-ai-dsh-hindsight-memory/understand-the-implementation:
   en: 206a109660dd1f57
   zh: a13328f7daa85559
-/maiko-hindsight-memory/further-exploration:
+/deepseek-ai-dsh-hindsight-memory/further-exploration:
   en: 18563da35a046d26
   zh: da05bbe0cecbb80b
-/maiko-hindsight-memory/model-experience:
+/deepseek-ai-dsh-hindsight-memory/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
-/maiko-hindsight-memory/model-experience/recalled-project-memory:
+/deepseek-ai-dsh-hindsight-memory/model-experience/recalled-project-memory:
   en: 791f92c69e0da8b1
   zh: d09f79f36e17d0cc
-/maiko-hindsight-memory/model-experience/recalled-project-memory/what-the-model-sees:
+/deepseek-ai-dsh-hindsight-memory/model-experience/recalled-project-memory/what-the-model-sees:
   en: 019c958623600784
   zh: 030c4e466dc55ce4
-/maiko-hindsight-memory/model-experience/recalled-project-memory/token-effect:
+/deepseek-ai-dsh-hindsight-memory/model-experience/recalled-project-memory/token-effect:
   en: f306afd75b7a1d51
   zh: 1fe4a259acef30ae
-/maiko-hindsight-memory/model-experience/recalled-project-memory/kv-cache-effect:
+/deepseek-ai-dsh-hindsight-memory/model-experience/recalled-project-memory/kv-cache-effect:
   en: 634a288836a19ca2
   zh: 17c16f5144defb78
-/maiko-hindsight-memory/model-experience/hindsight-knowledge-page-tools:
+/deepseek-ai-dsh-hindsight-memory/model-experience/hindsight-knowledge-page-tools:
   en: 5e5612f46dd03b10
   zh: efa5326853ccae8d
-/maiko-hindsight-memory/model-experience/hindsight-knowledge-page-tools/what-the-model-sees:
+/deepseek-ai-dsh-hindsight-memory/model-experience/hindsight-knowledge-page-tools/what-the-model-sees:
   en: 7ab1778285c36627
   zh: 199412e358c21c5d
-/maiko-hindsight-memory/model-experience/hindsight-knowledge-page-tools/token-effect:
+/deepseek-ai-dsh-hindsight-memory/model-experience/hindsight-knowledge-page-tools/token-effect:
   en: 2e2dc2765c2d7567
   zh: 78b1c5edbdf8f88e
-/maiko-hindsight-memory/model-experience/hindsight-knowledge-page-tools/kv-cache-effect:
+/deepseek-ai-dsh-hindsight-memory/model-experience/hindsight-knowledge-page-tools/kv-cache-effect:
   en: c388a450ae649f94
   zh: cb4adb4cbb7b9fcc
-/maiko-hindsight-memory/known-limitations-and-deferred-work:
+/deepseek-ai-dsh-hindsight-memory/known-limitations-and-deferred-work:
   en: 870a4fb1fe9c8649
   zh: 36ab937e23e5756e
-/maiko-hindsight-memory/known-limitations-and-deferred-work/dev-note:
+/deepseek-ai-dsh-hindsight-memory/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

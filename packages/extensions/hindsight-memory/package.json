@@ -1,7 +1,7 @@
 {
-  "name": "@maiko/hindsight-memory",
+  "name": "@deepseek-ai/dsh-hindsight-memory",
   "description": "MAIKO optional bundle for Hindsight's native DeepSeek Harness memory lifecycle",
-  "version": "0.1.0",
+  "version": "0.2.3-alpha.3",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"

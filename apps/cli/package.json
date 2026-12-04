@@ -28,7 +28,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@maiko/hindsight-memory": "workspace:*",
+    "@deepseek-ai/dsh-hindsight-memory": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-hmr": "workspace:*",
     "@deepseek-ai/cordis-plugin-include": "workspace:~",

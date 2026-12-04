@@ -78,7 +78,7 @@ it('renders the canonical Agent preset section and forwards its leave action', (
   expect(screen.getByText('Select a Runtime conversation')).toBeDefined()
   expect(screen.getAllByText('CLI description')).toHaveLength(2)
   screen.getByRole('button', { name: 'Manage memory' }).click()
-  expect(props.openBundle).toHaveBeenCalledWith('@maiko/hindsight-memory')
+  expect(props.openBundle).toHaveBeenCalledWith('@deepseek-ai/dsh-hindsight-memory')
   screen.getByRole('button', { name: 'Manage Codex' }).click()
   expect(props.openBundle).toHaveBeenLastCalledWith('@deepseek-ai/dsh-subagent-codex')
 })

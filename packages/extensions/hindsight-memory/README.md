@@ -3,7 +3,7 @@ description: "Add Hindsight's native per-workspace recall, conversation retentio
 kind: "package-bundle"
 ---
 
-# @maiko/hindsight-memory
+# @deepseek-ai/dsh-hindsight-memory
 
 English | [中文](README.zh.md)
 

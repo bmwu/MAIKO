@@ -21,7 +21,7 @@ const CLI_BUNDLES = [
   { name: 'Codex', packageName: '@deepseek-ai/dsh-subagent-codex' },
 ] as const
 
-const HINDSIGHT_BUNDLE = '@maiko/hindsight-memory'
+const HINDSIGHT_BUNDLE = '@deepseek-ai/dsh-hindsight-memory'
 
 /** Navigation actions supplied by the MAIKO shell. */
 export interface AgentPresetPanelInjected {

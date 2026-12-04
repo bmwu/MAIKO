@@ -149,7 +149,7 @@ describe('real Loader composition', () => {
     panel.view.getAllByRole('button', { name: '打开会话' })[0]!.click()
     expect(layout.selectPanel).toHaveBeenCalledWith(null)
     panel.view.getByRole('button', { name: '管理记忆' }).click()
-    expect(pluginNavigation.openBundle).toHaveBeenCalledWith('@maiko/hindsight-memory')
+    expect(pluginNavigation.openBundle).toHaveBeenCalledWith('@deepseek-ai/dsh-hindsight-memory')
     panel.view.getByRole('button', { name: '管理 Codex' }).click()
     expect(pluginNavigation.openBundle).toHaveBeenLastCalledWith('@deepseek-ai/dsh-subagent-codex')
     const sidebar = runtime.renderSlot('sidebar.panellist', { size: 18, active: true }, { only: 'ai' })

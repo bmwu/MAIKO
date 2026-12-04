@@ -2,7 +2,7 @@
  * MAIKO's optional Hindsight bundle. It mounts Hindsight's native DSH adapter
  * unchanged and supplies a local-daemon default only when the person has not
  * already chosen Cloud, a self-hosted endpoint, an opt-out, or a config file.
- * @module @maiko/hindsight-memory
+ * @module @deepseek-ai/dsh-hindsight-memory
  */
 
 import { existsSync } from 'node:fs'

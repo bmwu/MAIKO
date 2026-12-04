@@ -3,7 +3,7 @@ description: "为 MAIKO 接入 Hindsight 原生的工作区级召回、对话留
 kind: "package-bundle"
 ---
 
-# @maiko/hindsight-memory
+# @deepseek-ai/dsh-hindsight-memory
 
 [English](README.md) | 中文
 
