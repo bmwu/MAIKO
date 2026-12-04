@@ -19,9 +19,11 @@ describe('SidebarRight.module.css', () => {
     expect(css.match(/--dsh-sidebar-width:/g)).toHaveLength(2)
   })
 
-  it('anchors the Workbench tool pane beside the icon and project columns, then raises fullscreen above Conversation', () => {
+  it('anchors the Workbench tool pane beside navigation and lets it cover only Conversation when collapsed', () => {
     expect(css).toMatch(/\.panel\s*\{[^{}]*\bwidth: var\(--dsh-sidebar-right-panel-width\);[^{}]*\bposition: absolute;[^{}]*\bleft: 0;/)
-    expect(css).toMatch(/\.panel\[data-sidebar-right-panel='fullscreen'\]\s*\{[^{}]*\bposition: fixed;[^{}]*\bleft: 0;[^{}]*\bz-index: 40;/)
+    expect(css).toMatch(new RegExp(String.raw`\.panel\[data-sidebar-right-panel='fullscreen'\]\s*\{[^{}]*`
+      + String.raw`\bposition: fixed;[^{}]*\bleft: var\(--dsh-workbench-sidebar-width, 0px\);[^{}]*\bz-index: 40;`))
+    expect(css).not.toContain('.conversationToggle')
   })
 
   it('starts docked items mounted by an opening under the navigation columns', () => {

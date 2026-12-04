@@ -101,7 +101,7 @@
 .panel[data-sidebar-right-panel='fullscreen'] {
   --dsh-dockkit-dock-layer: 40;
   position: fixed;
-  left: 0;
+  left: var(--dsh-workbench-sidebar-width, 0px);
   /* The Workbench tools column now precedes the Conversation column in paint
      order. Put the fullscreen surface itself on the dock layer so the later
      Conversation sibling cannot cover it; child pane z-indices alone cannot

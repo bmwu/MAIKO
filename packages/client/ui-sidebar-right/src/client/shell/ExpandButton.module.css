@@ -11,7 +11,7 @@
   height: 15px;
 }
 
-.expanded {
+.expanded:disabled {
   visibility: hidden;
 }
 

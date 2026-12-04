@@ -657,12 +657,12 @@ describe('RightbarSeat presentation', () => {
     expect(panel.hasAttribute('data-sidebar-right-opening')).toBe(false)
     act(() => { h.actions.splitPane(SESSION) })
     expect(panel.hasAttribute('data-sidebar-right-opening')).toBe(false)
-    fireEvent.click(element(h.view.container, '[data-sidebar-right-toggle]'))
+    act(() => { h.actions.setExpanded(SESSION, false) })
     expect(panel.hasAttribute('data-sidebar-right-opening')).toBe(false)
     act(() => { h.actions.setExpanded(SESSION, true) })
     expect(panel.hasAttribute('data-sidebar-right-opening')).toBe(true)
     // Closing before the slide ends clears the mark.
-    fireEvent.click(element(h.view.container, '[data-sidebar-right-toggle]'))
+    act(() => { h.actions.setExpanded(SESSION, false) })
     expect(panel.hasAttribute('data-sidebar-right-opening')).toBe(false)
     // Leaving the screen cancels the slide, so returning shows the items in place.
     act(() => { h.actions.setExpanded(SESSION, true) })
@@ -688,15 +688,15 @@ describe('RightbarSeat presentation', () => {
     expect(panel.style.getPropertyValue('--dsh-sidebar-right-panel-width')).toBe('620px')
   })
 
-  it('fills the viewport without replacing the content tree or releasing the wide track', async () => {
+  it('collapses Conversation without replacing the document tree or releasing the wide track', async () => {
     const h = await mountSeat()
     const tab = h.open()
     const panel = element(h.view.container, '[data-sidebar-right-panel]')
     const body = element(h.view.container, '[data-tab-body]')
     expect(panel.style.getPropertyValue('--dsh-sidebar-right-panel-width')).toBe('420px')
-    fireEvent.click(element(h.view.container, '[data-sidebar-right-mode]'))
+    act(() => { h.actions.setMode(SESSION, 'fullscreen') })
     expect(h.layout().mode).toBe('fullscreen')
-    expect(panel.style.getPropertyValue('--dsh-sidebar-right-panel-width')).toBe('calc(100vw + 1px)')
+    expect(panel.style.getPropertyValue('--dsh-sidebar-right-panel-width')).toBe('calc(100vw - var(--dsh-workbench-sidebar-width, 0px) + 1px)')
     expect(panel.dataset['sidebarRightPanel']).toBe('fullscreen')
     expect(element(h.view.container, '[data-tab-body]')).toBe(body)
     expect(h.frame.openRightbar).toHaveBeenLastCalledWith(true, true)
@@ -705,7 +705,7 @@ describe('RightbarSeat presentation', () => {
     expect(panel.style.getPropertyValue('--dsh-sidebar-right-panel-width')).toBe('420px')
     expect(element(h.view.container, '[data-tab-body]')).toBe(body)
     expect(h.frame.openRightbar).toHaveBeenLastCalledWith(true, false)
-    fireEvent.click(element(h.view.container, '[data-sidebar-right-toggle]'))
+    act(() => { h.actions.setExpanded(SESSION, false) })
     expect(h.layout().expanded).toBe(false)
     expect(h.frame.closeRightbar).toHaveBeenCalled()
   })
@@ -749,7 +749,7 @@ describe('RightbarSeat presentation', () => {
     // Widened again, the command switches the recorded mode.
     h.view.update({ width: 420, viewportWidth: 1440, canShow: true })
     act(() => { h.controller.toggleExpanded() })
-    fireEvent.click(element(h.view.container, '[data-sidebar-right-mode]'))
+    act(() => { h.actions.setMode(SESSION, 'fullscreen') })
     expect(h.layout().expanded).toBe(true)
     expect(h.layout().mode).toBe('fullscreen')
   })
@@ -757,7 +757,7 @@ describe('RightbarSeat presentation', () => {
   it('preserves manual fullscreen through narrow and wide viewport changes', async () => {
     const h = await mountSeat()
     h.open()
-    fireEvent.click(element(h.view.container, '[data-sidebar-right-mode]'))
+    act(() => { h.actions.setMode(SESSION, 'fullscreen') })
     const stored = h.instance.getSnapshot()
     h.view.update({ width: 420, viewportWidth: 500, canShow: false })
     expect(h.frame.openRightbar).toHaveBeenLastCalledWith(false, true)
@@ -846,7 +846,7 @@ describe('RightbarSeat fullscreen entry', () => {
     vi.spyOn(element(h.view.container, '[data-sidebar-right-panel]'), 'getAnimations').mockReturnValue([slide.animation])
     h.open()
     expect(h.frame.openRightbar).not.toHaveBeenCalled()
-    if (change === 'close') fireEvent.click(element(h.view.container, '[data-sidebar-right-toggle]'))
+    if (change === 'close') act(() => { h.actions.setExpanded(SESSION, false) })
     else if (change === 'push') fireEvent.click(element(h.view.container, '[data-sidebar-right-mode]'))
     else if (change === 'session') {
       await h.runtime.sessions.add({ id: OTHER })
@@ -1052,7 +1052,7 @@ describe('slot-owned useTabInfo', () => {
     expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('Two panes is the limit')
   })
 
-  it('advertises configured pane and page-close controls', async () => {
+  it('shows only the Conversation restore control after the header control hides Conversation', async () => {
     const h = await mountSeat()
     const entry = (id: string): ShortcutCatalogEntry => ({ id: id as ShortcutCommandId,
       label: id, aliases: [], binding: null, modified: true, conflicts: [], issue: null,
@@ -1061,9 +1061,15 @@ describe('slot-owned useTabInfo', () => {
       h.catalog.set(['page.close', 'pane.fullscreen.toggle', 'sidebar.right.toggle'].map(entry))
       h.controller.toggleExpanded()
     })
-    for (const selector of ['[data-sidebar-right-mode]', '[data-sidebar-right-toggle]']) {
-      expect(element(h.view.container, selector).getAttribute('aria-keyshortcuts')).toBe('Control+G')
-    }
+    expect(h.view.container.querySelector('[data-conversation-column-toggle]')).toBeNull()
+    expect(h.view.container.querySelector('[data-sidebar-right-toggle]')).toBeNull()
+    expect(h.view.container.querySelector('[data-sidebar-right-maximum-hidden]')).toBeNull()
+    act(() => { h.actions.setMode(SESSION, 'fullscreen') })
+    const restore = element(h.view.container, '[data-conversation-column-toggle="expand"]')
+    expect(restore.getAttribute('aria-label')).toBe('Expand conversation')
+    expect(restore.getAttribute('aria-keyshortcuts')).toBeNull()
+    fireEvent.click(restore)
+    expect(h.view.container.querySelector('[data-conversation-column-toggle]')).toBeNull()
   })
 
   it('explains the two-pane limit and adds a guide only to a pane without one', async () => {
