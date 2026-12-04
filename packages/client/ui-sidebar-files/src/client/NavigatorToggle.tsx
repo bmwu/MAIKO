@@ -35,7 +35,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /**
- * Show or hide the pane's navigator.
+ * Show or hide the pane's left-side navigator.
  * @param props - the tab, the pane records, the face's registration, and copy.
  * @returns the toggle, or nothing without a workspace.
  */

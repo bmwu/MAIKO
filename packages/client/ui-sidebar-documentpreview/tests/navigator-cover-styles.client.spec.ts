@@ -20,6 +20,10 @@ function declarationsOf(selector: string): string {
 const NAVIGATOR = "[data-slot-factory='sidebar.files.navigator']"
 
 describe('preview content row under a filling navigator', () => {
+  it('gives the document body the flexible row after the leading navigator factory', () => {
+    expect(declarationsOf(`.content > :not(${NAVIGATOR})`)).toContain('flex: 1 1 auto')
+  })
+
   it('hides the row\'s other children while the navigator reports the filled layout', () => {
     expect(declarationsOf('.content > *')).toContain('visibility: var(--navigator-covered, inherit)')
     expect(declarationsOf(`.content:has(> ${NAVIGATOR} > [data-files-navigator-mode='fill'])`))

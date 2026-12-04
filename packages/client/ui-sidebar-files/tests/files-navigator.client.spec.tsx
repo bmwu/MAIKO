@@ -550,7 +550,7 @@ describe('FileNavigator beside a preview', () => {
     expect(h.beside(TAB)).toBe(false)
   })
 
-  it('resizes from its left edge by keyboard and primary-button pointer, leaving the 900px row\'s body at least 320px', async () => {
+  it('resizes from its right edge by keyboard and primary-button pointer, leaving the 900px row\'s body at least 320px', async () => {
     const h = mountNavigator(A)
     act(() => { h.instance.actions.shown(PANE, true) })
     await act(() => h.script.watches.ready(ROOT))
@@ -560,7 +560,7 @@ describe('FileNavigator beside a preview', () => {
     expect(edge.getAttribute('aria-valuemin')).toBe('180')
     expect(edge.getAttribute('aria-valuemax')).toBe('564')
     fireEvent.keyDown(edge, { key: 'ArrowLeft' })
-    expect(width()).toBe(DEFAULT_NAVIGATOR_WIDTH + 20)
+    expect(width()).toBe(DEFAULT_NAVIGATOR_WIDTH - 20)
     fireEvent.keyDown(edge, { key: 'ArrowRight' })
     fireEvent.keyDown(edge, { key: 'Enter' })
     expect(width()).toBe(DEFAULT_NAVIGATOR_WIDTH)
@@ -578,14 +578,14 @@ describe('FileNavigator beside a preview', () => {
     expect(width()).toBe(DEFAULT_NAVIGATOR_WIDTH)
     // A secondary press does not start a drag.
     fireEvent.pointerDown(edge, { clientX: 500, pointerId: 1, button: 2 })
-    fireEvent.pointerMove(edge, { clientX: 400 })
+    fireEvent.pointerMove(edge, { clientX: 600 })
     expect(capture).not.toHaveBeenCalled()
     expect(width()).toBe(DEFAULT_NAVIGATOR_WIDTH)
     fireEvent.pointerDown(edge, { clientX: 500, pointerId: 1, button: 0 })
     expect(h.view.container.querySelector('[data-files-navigator]')?.className).toMatch(/dragging/)
-    fireEvent.pointerMove(edge, { clientX: 400 })
+    fireEvent.pointerMove(edge, { clientX: 600 })
     expect(width()).toBe(DEFAULT_NAVIGATOR_WIDTH + 100)
-    fireEvent.pointerMove(edge, { clientX: -1000 })
+    fireEvent.pointerMove(edge, { clientX: 2000 })
     expect(width()).toBe(564)
     fireEvent.pointerUp(edge, { pointerId: 1 })
     expect(release).toHaveBeenCalledWith(1)

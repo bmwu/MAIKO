@@ -20,7 +20,7 @@ import css from './TextPreview.module.css'
 /** The inputs both navigator Factory positions render from. */
 type NavigatorSeatProps = Pick<PropsRuntime<'sidebar.right.pane.tab'>, 'useTabInfo'> & PropsRenderFactories
 
-/** The workspace navigator after the preview's content. */
+/** The workspace navigator before the preview's content. */
 const NavigatorSeat = memo(function NavigatorSeat({ useTabInfo, renderFactorySlot }: NavigatorSeatProps): ReactNode {
   const { tab } = useTabInfo()
   const onOpen = useCallback((address: string): void => {
@@ -29,7 +29,7 @@ const NavigatorSeat = memo(function NavigatorSeat({ useTabInfo, renderFactorySlo
   return renderFactorySlot('sidebar.files.navigator', { useTabInfo, page: false, onOpen })
 })
 
-/** The navigator's toggle at the header's end. */
+/** The navigator's toggle at the start of the path row. */
 const NavigatorToggleSeat = memo(function NavigatorToggleSeat({ useTabInfo, renderFactorySlot }: NavigatorSeatProps): ReactNode {
   return renderFactorySlot('sidebar.files.navigator.toggle', { useTabInfo })
 })
@@ -48,9 +48,9 @@ export type PreviewFrameProps = NavigatorSeatProps & {
   readonly banner?: ReactNode
   /** Controls between the path and the file handoff. */
   readonly tools?: ReactNode
-  /** The contributions that hand the file to the Host, in the same position in every state, before the navigator toggle. */
+  /** The contributions that hand the file to the Host, in the same position in every state. */
   readonly handoff?: ReactNode
-  /** The content before the navigator. */
+  /** The content after the navigator. */
   readonly children: ReactNode
   /** Data attributes forwarded to the root element. */
   readonly [attribute: `data-${string}`]: string | undefined
@@ -68,14 +68,14 @@ export function PreviewFrame({
     <div className={css.preview} {...data}>
       {banner}
       <div className={css.header}>
+        <NavigatorToggleSeat useTabInfo={useTabInfo} renderFactorySlot={renderFactorySlot} />
         <PathLabel path={path} className={css.path} data-textpreview-path {...pathTrigger} />
         {tools}
         <div className={css.externalActions}>{handoff}</div>
-        <NavigatorToggleSeat useTabInfo={useTabInfo} renderFactorySlot={renderFactorySlot} />
       </div>
       <div className={css.content} data-textpreview-content>
-        {children}
         <NavigatorSeat useTabInfo={useTabInfo} renderFactorySlot={renderFactorySlot} />
+        {children}
       </div>
     </div>
   )

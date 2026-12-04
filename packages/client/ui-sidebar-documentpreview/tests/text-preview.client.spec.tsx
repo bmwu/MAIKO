@@ -870,13 +870,13 @@ describe('TextPreview — reading position across reloads', () => {
 })
 
 describe('TextPreview — workspace navigator Factories', () => {
-  /** The navigator occurrences a render holds: the header's toggle, and the content row's navigator after the body. */
+  /** The navigator occurrences a render holds: the header's leading toggle and the content row's leading navigator. */
   function seats(container: HTMLElement) {
     const row = container.querySelector('[data-textpreview-content]')
     const header = container.querySelector('[data-textpreview-path]')?.parentElement
     return {
-      toggle: header?.lastElementChild?.getAttribute('data-navigator-factory'),
-      navigator: row?.lastElementChild?.getAttribute('data-navigator-factory'),
+      toggle: header?.firstElementChild?.getAttribute('data-navigator-factory'),
+      navigator: row?.firstElementChild?.getAttribute('data-navigator-factory'),
     }
   }
 
@@ -895,10 +895,11 @@ describe('TextPreview — workspace navigator Factories', () => {
       toggle: 'sidebar.files.navigator.toggle', navigator: 'sidebar.files.navigator',
     })
     const navigator = view.container.querySelector<HTMLElement>('[data-textpreview-content] > [data-navigator-factory]')!
-    const toggle = view.container.querySelector('[data-textpreview-path]')?.parentElement?.lastElementChild
+    const path = view.container.querySelector('[data-textpreview-path]')
+    const toggle = path?.parentElement?.firstElementChild
     const handoff = view.container.querySelector('[data-slot="sidebar.right.tab.document.actions"]')
     expect(handoff?.getAttribute('data-slot-path')).toBe(ABSOLUTE_PATH)
-    expect(toggle?.previousElementSibling).toBe(handoff?.parentElement)
+    expect(toggle?.nextElementSibling).toBe(path)
     navigator.tabIndex = 0
     navigator.focus()
     navigator.scrollTop = 64
@@ -909,10 +910,10 @@ describe('TextPreview — workspace navigator Factories', () => {
       toggle: 'sidebar.files.navigator.toggle', navigator: 'sidebar.files.navigator',
     })
     expect(view.container.querySelector('[data-textpreview-content] > [data-navigator-factory]')).toBe(navigator)
-    expect(view.container.querySelector('[data-textpreview-path]')?.parentElement?.lastElementChild).toBe(toggle)
-    // The handoff keeps its seat between the tools and the toggle in every state.
+    expect(view.container.querySelector('[data-textpreview-path]')?.parentElement?.firstElementChild).toBe(toggle)
+    // The handoff keeps its trailing seat while the toggle stays before the path.
     expect(view.container.querySelector('[data-slot="sidebar.right.tab.document.actions"]')).toBe(handoff)
-    expect(toggle?.previousElementSibling).toBe(handoff?.parentElement)
+    expect(toggle?.nextElementSibling).toBe(path)
     expect(document.activeElement).toBe(navigator)
     expect(navigator.scrollTop).toBe(64)
   })
@@ -961,8 +962,8 @@ describe('TextPreview — workspace navigator Factories', () => {
     const view = render(<TextPreview {...props} useDocumentPreviews={none} />)
     await settle()
     const nodes = () => ({
-      navigator: view.container.querySelector('[data-textpreview-content]')?.lastElementChild,
-      toggle: view.container.querySelector('[data-textpreview-path]')?.parentElement?.lastElementChild,
+      navigator: view.container.querySelector('[data-textpreview-content]')?.firstElementChild,
+      toggle: view.container.querySelector('[data-textpreview-path]')?.parentElement?.firstElementChild,
     })
     expect(view.container.querySelector('[data-textpreview-state="unsupported"]')).not.toBeNull()
     const first = nodes()

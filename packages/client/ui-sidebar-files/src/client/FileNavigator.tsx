@@ -315,8 +315,8 @@ export function FileNavigator({
           tabIndex={0}
           data-files-navigator-resize
           onKeyDown={(event) => {
-            const next = event.key === 'ArrowLeft' ? geometry.width + RESIZE_STEP
-              : event.key === 'ArrowRight' ? geometry.width - RESIZE_STEP
+            const next = event.key === 'ArrowLeft' ? geometry.width - RESIZE_STEP
+              : event.key === 'ArrowRight' ? geometry.width + RESIZE_STEP
                 : event.key === 'Home' ? geometry.minimum
                   : event.key === 'End' ? geometry.maximum
                     : undefined
@@ -335,7 +335,7 @@ export function FileNavigator({
           onPointerMove={(event) => {
             const origin = drag.current
             if (origin === undefined) return
-            actions.resized(paneId, clamp(origin.width + origin.x - event.clientX))
+            actions.resized(paneId, clamp(origin.width + event.clientX - origin.x))
           }}
           onPointerUp={(event) => {
             event.currentTarget.releasePointerCapture(event.pointerId)

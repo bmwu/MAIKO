@@ -25,7 +25,7 @@
 }
 
 /* Renderers' sticky toolbars stack inside the body, below an overlaying navigator. */
-.content > :first-child {
+.content > :not([data-slot-factory='sidebar.files.navigator']) {
   isolation: isolate;
   flex: 1 1 auto;
   min-width: 0;

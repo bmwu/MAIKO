@@ -24,7 +24,7 @@
   min-height: 0;
 }
 
-/* The navigator takes its content row's height, on its own left rule, at the
+/* The navigator takes its content row's height, on its own right rule, at the
    pane's clamped width preference the component passes in. */
 .navigator {
   position: relative;
@@ -42,22 +42,22 @@
   font-size: var(--dsh-content-font-size-secondary, 13px);
   line-height: 1.5;
   background: var(--dsw-alias-bg-base);
-  border-left: 0.5px solid var(--dsw-alias-border-l3);
+  border-right: 0.5px solid var(--dsw-alias-border-l3);
 }
 
 /* The `files` page's navigator fills the page below its header. */
 .wholePage {
   flex: 1 1 auto;
   width: auto;
-  border-left: 0;
+  border-right: 0;
 }
 
-/* The resize edge straddles the navigator's left rule. */
+/* The resize edge straddles the navigator's right rule. */
 .separator {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -4px;
+  right: -4px;
   z-index: 1;
   width: 8px;
   cursor: col-resize;
@@ -82,7 +82,7 @@
     z-index: 2;
     width: auto;
     height: auto;
-    border-left: 0;
+    border-right: 0;
   }
 
   .separator {
@@ -123,7 +123,7 @@
   .overlay {
     position: absolute;
     top: 8px;
-    right: 8px;
+    left: 8px;
     bottom: 8px;
     z-index: 2;
     height: auto;
