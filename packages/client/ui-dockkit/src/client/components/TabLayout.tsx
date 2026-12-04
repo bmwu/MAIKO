@@ -101,6 +101,7 @@ function TabHost({ state, callbacks, intents, tab, pane, column, floats, focusRe
             {selected && (floating
               ? <FloatHeader paneId={pane.id} tab={tab} labels={callbacks.labels} intents={intents}
                 renderTabTitle={callbacks.renderTabTitle} renderTabLeading={callbacks.renderTabLeading}
+                renderTabTrailing={callbacks.renderTabTrailing}
                 canCloseTab={callbacks.canCloseTab} drag={floats.drag} />
               : <TabStrip state={state} pane={pane} callbacks={callbacks} offsets={offsets} />)}
           </div>

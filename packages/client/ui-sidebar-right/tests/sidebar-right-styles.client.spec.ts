@@ -26,6 +26,13 @@ describe('SidebarRight.module.css', () => {
     expect(css).not.toContain('.conversationToggle')
   })
 
+  it('uses the quieter shared horizontal rule below the single document strip', () => {
+    expect(css).toMatch(
+      /\.panelBody :global\(\[data-dockkit-strip\]\)\s*\{[^{}]*box-shadow: inset 0 -0\.5px var\(\s*--dsh-workbench-row-divider,/,
+    )
+    expect(css).toContain('color-mix(in srgb, var(--dsw-alias-border-l1) 75%, transparent)')
+  })
+
   it('starts docked items mounted by an opening under the navigation columns', () => {
     expect(css).toMatch(new RegExp(String.raw`@starting-style\s*\{\s*\.panel\[data-sidebar-right-opening\] ${host},[^{}]*\{`
       + String.raw`\s*transform: translateX\(calc\(-1 \* var\(--dsh-sidebar-width\)\)\);\s*}\s*}`))

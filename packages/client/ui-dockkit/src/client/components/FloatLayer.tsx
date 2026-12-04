@@ -43,6 +43,8 @@ export interface FloatLayerProps {
   readonly canCloseTab?: (tabId: TabId) => boolean
   /** The panel header's title content; omit to show the record's `title` text (see `DockSurfaceProps`). */
   readonly renderTabTitle?: TabRenderer
+  /** Controls owned by the floating tab, placed before dock and close. */
+  readonly renderTabTrailing?: (tab: TabRecord) => ReactNode
 }
 
 /** A floating-panel gesture: what it moves and where it started. */
@@ -311,13 +313,14 @@ export function useFloatGestures(state: LayoutState, intents: DockIntents) {
  * @param props - owning pane/tab, localized labels and gesture callbacks.
  * @returns the float header without a content container.
  */
-export function FloatHeader({ paneId, tab, labels, intents, renderTabTitle, renderTabLeading, canCloseTab, drag }: {
+export function FloatHeader({ paneId, tab, labels, intents, renderTabTitle, renderTabLeading, renderTabTrailing, canCloseTab, drag }: {
   readonly paneId: PaneId
   readonly tab: TabRecord
   readonly labels: DockLabels
   readonly intents: DockIntents
   readonly renderTabTitle: TabRenderer | undefined
   readonly renderTabLeading?: ((tab: TabRecord, placement: 'strip' | 'rail') => ReactNode) | undefined
+  readonly renderTabTrailing?: ((tab: TabRecord) => ReactNode) | undefined
   readonly canCloseTab: ((id: TabId) => boolean) | undefined
   readonly drag: ReturnType<typeof useFloatGestures>['drag']
 }): ReactNode {
@@ -334,6 +337,12 @@ export function FloatHeader({ paneId, tab, labels, intents, renderTabTitle, rend
         <TabTitle>{renderTabTitle?.(tab) ?? tab.title}</TabTitle>
       </div>
       <div className={css.stripFill} />
+      {renderTabTrailing !== undefined && (
+        <div className={css.stripTrailing} data-dockkit-strip-trailing
+          onPointerDown={(event) => { event.stopPropagation() }}>
+          {renderTabTrailing(tab)}
+        </div>
+      )}
       <Tooltip label={labels.dockFloat} side="bottom" delayMs={500}>
         <button type="button" className={css.iconButton} aria-label={labels.dockFloat}
           data-dockkit-float-dock={paneId} onPointerDown={(event) => { event.stopPropagation() }}
@@ -355,7 +364,9 @@ export function FloatHeader({ paneId, tab, labels, intents, renderTabTitle, rend
 }
 
 /** Every floating panel, in z order. */
-export function FloatLayer({ state, intents, labels, renderTab, renderTabTitle, canCloseTab }: FloatLayerProps): ReactNode {
+export function FloatLayer({
+  state, intents, labels, renderTab, renderTabTitle, renderTabTrailing, canCloseTab,
+}: FloatLayerProps): ReactNode {
   const { preview, raise, drag, rectOf } = useFloatGestures(state, intents)
 
   return (
@@ -380,7 +391,7 @@ export function FloatLayer({ state, intents, labels, renderTab, renderTabTitle, 
             }}
             onPointerDown={() => { raise(paneId) }}
           >
-            <FloatHeader {...{ paneId, tab, labels, intents, renderTabTitle, canCloseTab, drag }} />
+            <FloatHeader {...{ paneId, tab, labels, intents, renderTabTitle, renderTabTrailing, canCloseTab, drag }} />
             <div className={css.floatBody}><TabBody tab={tab} renderTab={renderTab} /></div>
             <div
               className={css.floatResize}

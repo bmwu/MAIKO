@@ -41,6 +41,8 @@ export interface PaneCallbacks {
   readonly renderTabTitle: TabRenderer | undefined
   /** Selected-tab content before its chips or beside the pane's complete main column. */
   readonly renderTabLeading: ((tab: TabRecord, placement: 'strip' | 'rail') => ReactNode) | undefined
+  /** Selected-tab controls at the strip's trailing edge, before surface chrome and split. */
+  readonly renderTabTrailing: ((tab: TabRecord) => ReactNode) | undefined
   /** Whether the embedder popup is preparing or visible; suppresses tab tooltips. */
   readonly tabMenuOpen?: boolean | undefined
   /** Override the kit popup; the embedder owns rendering and dismissal. */

@@ -335,7 +335,8 @@
   min-width: 0;
 }
 
-/* Embedder controls continue the strip's 4px control spacing. */
+/* Selected-tab and embedder controls continue the strip's 4px spacing. */
+.stripTrailing,
 .stripChrome {
   display: flex;
   flex: none;
@@ -353,6 +354,7 @@
    Keep these selectors at (0,1,0): ui-web's inert reset at (0,2,1) must win
    when an overlay makes the retained panes inactive. */
 :global(:where(html[data-platform='darwin'])) .pane,
+:global(:where(html[data-platform='darwin'])) .stripTrailing,
 :global(:where(html[data-platform='darwin'])) .stripChrome,
 :global(:where(html[data-platform='darwin'])) .float,
 :global(:where(html[data-platform='darwin'])) .divider {

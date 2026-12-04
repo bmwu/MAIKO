@@ -58,7 +58,9 @@ import css from './SidebarRight.module.css'
 type Store = PropsStore<ReturnType<typeof createSidebarRightStore>>
 
 /** The child seats this component renders. */
-type Children = PropsRenderSlots<'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title' | 'sidebar.right.pane.tab.leading'>
+type Children = PropsRenderSlots<
+  'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title' | 'sidebar.right.pane.tab.leading' | 'sidebar.right.pane.tab.trailing'
+>
 
 /** What the panel reports to the frame: drawn or not, and whether it wants a track. */
 export interface SidebarRightPresentation {
@@ -286,18 +288,48 @@ function TabLeadingSlot({
   })
 }
 
-/** While Conversation is hidden, the document strip owns the restore control. */
+/** Dispatch the selected tab's compact strip-end controls. */
+function trailingFor(panel: PanelProps): NonNullable<DockSurfaceProps['renderTabTrailing']> {
+  return tab => <TabTrailingSlot key={tab.id} {...panel} tab={tab} />
+}
+
+/** One selected tab's trailing controls with the same live tab hook as its body and title. */
+function TabTrailingSlot({
+  renderSlot, occurrence, useTabTypes, useTabNavigation, useStore, fullscreen, shortcuts, active, tab,
+}: Pick<PanelProps, 'renderSlot' | 'occurrence' | 'useTabTypes' | 'useTabNavigation' | 'useStore' | 'fullscreen' | 'shortcuts' | 'active'> & {
+  readonly tab: TabRecord
+}): ReactNode {
+  const { signal, tabActions } = occurrence(tab)
+  const definition = useTabTypes(types => types.find(candidate => candidate.kind === tab.kind))
+  const hookContext = useMemo((): TabHookContext => ({
+    tabId: tab.id,
+    shortcuts,
+    title: false,
+    fullscreen,
+    active,
+    signal,
+    actions: tabActions,
+    useStore,
+    useTabNavigation,
+  }), [tab.id, shortcuts, fullscreen, active, signal, tabActions, useStore, useTabNavigation])
+  return renderSlot('sidebar.right.pane.tab.trailing', {}, {
+    entryKey: definition?.id ?? tab.kind,
+    fallback: null,
+    hookContext,
+  })
+}
+
+/** The document strip owns the Conversation display-mode control. */
 function PanelChrome({ fullscreen, t, toggleFullscreen }: Pick<PanelProps, 't' | 'fullscreen' | 'toggleFullscreen'>): ReactNode {
-  if (!fullscreen) return null
-  const modeLabel = t('chrome.exitFullscreen')
+  const modeLabel = t(fullscreen ? 'chrome.exitFullscreen' : 'chrome.collapse')
   return (
     <Tooltip label={modeLabel} side="bottom" delayMs={500}>
       <button
         type="button"
         className={css.iconButton}
         aria-label={modeLabel}
-        data-sidebar-right-mode="push"
-        data-conversation-column-toggle="expand"
+        data-sidebar-right-mode={fullscreen ? 'push' : 'fullscreen'}
+        data-conversation-column-toggle={fullscreen ? 'expand' : 'collapse'}
         onClick={toggleFullscreen}
       >
         <IconPanelLeftOutlineRegular className={css.collapseGlyph} />
@@ -369,6 +401,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
           renderTab={bodiesFor(panel)}
           renderTabTitle={titlesFor(panel)}
           renderTabLeading={leadingFor(panel)}
+          renderTabTrailing={trailingFor(panel)}
           active={panel.active}
           keepMounted={tab => retainsBody(tab, types.find(type => type.kind === tab.kind))}
           getTabTriggerProps={panel.getTabTriggerProps} tabMenuOpen={panel.tabMenuOpen}

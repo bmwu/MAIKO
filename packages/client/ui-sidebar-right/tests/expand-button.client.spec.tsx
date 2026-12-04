@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 /**
- * Mobile devices preserve the header control's identity; desktop headers use
- * the same corner seat to collapse Conversation without overlapping More.
+ * Mobile devices preserve the header control's identity; desktop headers only
+ * show the corner control while the document panel is closed.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
@@ -52,8 +52,7 @@ function mountButton(shortcuts: readonly ShortcutCatalogEntry[] = [], mobile = f
   }
   const view = render(<ExpandButton {...props} />)
   const control = (): HTMLButtonElement | null => view.container.querySelector('[data-sidebar-right-expand]')
-  const conversationControl = (): HTMLButtonElement | null => view.container.querySelector('[data-conversation-column-toggle]')
-  return { instance, view, control, conversationControl }
+  return { instance, view, control }
 }
 
 describe('ExpandButton', () => {
@@ -69,28 +68,24 @@ describe('ExpandButton', () => {
     expect(view.queryByRole('tooltip')).toBeNull()
   })
   it('offers the way in while the session has no surface yet, and asks the panel to expand', () => {
-    const { instance, control, conversationControl } = mountButton()
+    const { instance, control, view } = mountButton()
     const button = control()
     if (button === null) throw new Error('expected the expand control')
     expect(button.getAttribute('aria-label')).toBe('chrome.expandAria')
     fireEvent.click(button)
     expect(instance.getSnapshot().bySession[SESSION]?.layout.expanded).toBe(true)
     expect(control()).toBeNull()
-    expect(conversationControl()?.getAttribute('aria-label')).toBe('chrome.collapseAria')
+    expect(view.container.querySelector('[data-conversation-column-toggle]')).toBeNull()
     act(() => { instance.actions.setExpanded(SESSION, false) })
     expect(control()?.disabled).toBe(false)
   })
 
-  it('uses the natural header corner to collapse Conversation without inheriting the panel shortcut', () => {
-    const { instance, conversationControl } = mountButton()
+  it('leaves Conversation display mode to the open panel strip', () => {
+    const { instance, view } = mountButton()
     act(() => { instance.actions.setExpanded(SESSION, true) })
-    const button = conversationControl()
-    if (button === null) throw new Error('expected the Conversation control')
-    expect(button.getAttribute('data-conversation-column-toggle')).toBe('collapse')
-    expect(button.getAttribute('aria-keyshortcuts')).toBeNull()
-    fireEvent.click(button)
-    expect(instance.getSnapshot().bySession[SESSION]?.layout.mode).toBe('fullscreen')
-    expect(conversationControl()).toBeNull()
+    expect(view.container.querySelector('[data-sidebar-right-expand]')).toBeNull()
+    expect(view.container.querySelector('[data-conversation-column-toggle]')).toBeNull()
+    expect(instance.getSnapshot().bySession[SESSION]?.layout.mode).toBe('push')
   })
 
   it.each(['push', 'fullscreen'] as const)('retains the disabled control through mobile %s panel opening and closing', (mode) => {
@@ -109,14 +104,14 @@ describe('ExpandButton', () => {
   })
 
   it('releases header space for a manually fullscreen panel on desktop', () => {
-    const { instance, control, conversationControl } = mountButton()
+    const { instance, control, view } = mountButton()
     act(() => {
       instance.actions.setMode(SESSION, 'fullscreen')
       instance.actions.setExpanded(SESSION, true)
     })
     expect(instance.getSnapshot().bySession[SESSION]?.layout.mode).toBe('fullscreen')
     expect(control()).toBeNull()
-    expect(conversationControl()).toBeNull()
+    expect(view.container.querySelector('[data-conversation-column-toggle]')).toBeNull()
     act(() => { instance.actions.setExpanded(SESSION, false) })
     expect(control()?.disabled).toBe(false)
   })

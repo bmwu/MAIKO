@@ -427,6 +427,22 @@ export function TabStrip({ state, pane, callbacks, offsets }: TabStripProps): Re
         </Tooltip>
       )}
       <div className={css.stripFill} data-dockkit-strip-fill />
+      {active !== undefined && callbacks.renderTabTrailing !== undefined && (
+        <div className={css.stripTrailing} data-dockkit-strip-trailing data-window-drag-exclude>
+          {callbacks.renderTabTrailing(active)}
+        </div>
+      )}
+      {/* Surface chrome precedes the split control so display-mode controls and
+          selected-tab tools form one trailing cluster before the layout action. */}
+      {pane.id === callbacks.chromePaneId && callbacks.chrome !== undefined && (
+        <div
+          className={css.stripChrome}
+          data-dockkit-strip-chrome
+          onClick={(event) => { event.stopPropagation() }}
+        >
+          {callbacks.chrome}
+        </div>
+      )}
       {!(callbacks.hideSplitWhenBlocked && block !== undefined) && (
         <Tooltip label={block === undefined ? callbacks.labels.splitPane : splitBlockedTitle(callbacks.labels, block)} shortcutKeys={callbacks.labels.splitPaneKeys} side="bottom" delayMs={500} openOnClick={block !== undefined}>
           <span
@@ -452,19 +468,6 @@ export function TabStrip({ state, pane, callbacks, offsets }: TabStripProps): Re
             </button>
           </span>
         </Tooltip>
-      )}
-      {/* The embedder's surface-wide controls, in the top-right pane only: the
-            strip is the surface's top edge, and this pane's end is its corner. */}
-      {pane.id === callbacks.chromePaneId && callbacks.chrome !== undefined && (
-      // The embedder's controls report their own intents; the pane's
-      // click-to-focus must not add a focus entry to each of them.
-        <div
-          className={css.stripChrome}
-          data-dockkit-strip-chrome
-          onClick={(event) => { event.stopPropagation() }}
-        >
-          {callbacks.chrome}
-        </div>
       )}
     </div>
   )

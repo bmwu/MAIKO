@@ -1052,7 +1052,7 @@ describe('slot-owned useTabInfo', () => {
     expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('Two panes is the limit')
   })
 
-  it('shows only the Conversation restore control after the header control hides Conversation', async () => {
+  it('keeps the Conversation display-mode control in the panel strip before Split', async () => {
     const h = await mountSeat()
     const entry = (id: string): ShortcutCatalogEntry => ({ id: id as ShortcutCommandId,
       label: id, aliases: [], binding: null, modified: true, conflicts: [], issue: null,
@@ -1061,15 +1061,20 @@ describe('slot-owned useTabInfo', () => {
       h.catalog.set(['page.close', 'pane.fullscreen.toggle', 'sidebar.right.toggle'].map(entry))
       h.controller.toggleExpanded()
     })
-    expect(h.view.container.querySelector('[data-conversation-column-toggle]')).toBeNull()
+    const collapse = element(h.view.container, '[data-conversation-column-toggle="collapse"]')
+    const strip = collapse.closest('[data-dockkit-strip]')
+    const split = element(strip as HTMLElement, '[data-dockkit-split-button]')
+    expect(collapse.compareDocumentPosition(split) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
     expect(h.view.container.querySelector('[data-sidebar-right-toggle]')).toBeNull()
     expect(h.view.container.querySelector('[data-sidebar-right-maximum-hidden]')).toBeNull()
-    act(() => { h.actions.setMode(SESSION, 'fullscreen') })
+    fireEvent.click(collapse)
+    expect(h.instance.getSnapshot().bySession[SESSION]?.layout.mode).toBe('fullscreen')
     const restore = element(h.view.container, '[data-conversation-column-toggle="expand"]')
     expect(restore.getAttribute('aria-label')).toBe('Expand conversation')
     expect(restore.getAttribute('aria-keyshortcuts')).toBeNull()
     fireEvent.click(restore)
-    expect(h.view.container.querySelector('[data-conversation-column-toggle]')).toBeNull()
+    expect(h.instance.getSnapshot().bySession[SESSION]?.layout.mode).toBe('push')
+    expect(h.view.container.querySelector('[data-conversation-column-toggle="collapse"]')).not.toBeNull()
   })
 
   it('explains the two-pane limit and adds a guide only to a pane without one', async () => {

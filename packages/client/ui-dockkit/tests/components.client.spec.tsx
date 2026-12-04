@@ -21,7 +21,7 @@ import { floatRectAt } from '../src/client/engine/geometry.ts'
 import { DockSurface, type DockSurfaceProps } from '../src/client/components/DockSurface.tsx'
 import { TabTitle } from '../src/client/components/TabTitle.tsx'
 import type { TabMenuExtras } from '../src/client/contract/adapter.ts'
-import { FloatLayer, type FloatLayerProps } from '../src/client/components/FloatLayer.tsx'
+import { FloatHeader, FloatLayer, type FloatLayerProps } from '../src/client/components/FloatLayer.tsx'
 import { dockPaneIds, getPane } from '../src/client/engine/tree.ts'
 import { TEST_LABELS, asPane, asTab, fileTab, seededController } from './fixtures.client.ts'
 
@@ -1440,6 +1440,56 @@ describe('FloatLayer', () => {
     expect(intents.unfloatPane).toHaveBeenCalledTimes(1)
   })
 
+  it('puts the floating tab controls before Dock and Close in the same header', () => {
+    const controller = seededController()
+    const tabId = controller.openContent({ contentId: 'dsh-resource://file/session/s/a.txt', title: 'a.txt', kind: 'file' })
+    controller.floatTab(tabId, { x: 100, y: 80, width: 300, height: 200 })
+    const intents = spyIntents()
+    render(
+      <FloatLayer
+        state={controller.getSnapshot().state}
+        intents={intents}
+        labels={TEST_LABELS}
+        renderTab={() => null}
+        renderTabTitle={() => 'custom title'}
+        renderTabTrailing={() => <button type="button">tab tools</button>}
+      />,
+    )
+    const tools = screen.getByRole('button', { name: 'tab tools' })
+    const dock = screen.getByRole('button', { name: TEST_LABELS.dockFloat })
+    const close = screen.getByRole('button', { name: TEST_LABELS.closeTab })
+    expect(tools.closest('[data-dockkit-strip-trailing]')).not.toBeNull()
+    expect(screen.getByText('custom title')).toBeTruthy()
+    expect(tools.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(dock.compareDocumentPosition(close) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    fireEvent.pointerDown(tools)
+    expect(intents.moveFloat).not.toHaveBeenCalled()
+  })
+
+  it('keeps optional leading header chrome from starting a float drag', () => {
+    const controller = seededController()
+    const tabId = controller.openContent({ contentId: 'dsh-resource://file/session/s/a.txt', title: 'a.txt', kind: 'file' })
+    const paneId = controller.floatTab(tabId)
+    const tab = controller.getSnapshot().state.tabs[tabId]
+    if (tab === undefined) throw new Error('expected a floating tab')
+    const drag = vi.fn()
+    render(
+      <FloatHeader
+        paneId={paneId}
+        tab={tab}
+        labels={TEST_LABELS}
+        intents={spyIntents()}
+        renderTabTitle={undefined}
+        renderTabLeading={() => <button type="button">tab leading</button>}
+        renderTabTrailing={undefined}
+        canCloseTab={undefined}
+        drag={drag}
+      />,
+    )
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'tab leading' }))
+    expect(drag).not.toHaveBeenCalled()
+  })
+
   it('closes a floating panel through its own control', () => {
     const { intents, tabId } = floating()
     fireEvent.click(screen.getByRole('button', { name: TEST_LABELS.closeTab }))
@@ -1571,7 +1621,60 @@ describe('FloatLayer', () => {
 })
 
 describe('surface chrome', () => {
-  it('renders the embedder\'s controls once, at the end of the top-right pane\'s strip', () => {
+  it('delegates tab trigger props when the embedder owns the context menu', () => {
+    const controller = seededController()
+    controller.openContent({ contentId: 'dsh-resource://file/session/s/second.txt', title: 'second.txt', kind: 'file' })
+    const delegated = vi.fn()
+    const getTabTriggerProps: NonNullable<DockSurfaceProps['getTabTriggerProps']> = (_tab, _pane, handlers) => ({
+      ...handlers,
+      onContextMenu: delegated,
+    })
+    render(
+      <DockSurface
+        state={controller.getSnapshot().state}
+        intents={spyIntents()}
+        labels={TEST_LABELS}
+        renderTab={() => null}
+        getTabTriggerProps={getTabTriggerProps}
+      />,
+    )
+    fireEvent.contextMenu(document.querySelector('[data-dockkit-tab][aria-selected="true"]')!)
+    expect(delegated).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[data-dockkit-tab-menu]')).toBeNull()
+  })
+
+  it('falls back to the kit menu when a trigger-props adapter declines at runtime', () => {
+    const controller = seededController()
+    render(
+      <DockSurface
+        state={controller.getSnapshot().state}
+        intents={spyIntents()}
+        labels={TEST_LABELS}
+        renderTab={() => null}
+        getTabTriggerProps={() => undefined as never}
+      />,
+    )
+    fireEvent.contextMenu(document.querySelector('[data-dockkit-tab]')!)
+    expect(document.querySelector('[data-dockkit-tab-menu]')).not.toBeNull()
+  })
+
+  it('keeps a click on selected-tab leading chrome from bubbling into pane focus', () => {
+    const controller = seededController()
+    const intents = spyIntents()
+    render(
+      <DockSurface
+        state={controller.getSnapshot().state}
+        intents={intents}
+        labels={TEST_LABELS}
+        renderTab={() => null}
+        renderTabLeading={() => <button type="button">tab leading</button>}
+      />,
+    )
+    fireEvent.click(document.querySelector('[data-dockkit-strip-leading] button')!)
+    expect(intents.focusPane).not.toHaveBeenCalled()
+  })
+
+  it('renders the embedder\'s controls once, immediately before Split in the top-right pane\'s strip', () => {
     const controller = seededController()
     controller.setExpanded(true)
     // A row split puts the new pane to the right; a bottom drop under it puts a
@@ -1602,10 +1705,11 @@ describe('surface chrome', () => {
     const pane = hosts[0]?.closest('[data-dockkit-pane]')
     // The upper of the two right-hand panes, not the lower one the drop created.
     expect(pane?.getAttribute('data-dockkit-pane')).toBe(rightPaneId)
-    // At the strip's end: after the split control.
+    // Surface controls sit immediately before the pane-local Split action.
     const strip = pane?.querySelector('[data-dockkit-strip]')
     const children = [...(strip?.children ?? [])]
-    expect(children.at(-1)?.hasAttribute('data-dockkit-strip-chrome')).toBe(true)
+    expect(children.at(-2)?.hasAttribute('data-dockkit-strip-chrome')).toBe(true)
+    expect(children.at(-1)?.querySelector('[data-dockkit-split-button]')).not.toBeNull()
   })
 
   it('keeps a click on the chrome from focusing the pane: the embedder\'s controls report their own intents', () => {
@@ -1634,7 +1738,7 @@ describe('surface chrome', () => {
   // Layout itself is the stylesheet's; what the DOM promises is that every
   // chip and drop caret sits inside the strip's one shrinking box, and that the
   // controls after it are the strip's own children, in this order.
-  it('keeps the chips in their own box ahead of the add, split, and chrome controls', () => {
+  it('keeps chips, selected-tab tools, surface chrome, and Split in one deterministic order', () => {
     const controller = seededController()
     controller.openContent({ contentId: 'dsh-resource://file/session/s/a.txt', title: 'a.txt', kind: 'file' })
     const snapshot = controller.getSnapshot()
@@ -1645,6 +1749,7 @@ describe('surface chrome', () => {
         intents={controller}
         labels={TEST_LABELS}
         renderTab={tab => <p>{tab.contentId}</p>}
+        renderTabTrailing={() => <button type="button">tab tools</button>}
         chrome={<button type="button">chrome</button>}
       />,
     )
@@ -1652,11 +1757,12 @@ describe('surface chrome', () => {
     const role = (child: Element): string => {
       if (child.hasAttribute('data-dockkit-strip-tabs')) return 'tabs'
       if (child.hasAttribute('data-dockkit-add-tab')) return 'add'
+      if (child.hasAttribute('data-dockkit-strip-trailing')) return 'trailing'
       if (child.hasAttribute('data-dockkit-split-button') || child.querySelector('[data-dockkit-split-button]')) return 'split'
       if (child.hasAttribute('data-dockkit-strip-chrome')) return 'chrome'
       return 'fill'
     }
-    expect([...(strip?.children ?? [])].map(role)).toEqual(['tabs', 'add', 'fill', 'split', 'chrome'])
+    expect([...(strip?.children ?? [])].map(role)).toEqual(['tabs', 'add', 'fill', 'trailing', 'chrome', 'split'])
     expect(strip?.querySelectorAll('[data-dockkit-strip-tabs] [data-dockkit-tab]')).toHaveLength(2)
     expect(strip?.querySelectorAll(':scope > [data-dockkit-tab]')).toHaveLength(0)
   })

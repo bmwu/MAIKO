@@ -11,6 +11,8 @@
  *   the title the registry captured when the tab opened.
  * - `sidebar.right.pane.tab.leading` lets the selected type put a control before
  *   its chip and a continuous rail beside the complete pane.
+ * - `sidebar.right.pane.tab.trailing` lets the selected type place compact
+ *   controls before the panel's display-mode and split actions.
  * - `sidebar.right.tab.guide` lets a product replace the guide tab's contents
  *   without replacing the tab. It is a chain because the replacement decides for
  *   itself whether it applies, and the shipped guide is the owner's fallback.
@@ -87,6 +89,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       kind: 'keyed'
       scope: 'session'
       owner: SidebarRightTabLeadingOwnerProps
+      hookContext: TabHookContext
+      inject: SidebarRightTabInjected
+    }
+    /** Selected-tab controls at the strip's trailing edge, before panel and layout actions. */
+    'sidebar.right.pane.tab.trailing': {
+      kind: 'keyed'
+      scope: 'session'
       hookContext: TabHookContext
       inject: SidebarRightTabInjected
     }

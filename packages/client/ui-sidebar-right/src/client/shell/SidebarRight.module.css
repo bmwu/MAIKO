@@ -195,6 +195,15 @@
   min-height: 0;
 }
 
+/* The single strip/content rule is deliberately quieter than the frame's
+   vertical column boundaries. An inset rule changes no strip geometry. */
+.panelBody :global([data-dockkit-strip]) {
+  box-shadow: inset 0 -0.5px var(
+    --dsh-workbench-row-divider,
+    color-mix(in srgb, var(--dsw-alias-border-l1) 75%, transparent)
+  );
+}
+
 @media (pointer: coarse) {
   /* Retain the footprint so hiding the control cannot change its room measurement. */
   .panelBody :global([data-dockkit-split-control]:has(> [data-dockkit-split-blocked])) {
