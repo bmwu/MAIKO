@@ -18,7 +18,7 @@ import { de, en, es, fr, ja, NS, pt, ru, zh, type KnowledgeKey } from './locales
 export { KnowledgeController, isMarkdownPath, knowledgeTabId, normalizeKnowledgeDocumentPath } from './controller.ts'
 export type {
   CreateKnowledgeDocument, KnowledgeFailure, KnowledgeFilesRemote, KnowledgeInjected, KnowledgeState, KnowledgeTab, KnowledgeTabMode,
-  NewKnowledgeDraft, OpenKnowledgeDocument,
+  NewKnowledgeDraft, OpenKnowledgeDocument, RestoreKnowledgeDocuments,
 } from './controller.ts'
 
 const PANEL_ID = 'knowledge' as MainPanelId

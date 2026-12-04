@@ -20,6 +20,7 @@ import type { WebBootGraph } from '@deepseek-ai/dsh-client-modules/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import * as KnowledgePlugin from '../src/client/index.ts'
 import type { KnowledgeInjected } from '../src/client/controller.ts'
+import { knowledgePersistence } from '../src/client/persistence.ts'
 
 const PACKAGE = '@deepseek-ai/dsh-client-ui-knowledge'
 const SESSION = 'loader-knowledge' as SessionId
@@ -29,7 +30,7 @@ let root: string | undefined
 
 function isKnowledgeFace(value: Record<string, unknown>): value is Record<string, unknown> & KnowledgeInjected {
   return typeof value.open === 'function' && typeof value.select === 'function'
-    && typeof value.newDraft === 'function' && typeof value.create === 'function'
+    && typeof value.restore === 'function' && typeof value.newDraft === 'function' && typeof value.create === 'function'
     && typeof value.setMode === 'function' && typeof value.update === 'function' && typeof value.save === 'function'
     && typeof value.rename === 'function'
     && typeof value.move === 'function'
@@ -42,6 +43,7 @@ afterEach(async () => {
   runtime = undefined
   if (root !== undefined) await rm(root, { recursive: true, force: true })
   root = undefined
+  localStorage.clear()
 })
 
 describe('real Loader composition', () => {
@@ -63,10 +65,13 @@ describe('real Loader composition', () => {
       createUntitledText: vi.fn(() => materialized.promise),
       deleteText: vi.fn(),
       moveText: vi.fn(),
-      readBytes: vi.fn(async () => ({ ok: true as const, value: {
-        absolutePath: '/work/wiki/guide.md', version: 'v1', bytes: 8,
-        offset: 0, data: encoder.encode('# Guide\n'), eof: true,
-      } })),
+      readBytes: vi.fn(async (_session: SessionId, absolutePath: string) => {
+        const text = absolutePath.endsWith('/restored.md') ? '# Restarted\n' : '# Guide\n'
+        return { ok: true as const, value: {
+          absolutePath, version: 'v1', bytes: encoder.encode(text).byteLength,
+          offset: 0, data: encoder.encode(text), eof: true,
+        } }
+      }),
       renameText: vi.fn(),
       writeText: vi.fn(async (_session: SessionId, absolutePath: string) => ({ ok: true as const, value: {
         absolutePath, version: 'v2', bytes: 10, operation: 'update' as const,
@@ -104,6 +109,14 @@ describe('real Loader composition', () => {
     const entry = runtime.slots.entries('main').find(row => row.options.key === 'knowledge')!
     const face = entry.inject!()
     if (!isKnowledgeFace(face)) throw new Error('Knowledge main entry returned an invalid injected face')
+    localStorage.setItem(`${knowledgePersistence}.${SESSION}`, JSON.stringify({
+      tabs: [{ path: 'restored.md', mode: 'preview' }], activePath: 'restored.md',
+    }))
+    act(() => { face.restore({ sessionId: SESSION, cwd: '/work/wiki' }) })
+    await runtime.flush()
+    expect(view.view.getByRole('heading', { name: 'Restarted' })).toBeTruthy()
+    expect(workspaceFiles.readBytes).toHaveBeenCalledWith(SESSION, '/work/wiki/restored.md', {}, expect.any(AbortSignal))
+
     act(() => { face.open({ sessionId: SESSION, cwd: '/work/wiki', path: 'guide.md' }) })
     await runtime.flush()
     const editor = await view.view.findByRole<HTMLTextAreaElement>('textbox', { name: '编辑 guide.md' })

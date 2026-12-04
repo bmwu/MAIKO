@@ -59,7 +59,7 @@ function formatBytes(bytes: number | undefined): string {
 
 /** Knowledge tree with lazy directory reads and current-tab highlighting. */
 export function KnowledgeContext({
-  wide, useSessions, useSectionScroller, useKnowledge, files, watch, open, newDraft, create, move, renderFactorySlot, t,
+  wide, useSessions, useSectionScroller, useKnowledge, files, watch, open, restore, newDraft, create, move, renderFactorySlot, t,
 }: KnowledgeContextProps): ReactNode {
   const sessionId = useSessions(sessions => Object.values(sessions.byId)
     .find(candidate => (candidate.retainedBy.mainView ?? 0) > 0)?.id)
@@ -108,6 +108,7 @@ export function KnowledgeContext({
     setMovingPath(undefined)
     setMoveFailure(undefined)
     if (sessionId === undefined || cwd === undefined) return
+    restore({ sessionId, cwd })
     const lifetime = new AbortController()
     const directoryOf = (path: string): string => path.replace(/[/\\]+$/u, '') === cwd.replace(/[/\\]+$/u, '')
       ? '' : relativizeToCwd(path, cwd).replaceAll('\\', '/')
@@ -172,7 +173,7 @@ export function KnowledgeContext({
       rootNode.current = undefined
       void root.close()
     }
-  }, [cwd, files, sessionId, watch])
+  }, [cwd, files, restore, sessionId, watch])
 
   useEffect(() => {
     if (section === 'tree' || sessionId === undefined || cwd === undefined) return

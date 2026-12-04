@@ -44,6 +44,7 @@ it('registers the icon, Session tree and main editor over one controller and rem
   const main = registered[0]!.options.inject as () => {
     hooks: object
     open: unknown
+    restore: unknown
     newDraft: unknown
     create: unknown
     move: unknown
@@ -51,6 +52,7 @@ it('registers the icon, Session tree and main editor over one controller and rem
   const tree = registered[2]!.options.inject as () => {
     hooks: object
     open: unknown
+    restore: unknown
     newDraft: unknown
     create: unknown
     move: unknown
@@ -59,6 +61,7 @@ it('registers the icon, Session tree and main editor over one controller and rem
   }
   expect(tree().hooks).toBe(main().hooks)
   expect(tree().open).toBe(main().open)
+  expect(tree().restore).toBe(main().restore)
   expect(tree().newDraft).toBe(main().newDraft)
   expect(tree().create).toBe(main().create)
   expect(tree().move).toBe(main().move)

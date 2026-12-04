@@ -3,6 +3,7 @@ import type { ClientRemote, RemoteFailure } from '@deepseek-ai/dsh-api-remotes/c
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+import { readKnowledgeTabs, writeKnowledgeTabs } from './persistence.ts'
 
 /** Per-document presentation retained while switching Knowledge tabs. */
 export type KnowledgeTabMode = 'edit' | 'preview'
@@ -52,6 +53,12 @@ export interface OpenKnowledgeDocument {
   readonly path: string
 }
 
+/** Selected Session workspace whose durable Knowledge tabs should be restored once. */
+export interface RestoreKnowledgeDocuments {
+  readonly sessionId: SessionId
+  readonly cwd: string
+}
+
 /** Input for an in-memory Untitled tab that materializes on first content. */
 export interface NewKnowledgeDraft {
   readonly sessionId: SessionId
@@ -73,6 +80,7 @@ export interface MoveKnowledgeDocument extends OpenKnowledgeDocument {
 /** Business face injected into both knowledge components. */
 export interface KnowledgeInjected {
   readonly open: (input: OpenKnowledgeDocument) => void
+  readonly restore: (input: RestoreKnowledgeDocuments) => void
   readonly newDraft: (input: NewKnowledgeDraft) => void
   readonly create: (input: CreateKnowledgeDocument) => Promise<KnowledgeFailure | undefined>
   readonly select: (id: string) => void
@@ -172,9 +180,17 @@ export class KnowledgeController implements KnowledgeInjected {
   private readonly renameRequests = new Map<string, AbortController>()
   private readonly moveRequests = new Map<string, AbortController>()
   private readonly deleteRequests = new Map<string, AbortController>()
+  private readonly knownSessions = new Set<SessionId>()
+  private readonly restoredSessions = new Set<SessionId>()
+  private readonly unsubscribePersistence: () => void
   private draftSequence = 0
 
-  constructor(private readonly remote: KnowledgeFilesRemote) {}
+  constructor(private readonly remote: KnowledgeFilesRemote) {
+    this.unsubscribePersistence = this.state.subscribe(() => {
+      const state = this.state.getSnapshot()
+      for (const sessionId of this.knownSessions) writeKnowledgeTabs(sessionId, state)
+    })
+  }
 
   /**
    * Stable public face passed to rendered components without exposing controller internals.
@@ -182,7 +198,7 @@ export class KnowledgeController implements KnowledgeInjected {
    */
   face(): KnowledgeInjected {
     return {
-      open: this.open, newDraft: this.newDraft, create: this.create, select: this.select,
+      open: this.open, restore: this.restore, newDraft: this.newDraft, create: this.create, select: this.select,
       setMode: this.setMode, update: this.update, save: this.save,
       rename: this.rename, move: this.move, deleteDocument: this.deleteDocument,
       close: this.close, retry: this.retry, hooks: this.hooks,
@@ -190,6 +206,7 @@ export class KnowledgeController implements KnowledgeInjected {
   }
 
   open = (input: OpenKnowledgeDocument): void => {
+    this.knownSessions.add(input.sessionId)
     const absolutePath = resolveWorkspacePath(input.cwd, input.path)
     const id = knowledgeTabId(input.sessionId, absolutePath)
     const existing = this.state.getSnapshot().tabs.find(tab => tab.id === id)
@@ -210,7 +227,25 @@ export class KnowledgeController implements KnowledgeInjected {
     this.load(id, input.sessionId, absolutePath)
   }
 
+  restore = (input: RestoreKnowledgeDocuments): void => {
+    if (this.restoredSessions.has(input.sessionId)) return
+    this.restoredSessions.add(input.sessionId)
+    this.knownSessions.add(input.sessionId)
+    const stored = readKnowledgeTabs(input.sessionId)
+    if (stored === undefined) return
+    for (const tab of stored.tabs) {
+      this.open({ ...input, path: tab.path })
+      const id = knowledgeTabId(input.sessionId, resolveWorkspacePath(input.cwd, tab.path))
+      this.state.update((draft) => {
+        draft.tabs.filter(candidate => candidate.id === id).forEach((current) => { current.mode = tab.mode })
+      })
+    }
+    const activeId = knowledgeTabId(input.sessionId, resolveWorkspacePath(input.cwd, stored.activePath))
+    this.state.update((draft) => { draft.activeId = activeId })
+  }
+
   newDraft = (input: NewKnowledgeDraft): void => {
+    this.knownSessions.add(input.sessionId)
     const id = `${input.sessionId}\u0000knowledge-draft:${++this.draftSequence}`
     this.state.update((draft) => {
       draft.tabs.push({
@@ -224,6 +259,7 @@ export class KnowledgeController implements KnowledgeInjected {
   }
 
   create = async (input: CreateKnowledgeDocument): Promise<KnowledgeFailure | undefined> => {
+    this.knownSessions.add(input.sessionId)
     const absolutePath = resolveWorkspacePath(input.cwd, input.path)
     const id = knowledgeTabId(input.sessionId, absolutePath)
     const request = new AbortController()
@@ -509,6 +545,7 @@ export class KnowledgeController implements KnowledgeInjected {
 
   /** Abort outstanding reads and release controller-owned request state. */
   dispose(): void {
+    this.unsubscribePersistence()
     for (const request of this.requests.values()) request.abort()
     for (const request of this.createRequests.values()) request.abort()
     for (const request of this.draftRequests.values()) request.abort()

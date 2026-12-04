@@ -73,6 +73,7 @@ function gatedWatch(gates: Readonly<Record<string, readonly PromiseWithResolvers
 function mount(files: KnowledgeTreeRemote, list = sessions(), wide = true, watch: WatchWorkspaceDirectory = readyWatch) {
   const knowledge = createSnapshotStore<KnowledgeState>({ tabs: [], activeId: undefined })
   const open = vi.fn()
+  const restore = vi.fn<KnowledgeInjected['restore']>()
   const newDraft = vi.fn<KnowledgeInjected['newDraft']>()
   const create = vi.fn<KnowledgeInjected['create']>().mockResolvedValue(undefined)
   const move = vi.fn<KnowledgeInjected['move']>().mockResolvedValue(undefined)
@@ -83,14 +84,24 @@ function mount(files: KnowledgeTreeRemote, list = sessions(), wide = true, watch
   const props = {
     wide, useSessions: <T,>(selector: (state: SessionListState) => T) => selector(list),
     useSectionScroller: () => ({ bindScrollerRef: () => undefined }), useKnowledge, files, watch,
-    open, newDraft, create, move,
+    open, restore, newDraft, create, move,
     renderFactorySlot: (_name: string, input: FileTreeInput) => { tree = input; return <div data-testid="tree" /> },
     t: makeTranslate(zh),
   } as KnowledgeContextProps
-  return { open, newDraft, create, move, knowledge, get tree() { return tree }, view: render(<KnowledgeContext {...props} />) }
+  return { open, restore, newDraft, create, move, knowledge, get tree() { return tree }, view: render(<KnowledgeContext {...props} />) }
 }
 
 describe('KnowledgeContext', () => {
+  it('restores the selected Session workspace once before its watched tree is used', async () => {
+    const files = { list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+      ok: true, value: { path: '', entries: [], truncated: false },
+    }) }
+    const h = mount(files)
+
+    expect(h.restore).toHaveBeenCalledExactlyOnceWith({ sessionId: SESSION, cwd: ROOT })
+    await waitFor(() => { expect(files.list).toHaveBeenCalledWith(SESSION, ROOT, expect.any(AbortSignal)) })
+  })
+
   it('opens an in-memory Untitled tab from the primary plus action and keeps path creation secondary', () => {
     const files = { list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
       ok: true, value: { path: '', entries: [], truncated: false },

@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-knowledge-tab-recovery.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-knowledge-tab-recovery.md
+/agent-note-knowledge-restores-materialized-tabs-after-restart:
+  en: 95fd2282cda45da0
+  zh: 8e63cddffc06d170
+/agent-note-knowledge-restores-materialized-tabs-after-restart/problem:
+  en: 39157250218c53d8
+  zh: a0e639c0327e41da
+/agent-note-knowledge-restores-materialized-tabs-after-restart/decision:
+  en: c1cbdd3ac273036d
+  zh: 5d01b1022888a9c2
+/agent-note-knowledge-restores-materialized-tabs-after-restart/source-confirmation:
+  en: 9fb8a64c849ff6c9
+  zh: 10a7b925bf716107
+/agent-note-knowledge-restores-materialized-tabs-after-restart/verification:
+  en: faeb4975be10ab68
+  zh: 796798ade8f3ecab
+/agent-note-knowledge-restores-materialized-tabs-after-restart/alternatives-considered:
+  en: 1c0b4ef3e6ada966
+  zh: 00181587e47a0cef
+/agent-note-knowledge-restores-materialized-tabs-after-restart/consequences:
+  en: df0792b3001c8d2c
+  zh: d4be340cea80c9da
