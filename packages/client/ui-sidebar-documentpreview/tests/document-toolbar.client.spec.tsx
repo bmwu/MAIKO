@@ -3,15 +3,15 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { TextPreview } from '../src/client/TextPreview.tsx'
 import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
+import type { DocumentContent } from '../src/client/document/contract.ts'
 import type { DocumentPreviewDefinition } from '../src/client/document/registry.ts'
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import { textBodyDefinition, PLAIN_BODY_ID } from '../src/client/text/index.ts'
 import { pdfBodyDefinition } from '../src/client/pdf/index.ts'
 import { imageBodyDefinition } from '../src/client/image/index.ts'
 import { htmlBodyDefinition } from '../src/client/html/index.ts'
-import { documentSlots, ABSOLUTE_PATH, FILE, harness, page, settle, TAB_ID } from './fixtures.client.ts'
+import { documentSlots, ABSOLUTE_PATH, FILE, harness, page, PreviewSurface as TextPreview, settle, TAB_ID } from './fixtures.client.ts'
 
 afterEach(cleanup)
 
@@ -32,6 +32,44 @@ function codeProps(h: ReturnType<typeof harness>): TextPreviewProps {
 }
 
 describe('document toolbar', () => {
+  it('forwards renderer lifecycle reports from a strip action to the shared tab state', async () => {
+    const h = harness()
+    const renderer: DocumentPreviewDefinition = {
+      id: 'renderer', extensions: ['md'], binaryExtensions: ['md'], title: () => 'Renderer', loading: 'renderer',
+    }
+    const renderSlot = vi.fn(() => null)
+    const prepareRenderer = vi.fn((...args: Parameters<TextPreviewProps['prepareRenderer']>) => {
+      h.face.prepareRenderer(...args)
+    })
+    const props = {
+      ...h.props(), prepareRenderer, renderSlot,
+      useDocumentPreviews: (selector: (value: DocumentPreviewDefinition[]) => DocumentPreviewDefinition[]) => selector([renderer]),
+    } as TextPreviewProps
+    const view = render(<TextPreview {...props} />)
+    await settle()
+    const action = renderSlot.mock.calls
+      .filter(call => call[0] === 'sidebar.right.tab.document.action')
+      .at(-1)?.[1] as { content: DocumentContent } | undefined
+    expect(action?.content.kind).toBe('renderer')
+    if (action?.content.kind !== 'renderer') throw new Error('expected renderer toolbar content')
+    const rendererContent = action.content
+    act(() => { rendererContent.failed() })
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.loading).toBe(false)
+    act(() => { rendererContent.loaded('v2') })
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.version).toBe('v2')
+
+    const prepares = prepareRenderer.mock.calls.length
+    h.useResource.mockReturnValue({ status: 'none', value: undefined, failure: undefined })
+    view.rerender(<TextPreview {...props} />)
+    const absentAction = renderSlot.mock.calls
+      .filter(call => call[0] === 'sidebar.right.tab.document.action')
+      .at(-1)?.[1] as { content: DocumentContent } | undefined
+    if (absentAction?.content.kind !== 'renderer') throw new Error('expected retained renderer toolbar content')
+    const retainedContent = absentAction.content
+    act(() => { retainedContent.reload() })
+    expect(prepareRenderer).toHaveBeenCalledTimes(prepares)
+  })
+
   it.each([
     ['report.doc', false], ['sheet.xls', false], ['slides.ppt', false],
     ['report.docx', false], ['sheet.xlsx', false], ['slides.pptx', false],
@@ -199,7 +237,9 @@ describe('document toolbar', () => {
     fireEvent.click(view.container.querySelector('[data-textpreview-retry]')!)
     await settle()
     expect(read).toHaveBeenCalledTimes(2)
-    expect(view.container.querySelector('[data-textpreview-path]')?.textContent).toBe(ABSOLUTE_PATH)
+    expect(view.container.querySelector('[data-textpreview-path]')).toBeNull()
+    expect(view.container.querySelector('[data-document-toolbar] [data-slot="sidebar.right.tab.document.actions"]')
+      ?.getAttribute('data-slot-path')).toBe(ABSOLUTE_PATH)
     expect(view.container.querySelector('[data-textpreview-tool="wrap"]')).toBeNull()
     expect(view.container.querySelector('[data-textpreview-failed]')).toBeNull()
     fireEvent.click(view.container.querySelector('[data-textpreview-tool="reload"]')!)
@@ -211,12 +251,18 @@ describe('document toolbar', () => {
 
   it('keeps displayed content but does not request reads while the provider is absent', async () => {
     const h = harness({ 1: page(1, ['held'], false) })
-    const view = render(<TextPreview {...h.props()} />)
+    const props = h.props()
+    const tabActions = props.useTabInfo().tab.actions
+    const view = render(<TextPreview {...props} />)
     await settle()
     h.useResource.mockReturnValue({ status: 'none', value: undefined, failure: undefined })
     view.rerender(<TextPreview {...h.props()} />)
     fireEvent.click(view.container.querySelector('[data-textpreview-more]')!)
     fireEvent.click(view.container.querySelector('[data-textpreview-tool="reload"]')!)
+    const commands = (tabActions.bindCommands as unknown as {
+      mock: { calls: Array<[{ refresh?: () => void }]> }
+    }).mock.calls.at(-1)?.[0]
+    act(() => { commands?.refresh?.() })
     expect(h.read).toHaveBeenCalledTimes(1)
     expect(view.container.textContent).toContain('held')
     h.controller.abort()
@@ -301,12 +347,12 @@ describe('document toolbar', () => {
     await settle()
     expect(view.container.querySelector('[data-textpreview-state="unsupported"]')).not.toBeNull()
     expect(view.container.querySelector('[data-textpreview-unsupported]')?.textContent).toContain('unsupportedFile')
-    expect(view.container.querySelector('[data-textpreview-path]')).not.toBeNull()
+    expect(view.container.querySelector('[data-textpreview-path]')).toBeNull()
     expect(view.container.querySelector('[data-document-viewer-menu]')).toBeNull()
     expect(view.container.querySelector('[data-textpreview-tool="reload"]')).toBeNull()
     // Both handoff seats receive the file once its Host path is known.
-    const header = view.container.querySelector('[data-textpreview-path]')?.parentElement
-    expect(header?.querySelector('[data-slot="sidebar.right.tab.document.actions"]')?.getAttribute('data-slot-path')).toBe(ABSOLUTE_PATH)
+    expect(view.container.querySelector('[data-document-toolbar] [data-slot="sidebar.right.tab.document.actions"]')
+      ?.getAttribute('data-slot-path')).toBe(ABSOLUTE_PATH)
     const empty = view.container.querySelector('[data-textpreview-unsupported]')
     expect(empty?.querySelector('[data-slot="sidebar.right.tab.document.unpreviewable"]')?.getAttribute('data-slot-path')).toBe(ABSOLUTE_PATH)
     expect(h.read).not.toHaveBeenCalled()

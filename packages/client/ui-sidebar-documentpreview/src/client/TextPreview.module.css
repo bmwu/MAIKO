@@ -56,31 +56,20 @@
   }
 }
 
-/* One 38px row flush under the pane's strip: the path, then the type's
-   controls at its end. With the strip's 38px above, its rule lies where the
-   conversation header's does (ui-conversation ConversationRoot `.header`,
-   76px with the same rule), so the two lines meet at the column edge.
-
-   The same row, path, and controls are drawn by the files tab
-   (ui-sidebar-files FilesBody `.header`); TODO: once the artifact and slot
-   surfaces settle, one copy in ui-primitives could serve every pane header. */
-.header {
+/* Compact controls share the selected tab's trailing strip seat. */
+.toolbar {
   display: flex;
   flex: 0 0 auto;
   gap: 4px;
   align-items: center;
-  box-sizing: border-box;
-  height: 38px;
-  padding: 0 6px 0 16px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+  height: 28px;
 }
 
 /* Match the trailing icon box above, retaining its internal glyph whitespace. */
 .externalActions {
   display: none;
   flex: none;
-  margin-inline-start: 6px;
-  margin-inline-end: 6px;
+  margin-inline-start: 2px;
 }
 
 .externalActions:has(
@@ -88,10 +77,6 @@
   > [data-slot] > :not([data-slot-item])
 ) {
   display: flex;
-}
-
-.path {
-  margin-right: 12px;
 }
 
 /* Announced, not applied: the reader keeps the text they are looking at. */

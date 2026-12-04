@@ -14,12 +14,15 @@ import { ResourceRegistry } from '../../resources/src/client/resources.ts'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { Mock } from 'vitest'
 import { act } from '@testing-library/react'
-import { createElement, useSyncExternalStore } from 'react'
+import { createElement, Fragment, useSyncExternalStore } from 'react'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceFileStat, WorkspaceFileText } from '@deepseek-ai/dsh-api-workspace-files/types'
+import { TextPreview } from '../src/client/TextPreview.tsx'
 import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
+import { DocumentToolbar } from '../src/client/DocumentToolbar.tsx'
+import type { DocumentToolbarProps } from '../src/client/DocumentToolbar.tsx'
 import { textFace } from '../src/client/face.ts'
 import type { TextInjected } from '../src/client/face.ts'
 import type { DocumentFileBytes, ReadDocumentBytes, ReadWorkspaceFilePage, SessionFile } from '../src/client/rpc.ts'
@@ -43,6 +46,16 @@ export function documentSlots(body: BodySlot): TextPreviewProps['renderSlot'] {
   return (name: string, owner: unknown, options?: unknown) => name === 'sidebar.right.tab.document'
     ? body(name, owner as Parameters<BodySlot>[1], options as Parameters<BodySlot>[2])
     : null
+}
+
+/** Mount the tab-strip controls beside the preview body, as the real pane does. */
+export function PreviewSurface(props: TextPreviewProps) {
+  return createElement(
+    Fragment,
+    null,
+    createElement(DocumentToolbar, props as unknown as DocumentToolbarProps),
+    createElement(TextPreview, props),
+  )
 }
 
 export const TAB_ID = 'tab-1' as TabId

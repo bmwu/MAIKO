@@ -12,6 +12,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
  * client plugin is a type.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type { BoundActions } from '@deepseek-ai/dsh-client-store'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
@@ -24,12 +26,13 @@ import type { WorkspaceFileParams } from '@deepseek-ai/dsh-api-workspace-files/c
 import { SummaryPreview, SummaryTitle } from './SummaryPreview.tsx'
 import { TextPreview } from './TextPreview.tsx'
 import type { TextPreviewInjected } from './TextPreview.tsx'
+import { DocumentToolbar } from './DocumentToolbar.tsx'
 import { TextTitle } from './TextTitle.tsx'
 import { DocumentLeading } from './DocumentLeading.tsx'
 import { TEXTPREVIEW_ID, textDefinition } from './definition.ts'
 import { textFace } from './face.ts'
 import { createReadPage } from './rpc.ts'
-import { createTextStore } from './store.ts'
+import { createTextStore, type TextStore } from './store.ts'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { DocumentPreviewRegistry } from './document/registry.ts'
 import { documentTabInfoFactory } from './document/contract.ts'
@@ -50,6 +53,7 @@ import { EXCEL_DEFAULTS, OFFICE_DEFAULTS } from '../defaults.ts'
 // share, plus the types a consumer of the seat or the store names.
 export type { SidebarDocumentPreviewKey } from './locales.ts'
 export type { TextPreviewProps } from './TextPreview.tsx'
+export type { DocumentToolbarProps } from './DocumentToolbar.tsx'
 export type { TextInjected } from './face.ts'
 export type { ReadDocumentBytes, DocumentFileBytes, ReadWorkspaceFilePage, SessionFile, WorkspaceFilesReadRemote } from './rpc.ts'
 export type { TextPage, TextState, TextStore, TextTabState } from './store.ts'
@@ -110,19 +114,22 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
     ctx.resources,
   )
   const source = { getSnapshot: previews.getSnapshot, subscribe: previews.subscribe }
+  const faces = new WeakMap<object, TextPreviewInjected>()
+  const injectFace = (sessionId: SessionId, actions: BoundActions<TextStore>): TextPreviewInjected => {
+    const held = faces.get(actions)
+    if (held !== undefined) return held
+    const created = { ...face(sessionId, actions), hooks: { documentPreviews: source } }
+    faces.set(actions, created)
+    return created
+  }
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register(
     {
       name: 'sidebar.right.pane.tab', key: TEXTPREVIEW_ID, locale: NS, store,
       children: {
         'sidebar.right.tab.document': { kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: documentTabInfoFactory } } },
-        'sidebar.right.tab.document.actions': { kind: 'list', scope: 'session' },
         'sidebar.right.tab.document.unpreviewable': { kind: 'list', scope: 'session' },
-        'sidebar.right.tab.document.action': { kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: documentTabInfoFactory } } },
       },
-      inject: (sessionId, actions): TextPreviewInjected => ({
-        ...face(sessionId, actions),
-        hooks: { documentPreviews: source },
-      }),
+      inject: injectFace,
     },
     TextPreview,
   )), 'ui-sidebar-documentpreview: text body')
@@ -134,6 +141,17 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
     { name: 'sidebar.right.pane.tab.leading', key: TEXTPREVIEW_ID },
     DocumentLeading,
   )), 'ui-sidebar-documentpreview: text pane leading')
+  ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.trailing', () => ctx.slots.register(
+    {
+      name: 'sidebar.right.pane.tab.trailing', key: TEXTPREVIEW_ID, locale: NS, store,
+      children: {
+        'sidebar.right.tab.document.actions': { kind: 'list', scope: 'session' },
+        'sidebar.right.tab.document.action': { kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: documentTabInfoFactory } } },
+      },
+      inject: injectFace,
+    },
+    DocumentToolbar,
+  )), 'ui-sidebar-documentpreview: text pane trailing controls')
   registerText(ctx)
   registerMarkdown(ctx)
   registerHtml(ctx)

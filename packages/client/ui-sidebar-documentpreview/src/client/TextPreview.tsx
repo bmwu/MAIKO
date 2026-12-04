@@ -6,8 +6,8 @@
  * own store holds the content it read through its face. Metadata changes reload
  * the current preview while automatic refresh is enabled. A failed metadata frame — the file gone, its
  * workspace unknown — takes the same bar's place over the pages already loaded,
- * with the same reload. The type's controls, viewer choice, wrap and reload, sit at the end of
- * the path row; the Sidebar's strip carries none of them.
+ * with the same reload. Viewer, layout, reload, and Host actions live in the
+ * selected tab's trailing strip seat, not in a second path row.
  *
  * Every state renders inside `PreviewFrame`, which places the workspace
  * navigator and its header toggle from the files Factories, in docked and
@@ -15,14 +15,13 @@
  * loading states. A document layer handling Escape calls `preventDefault()` to
  * keep the navigator from also closing.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
-  FileTypeIcon, IconNowrapFillRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
-  IconRefreshOutlineRegular, IconWrapFillRegular, Menu, Tooltip, classifyFileType,
+  FileTypeIcon, IconRefreshOutlineRegular, classifyFileType,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type { TextInjected } from './face.ts'
@@ -53,10 +52,7 @@ export interface TextPreviewInjected extends TextInjected {
 /** The body's composed props: the tab, its navigation, the shared store and face, and copy. */
 export type TextPreviewProps =
   & PropsRuntime<'sidebar.right.pane.tab'>
-  & PropsRenderSlots<
-    | 'sidebar.right.tab.document' | 'sidebar.right.tab.document.action' | 'sidebar.right.tab.document.actions'
-    | 'sidebar.right.tab.document.unpreviewable'
-  >
+  & PropsRenderSlots<'sidebar.right.tab.document' | 'sidebar.right.tab.document.unpreviewable'>
   & PropsRenderFactories
   & PropsStore<TextStore>
   & InjectFace<TextPreviewInjected>
@@ -70,10 +66,9 @@ export type TextPreviewProps =
 export function TextPreview({
   useTabInfo, useResource, useStore, actions, loadPage, reloadPages,
   loadAll, reloadAll, prepareRenderer, useDocumentPreviews, renderSlot, t,
-  addResource, setResources, useContextMenu, sessionId,
+  addResource, setResources,
 }: TextPreviewProps): ReactNode {
-  const { tab, panel } = useTabInfo()
-  const { getTriggerProps } = useContextMenu()
+  const { tab } = useTabInfo()
   const { navigation, signal } = tab
   const meta = useResource<'file'>(tab.contentId)
   const canRead = meta.status !== 'none'
@@ -105,7 +100,7 @@ export function TextPreview({
   const scrollportRef = useRef<HTMLElement | null>(null)
   const storedScrollTopRef = useRef(0)
   const scrollbarTimer = useRef<number | undefined>(undefined)
-  const [menuOpen, setMenuOpen] = useState(false)
+  const previousWrap = useRef<boolean | undefined>(state?.wrap)
   const absolutePath = meta.value?.absolutePath ?? current?.complete?.absolutePath
   const displayPath = absolutePath ?? file.path
   // Contributions that hand the file to the Host wait for its Host path.
@@ -141,6 +136,14 @@ export function TextPreview({
     if (scrollbarTimer.current !== undefined) window.clearTimeout(scrollbarTimer.current)
     scrollportRef.current?.removeAttribute('data-scrollbars-active')
   }, [])
+  useEffect(() => {
+    const next = state?.wrap
+    if (previousWrap.current !== undefined && next !== undefined && previousWrap.current !== next) {
+      const body = scrollportRef.current
+      if (body !== null) clearLineMark(body)
+    }
+    previousWrap.current = next
+  }, [state?.wrap])
 
   // First mount reads the first page; a body coming back to a tab with content
   // reads nothing, because the store outlives the body.
@@ -233,19 +236,13 @@ export function TextPreview({
     return { kind: 'text', pages: loaded, text: loaded.filter(page => page.lines > 0).map(page => page.text).join('\n'), eof: current.eof }
   }, [mode, loaded, current?.complete, current?.eof, current?.loadRevision, rendererReload, actions, tab.id])
 
-  const frame = {
-    path: displayPath,
-    pathTrigger: getTriggerProps({ kind: 'file', value: { sessionId, path: displayPath, paneId: panel.id, ...(line === undefined ? {} : { line }) } }),
-  }
-  const handoff = fileOwner !== undefined && renderSlot('sidebar.right.tab.document.actions', fileOwner)
-
   // A known binary suffix with no matching renderer never reads: no plain-text
   // fallback, no viewer control, only the path, the unsupported line, and the
   // contributions that hand the file to the Host.
   if (selected === undefined && unviewable) {
     const { name: unsupportedName } = pathPartsOf(displayPath)
     return (
-      <PreviewFrame {...frame} handoff={handoff} data-textpreview-state="unsupported" data-textpreview-url={tab.contentId}>
+      <PreviewFrame data-textpreview-state="unsupported" data-textpreview-url={tab.contentId}>
         <div className={css.body} data-textpreview-body>
           <div className={css.empty} data-textpreview-unsupported>
             <FileTypeIcon kind={classifyFileType(unsupportedName)} size={36} className={css.emptyIcon} />
@@ -258,7 +255,7 @@ export function TextPreview({
   }
   if (state === undefined || selected === undefined) {
     return (
-      <PreviewFrame {...frame} handoff={handoff} data-textpreview-state="loading">
+      <PreviewFrame data-textpreview-state="loading">
         <div className={css.status}>
           {meta.status === 'none'
             ? <p className={css.statusLine}>{t('resourceUnavailable')}</p>
@@ -275,7 +272,6 @@ export function TextPreview({
   }
   return (
     <PreviewFrame
-      {...frame}
       data-textpreview-state="text"
       data-textpreview-url={tab.contentId}
       data-document-preview={selected.id}
@@ -310,76 +306,6 @@ export function TextPreview({
             </button>
           </p>
         )}
-      tools={(
-        <>
-          {candidates.length > 1
-            && (
-              <Menu
-                open={menuOpen}
-                anchor={(
-                  <button type="button" className={clsx(css.tool, css.viewerTool)} aria-label={t('openWith')} title={selected.title()} data-document-viewer-menu onClick={() => { setMenuOpen(value => !value) }}>
-                    {selected.title()}
-                  </button>
-                )}
-                items={candidates.map(candidate => ({ id: candidate.id, label: candidate.title() }))}
-                selectedId={selected.id}
-                onSelect={(id) => { actions.selected(tab.id, id); setMenuOpen(false) }}
-                onClose={() => { setMenuOpen(false) }}
-                align="end"
-                portal
-                dense
-              />
-            )}
-          {selected.wrap === true && (
-            // The tooltip names the action while the stable aria name and
-            // `aria-pressed` expose the control and its current state.
-            <Tooltip label={t(state.wrap ? 'wrap.disable' : 'wrap.enable')} side="bottom" delayMs={500}>
-              <button
-                type="button"
-                className={css.tool}
-                aria-pressed={state.wrap}
-                aria-label={t('wrap.aria')}
-                data-textpreview-tool="wrap"
-                onClick={() => {
-                  actions.toggledWrap(tab.id)
-                  // Wrapping reflows the lines under a line mark without resizing its scrollport.
-                  const body = scrollportRef.current
-                  /* v8 ignore next -- callback refs bind the scrollport during commit, before user input. */
-                  if (body !== null) clearLineMark(body)
-                }}
-              >
-                {state.wrap ? <IconNowrapFillRegular /> : <IconWrapFillRegular />}
-              </button>
-            </Tooltip>
-          )}
-          {content !== undefined && renderSlot('sidebar.right.tab.document.action', { content }, { entryKey: selected.id, hookContext: useTabInfo })}
-          <span hidden>
-            <Tooltip label={t(state.autoRefresh ? 'autoRefresh.disable' : 'autoRefresh.enable')} side="bottom" delayMs={500}>
-              <button type="button" className={css.tool} aria-label={t('autoRefresh')}
-                aria-pressed={state.autoRefresh} data-textpreview-tool="auto-refresh"
-                onClick={() => { actions.toggledAutoRefresh(tab.id) }}>
-                {state.autoRefresh ? <IconPauseOutlineRegular /> : <IconPlayOutlineRegular />}
-              </button>
-            </Tooltip>
-          </span>
-          {/* Preview and file-tree refresh controls own different reload lifecycles and locale namespaces. */}
-          {/* jscpd:ignore-start */}
-          <Tooltip label={t('reload')} shortcutKeys={tab.refreshShortcut?.keys} side="bottom" delayMs={500}>
-            <button
-              type="button"
-              className={css.tool}
-              aria-label={t('reload')}
-              data-textpreview-tool="reload"
-              aria-keyshortcuts={tab.refreshShortcut?.aria}
-              onClick={reload}
-            >
-              <IconRefreshOutlineRegular />
-            </button>
-          </Tooltip>
-          {/* jscpd:ignore-end */}
-        </>
-      )}
-      handoff={handoff}
     >
       <div
         ref={bindBody}

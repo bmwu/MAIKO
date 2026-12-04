@@ -22,6 +22,7 @@ import { SummaryPreview, SummaryTitle } from '../src/client/SummaryPreview.tsx'
 import { TextPreview } from '../src/client/TextPreview.tsx'
 import { TextTitle } from '../src/client/TextTitle.tsx'
 import { DocumentLeading } from '../src/client/DocumentLeading.tsx'
+import { DocumentToolbar } from '../src/client/DocumentToolbar.tsx'
 import { TextBody } from '../src/client/text/TextBody.tsx'
 import { PLAIN_BODY_ID } from '../src/client/text/index.ts'
 import { MarkdownBody } from '../src/client/markdown/MarkdownBody.tsx'
@@ -102,6 +103,7 @@ describe('ui-sidebar-documentpreview apply', () => {
       ['sidebar.right.pane.tab', TEXTPREVIEW_ID, 'sidebarDocumentPreview', TextPreview],
       ['sidebar.right.pane.tab.title', TEXTPREVIEW_ID, undefined, TextTitle],
       ['sidebar.right.pane.tab.leading', TEXTPREVIEW_ID, undefined, DocumentLeading],
+      ['sidebar.right.pane.tab.trailing', TEXTPREVIEW_ID, 'sidebarDocumentPreview', DocumentToolbar],
       ['sidebar.right.tab.document', PLAIN_BODY_ID, undefined, TextBody],
       ['sidebar.right.tab.document', MARKDOWN_BODY_ID, 'documentMarkdown', MarkdownBody],
       ['sidebar.right.tab.document.action', MARKDOWN_BODY_ID, 'documentMarkdown', MarkdownLayoutAction],
@@ -118,9 +120,14 @@ describe('ui-sidebar-documentpreview apply', () => {
       ['sidebar.right.pane.tab.title', '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/compaction', 'documentMarkdown', SummaryTitle],
     ])
     expect(Object.keys(registered[0]!.children!)).toEqual([
-      'sidebar.right.tab.document', 'sidebar.right.tab.document.actions',
-      'sidebar.right.tab.document.unpreviewable', 'sidebar.right.tab.document.action',
+      'sidebar.right.tab.document', 'sidebar.right.tab.document.unpreviewable',
     ])
+    const toolbar = registered.find(entry => entry.component === DocumentToolbar)
+    expect(Object.keys(toolbar?.children ?? {})).toEqual([
+      'sidebar.right.tab.document.actions', 'sidebar.right.tab.document.action',
+    ])
+    expect(toolbar?.store).toBe(registered[0]?.store)
+    expect(toolbar?.inject).toBe(registered[0]?.inject)
     expect(registered[0]?.store).toBeDefined()
     expect(typeof registered[0]?.inject).toBe('function')
   })

@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
 /**
  * What the body draws from its pages and the file's metadata, and what it does
  * with a navigation: load until the asked line is held, jump to it once, then
@@ -15,14 +14,13 @@ import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { TextPreview } from '../src/client/TextPreview.tsx'
 import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import type { DocumentPreviewDefinition } from '../src/client/document/registry.ts'
 import { TextBody } from '../src/client/text/TextBody.tsx'
 import { scrollToLine } from '../src/client/text/lines.ts'
 import { PLAIN_BODY_ID } from '../src/client/text/index.ts'
-import { documentSlots, ABSOLUTE_PATH, ADDRESS, PATH, SESSION, TAB_ID, failure, harness, page, settle } from './fixtures.client.ts'
+import { documentSlots, ABSOLUTE_PATH, ADDRESS, PATH, SESSION, TAB_ID, failure, harness, page, PreviewSurface as TextPreview, settle } from './fixtures.client.ts'
 
 const LINE_HEIGHT = 20
 
@@ -157,7 +155,7 @@ describe('TextPreview — pages', () => {
   })
 
   it.each([ABSOLUTE_PATH, 'C:\\work\\project\\notes.md', '\\\\host\\share\\notes.md'])(
-    'shows the Host path %s in the header and tooltip even when text cannot be read',
+    'keeps Host path %s out of the document body while handing it to strip actions',
     async (absolutePath) => {
       const h = harness({ 1: failure('workspace-file/not-text', { path: PATH }) })
       h.useResource.mockReturnValue({
@@ -165,24 +163,26 @@ describe('TextPreview — pages', () => {
       })
       const view = render(<TextPreview {...h.props()} />)
       await settle()
-      const path = view.container.querySelector('[data-textpreview-path]')
-      expect(path?.textContent).toBe(absolutePath)
-      expect(path?.getAttribute('title')).toBe(absolutePath)
+      expect(view.container.querySelector('[data-textpreview-path]')).toBeNull()
+      expect(view.container.querySelector('[data-document-toolbar] [data-slot="sidebar.right.tab.document.actions"]')
+        ?.getAttribute('data-slot-path')).toBe(absolutePath)
       expect(h.read).toHaveBeenCalledWith(SESSION, PATH, 1, h.controller.signal)
     },
   )
 
-  it('shows the requested path until Host metadata supplies its absolute path', async () => {
+  it('adds Host handoff actions only after metadata supplies an absolute path, without adding a path row', async () => {
     const h = harness({ 1: page(1, ['one'], true) })
     const metadata = h.useResource()
     h.useResource.mockReturnValue({ status: 'loading', value: undefined, failure: undefined })
     const view = render(<TextPreview {...h.props()} />)
     await settle()
-    expect(view.container.querySelector('[data-textpreview-path]')?.textContent).toBe(PATH)
+    expect(view.container.querySelector('[data-textpreview-path]')).toBeNull()
+    expect(view.container.querySelector('[data-document-toolbar] [data-slot="sidebar.right.tab.document.actions"]')).toBeNull()
     h.useResource.mockReturnValue(metadata)
     view.rerender(<TextPreview {...h.props()} />)
-    expect(view.container.querySelector('[data-textpreview-path]')?.textContent).toBe(ABSOLUTE_PATH)
-    expect(view.container.querySelector('[data-textpreview-path]')?.getAttribute('title')).toBe(ABSOLUTE_PATH)
+    expect(view.container.querySelector('[data-textpreview-path]')).toBeNull()
+    expect(view.container.querySelector('[data-document-toolbar] [data-slot="sidebar.right.tab.document.actions"]')
+      ?.getAttribute('data-slot-path')).toBe(ABSOLUTE_PATH)
   })
 
   it('reads the first page on first mount and draws its lines, offering the next', async () => {
@@ -199,7 +199,7 @@ describe('TextPreview — pages', () => {
     expect(h.read).toHaveBeenCalledWith(SESSION, PATH, 1, h.controller.signal)
     expect(lines(view.container)).toEqual(['one\n', 'two\n', 'three\n'])
     expect(view.container.querySelector('[data-textpreview-url]')?.getAttribute('data-textpreview-url')).toBe(ADDRESS)
-    expect(view.container.textContent).toContain(PATH)
+    expect(view.container.querySelector('[data-textpreview-path]')).toBeNull()
     expect(view.container.querySelector('[data-textpreview-more]')).not.toBeNull()
     expect(view.container.querySelector('[data-textpreview-changed]')).toBeNull()
   })
@@ -488,6 +488,43 @@ describe('TextPreview — the file\'s metadata', () => {
 })
 
 describe('TextPreview — navigation and view', () => {
+  it('ignores a repeated binding to the same renderer scrollport', async () => {
+    const h = harness({ 1: page(1, ['a'], true) })
+    const props = h.props()
+    const repeated: TextPreviewProps = {
+      ...props,
+      renderSlot: documentSlots((_key, owner) => {
+        const { scrollportRef } = owner as unknown as OwnerOf<'sidebar.right.tab.document'>
+        return (
+          <div
+            data-repeat-scrollport
+            ref={(node) => {
+              if (node === null) return
+              scrollportRef(node)
+              scrollportRef(node)
+            }}
+          />
+        )
+      }),
+    }
+    const view = render(<TextPreview {...repeated} />)
+    await settle()
+    expect(view.container.querySelector('[data-repeat-scrollport]')).not.toBeNull()
+  })
+
+  it('tolerates a wrap preference change while no renderer body is mounted', async () => {
+    const h = harness({ 1: page(1, ['a'], true) })
+    const props = h.props()
+    const view = render(<TextPreview {...props} />)
+    await settle()
+    act(() => {
+      h.instance.actions.toggledWrap(TAB_ID)
+      view.rerender(<TextPreview {...props} useDocumentPreviews={selector => selector([])} />)
+    })
+    expect(view.container.querySelector('[data-textpreview-body]')).toBeNull()
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.wrap).toBe(false)
+  })
+
   it('rebinds scrolling when the selected Slot body is replaced without changing the renderer id', async () => {
     const h = harness({ 1: page(1, ['a', 'b', 'c'], true) })
     const code = codeProps(h, { revision: 1 })
@@ -786,28 +823,12 @@ describe('TextPreview — header controls', () => {
 })
 
 
-it('opens a path menu with the preview pane and requested line', async () => {
+it('does not expose a path row or path context-menu target in the document body', async () => {
   const h = harness({ 1: page(1, ['first'], true) })
-  const openFileMenu = vi.fn()
-  const view = render(<TextPreview {...h.props({ revision: 1, params: { line: 1 } })} useContextMenu={contextMenuHook(openFileMenu)} />)
+  const view = render(<TextPreview {...h.props({ revision: 1, params: { line: 1 } })} />)
   await settle()
-  fireEvent.contextMenu(view.container.querySelector('[data-textpreview-path]')!, { clientX: 33, clientY: 44 })
-  expect(openFileMenu).toHaveBeenCalledWith({ kind: 'file', value: { sessionId: SESSION, path: ABSOLUTE_PATH, line: 1, paneId: 'pane-1' } }, { x: 33, y: 44 })
-  const p = h.props()
-  const info = p.useTabInfo()
-  view.rerender(<TextPreview {...p} useContextMenu={contextMenuHook(openFileMenu)} useDocumentPreviews={selector => selector([])}
-    useTabInfo={() => ({ ...info, tab: { ...info.tab, contentId: 'dsh-resource://file/session/s/archive.zip',
-      navigation: { address: 'dsh-resource://file/session/s/archive.zip', revision: 2, params: undefined } } })} />)
-  fireEvent.contextMenu(view.container.querySelector('[data-textpreview-path]')!, { clientX: 55, clientY: 66 })
-  expect(openFileMenu).toHaveBeenLastCalledWith({ kind: 'file', value: { sessionId: SESSION, path: ABSOLUTE_PATH, paneId: 'pane-1' } }, { x: 55, y: 66 })
-  view.rerender(<TextPreview {...h.props({ revision: 3, params: { line: 42 } })}
-    useContextMenu={contextMenuHook(openFileMenu)} useDocumentPreviews={selector => selector([])}
-    useTabInfo={() => ({ ...info, tab: { ...info.tab, contentId: 'dsh-resource://file/session/s/archive.zip',
-      navigation: { address: 'dsh-resource://file/session/s/archive.zip', revision: 3, params: { line: 42 } } } })} />)
-  fireEvent.keyDown(view.container.querySelector('[data-textpreview-path]')!, { key: 'F10', shiftKey: true })
-  expect(openFileMenu).toHaveBeenLastCalledWith({ kind: 'file', value: {
-    sessionId: SESSION, path: ABSOLUTE_PATH, line: 42, paneId: 'pane-1',
-  } }, { x: 0, y: 0 })
+  expect(view.container.querySelector('[data-textpreview-path]')).toBeNull()
+  expect(view.container.querySelector('[data-document-toolbar]')).not.toBeNull()
 })
 
 describe('TextPreview — reading position across reloads', () => {
@@ -887,12 +908,14 @@ describe('TextPreview — reading position across reloads', () => {
 })
 
 describe('TextPreview — document frame', () => {
-  it('starts a text preview without a notice with its header', async () => {
+  it('starts a text preview without an extra path header', async () => {
     const h = harness({ 1: page(1, ['a'], true) })
     const view = render(<TextPreview {...h.props()} />)
     await settle()
     const preview = view.container.querySelector('[data-textpreview-state="text"]')
-    expect(preview?.firstElementChild?.contains(view.container.querySelector('[data-textpreview-path]'))).toBe(true)
+    expect(preview?.firstElementChild?.hasAttribute('data-textpreview-content')).toBe(true)
+    expect(preview?.querySelector('[data-textpreview-body]')).not.toBeNull()
+    expect(view.container.querySelector('[data-textpreview-path]')).toBeNull()
     expect(view.container.querySelector('[data-textpreview-changed], [data-textpreview-meta-failed]')).toBeNull()
   })
 })
