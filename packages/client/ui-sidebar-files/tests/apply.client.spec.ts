@@ -8,7 +8,7 @@
  * store instance — and that every registration is gone after dispose, which is
  * what makes a reload safe.
  */
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ShortcutCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
@@ -39,6 +39,16 @@ interface Recorded {
 
 const SESSION = 'files-session' as SessionId
 const PANE = 'pane-1' as PaneId
+
+beforeEach(() => {
+  const storage = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => { storage.set(key, value) },
+    removeItem: (key: string) => { storage.delete(key) },
+  })
+})
+afterEach(() => { vi.unstubAllGlobals() })
 
 async function boot() {
   const ctx = new Context()
@@ -208,6 +218,30 @@ describe('ui-sidebar-files apply', () => {
       expect(factory.inject!('other' as SessionId, two.actions)).not.toBe(factory.inject!(SESSION, one.actions))
       expect(factory.store!.create(undefined).getSnapshot()).toEqual({ byPane: {} })
       expect(() => factory.inject!(SESSION, {})).toThrow('Session "files-session" has no files store instance')
+    } finally { await h.fiber.dispose() }
+  })
+
+  it('restores the file tree visibility and width after recreating the Session store without retaining tree data', async () => {
+    const h = await boot()
+    try {
+      const page = h.registered.find(entry => entry.name === 'sidebar.right.pane.tab')!
+      const first = page.store!.create(SESSION)
+      first.actions.shown(PANE, true)
+      first.actions.resized(PANE, 340)
+      first.actions.queried(PANE, 'transient search')
+
+      const restored = page.store!.create(SESSION)
+      expect(restored.getSnapshot().byPane[PANE]).toEqual({
+        open: true,
+        width: 340,
+        tree: undefined,
+        query: '',
+        searchBarOpen: false,
+        search: undefined,
+      })
+
+      restored.actions.shown(PANE, false)
+      expect(page.store!.create(SESSION).getSnapshot().byPane[PANE]?.open).toBe(false)
     } finally { await h.fiber.dispose() }
   })
   it('releases navigation subscriptions when the tab closes or the files plugin unloads', async () => {

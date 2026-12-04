@@ -542,7 +542,9 @@ describe('filesFace pane records follow the tabs that drew them', () => {
     expect(h.instance.getSnapshot().byPane).toEqual({})
     const fresh = h.face.keyedHooks.rowWidth(PANE)
     expect(fresh).not.toBe(width)
-    const row = { contains: () => false, ownerDocument: {} as Document, parentElement: null } as Partial<HTMLElement> as HTMLElement
+    const row = {
+      contains: () => false, hasAttribute: () => false, ownerDocument: {} as Document, parentElement: null,
+    } as Partial<HTMLElement> as HTMLElement
     const drawings: readonly ((drawn: boolean) => void)[] = [
       (drawn) => { h.face.toggleDrawn(PANE, drawn ? row : null) },
       (drawn) => { h.face.currentDrawn(PANE, drawn ? row : null) },

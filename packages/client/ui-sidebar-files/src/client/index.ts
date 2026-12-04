@@ -15,7 +15,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { createSnapshotStore, type BoundActions } from '@deepseek-ai/dsh-client-store'
-import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { FILES_ID, FILES_KIND, filesDefinition } from './definition.tsx'
 import { canOpenOf, createList, filesFace, type FilesInjected } from './face.ts'
@@ -26,6 +26,9 @@ import { FilesBody } from './FilesBody.tsx'
 import { FilesTitle } from './FilesTitle.tsx'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { NavigatorToggle } from './NavigatorToggle.tsx'
+import {
+  clearFilesViewPreferences, readFilesViewPreferences, restoreFilesViewPreferences, writeFilesViewPreferences,
+} from './persistence.ts'
 import { createSearchPreferenceBook, SEARCH_PREFERENCES_KEY } from './search-preferences.ts'
 import { createFilesStore } from './store.ts'
 
@@ -115,9 +118,22 @@ export function apply(ctx: ClientContext): void {
   const store: typeof handle = {
     ...handle,
     create: (scopeKey) => {
-      const instance = handle.create(scopeKey)
-      if (scopeKey === undefined) return instance
+      const base = handle.create(scopeKey)
+      if (scopeKey === undefined) return base
       const sessionId = scopeKey as SessionId
+      const preferences = readFilesViewPreferences(sessionId)
+      if (preferences !== undefined) base.store.update((state) => { restoreFilesViewPreferences(state, preferences) })
+      const persist = (): void => { writeFilesViewPreferences(sessionId, base.getSnapshot()) }
+      const instance = {
+        ...base,
+        actions: {
+          ...base.actions,
+          shown: (paneId: PaneId, open: boolean) => { base.actions.shown(paneId, open); persist() },
+          resized: (paneId: PaneId, width: number) => { base.actions.resized(paneId, width); persist() },
+          forget: (paneId: PaneId) => { base.actions.forget(paneId); persist() },
+        },
+        clearPersisted: () => { base.clearPersisted(); clearFilesViewPreferences(sessionId) },
+      }
       faces.set(instance.actions, face(sessionId, instance, place(sessionId)))
       return instance
     },
