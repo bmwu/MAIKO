@@ -8,7 +8,7 @@
 }
 
 .document[data-markdown-layout='full'] {
-  padding: 10px 12px;
+  padding: 24px 32px 48px;
 }
 
 /* Obsidian-style readable line length: the scrollport remains full width while
@@ -26,6 +26,7 @@
 }
 
 @media (width < 768px) {
+  .document[data-markdown-layout='full'],
   .document[data-markdown-layout='centered'],
   .document[data-markdown-layout='narrow'] {
     padding: 16px 18px 32px;
