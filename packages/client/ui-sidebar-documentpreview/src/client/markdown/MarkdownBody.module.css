@@ -1,9 +1,35 @@
 /* The owner supplies scrolling; Markdown uses prose whitespace inside its source-oriented container. */
 .document {
+  box-sizing: border-box;
+  width: 100%;
   min-width: 0;
-  padding: 10px 12px;
   font-family: var(--dsw-font, inherit);
   white-space: normal;
+}
+
+.document[data-markdown-layout='full'] {
+  padding: 10px 12px;
+}
+
+/* Obsidian-style readable line length: the scrollport remains full width while
+   the editable document canvas keeps balanced space on both sides. */
+.document[data-markdown-layout='centered'] {
+  width: min(100%, 900px);
+  margin-inline: auto;
+  padding: 24px 32px 48px;
+}
+
+.document[data-markdown-layout='narrow'] {
+  width: min(100%, 720px);
+  margin-inline: auto;
+  padding: 24px 28px 48px;
+}
+
+@media (width < 768px) {
+  .document[data-markdown-layout='centered'],
+  .document[data-markdown-layout='narrow'] {
+    padding: 16px 18px 32px;
+  }
 }
 
 /* Leading YAML frontmatter: a bordered metadata box above the body, never heading text. */

@@ -6,6 +6,10 @@ export const zh = {
   'code.copy': '复制',
   'code.copied': '已复制',
   'footnotes': '脚注',
+  'layout.full': '铺满',
+  'layout.centered': '居中',
+  'layout.narrow': '窄幅',
+  'layout.aria': '版面宽度：{mode}',
 } satisfies Record<string, string>
 
 /** Markdown namespace keys. */
@@ -19,6 +23,10 @@ export const en = {
   'code.copy': 'Copy',
   'code.copied': 'Copied',
   'footnotes': 'Footnotes',
+  'layout.full': 'Full width',
+  'layout.centered': 'Centered',
+  'layout.narrow': 'Narrow',
+  'layout.aria': 'Page width: {mode}',
 } satisfies Record<MarkdownPreviewKey, string>
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -36,6 +44,10 @@ export const ja = {
   'code.copy': 'コピー',
   'code.copied': 'コピーしました',
   'footnotes': '脚注',
+  'layout.full': '全幅',
+  'layout.centered': '中央',
+  'layout.narrow': '狭幅',
+  'layout.aria': 'ページ幅：{mode}',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -46,6 +58,10 @@ export const es = {
   'code.copy': 'Copiar',
   'code.copied': 'Copiado',
   'footnotes': 'Notas a pie de página',
+  'layout.full': 'Ancho completo',
+  'layout.centered': 'Centrado',
+  'layout.narrow': 'Estrecho',
+  'layout.aria': 'Ancho de página: {mode}',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -56,6 +72,10 @@ export const fr = {
   'code.copy': 'Copier',
   'code.copied': 'Copié',
   'footnotes': 'Notes de bas de page',
+  'layout.full': 'Pleine largeur',
+  'layout.centered': 'Centré',
+  'layout.narrow': 'Étroit',
+  'layout.aria': 'Largeur de page : {mode}',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -66,6 +86,10 @@ export const de = {
   'code.copy': 'Kopieren',
   'code.copied': 'Kopiert',
   'footnotes': 'Fußnoten',
+  'layout.full': 'Volle Breite',
+  'layout.centered': 'Zentriert',
+  'layout.narrow': 'Schmal',
+  'layout.aria': 'Seitenbreite: {mode}',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -76,6 +100,10 @@ export const ru = {
   'code.copy': 'Копировать',
   'code.copied': 'Скопировано',
   'footnotes': 'Сноски',
+  'layout.full': 'Во всю ширину',
+  'layout.centered': 'По центру',
+  'layout.narrow': 'Узко',
+  'layout.aria': 'Ширина страницы: {mode}',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -86,4 +114,8 @@ export const pt = {
   'code.copy': 'Copiar',
   'code.copied': 'Copiado',
   'footnotes': 'Notas de rodapé',
+  'layout.full': 'Largura total',
+  'layout.centered': 'Centralizado',
+  'layout.narrow': 'Estreito',
+  'layout.aria': 'Largura da página: {mode}',
 } satisfies Record<keyof typeof en, string>

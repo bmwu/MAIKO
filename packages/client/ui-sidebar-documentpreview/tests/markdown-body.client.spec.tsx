@@ -24,6 +24,7 @@ function content(pageTexts: readonly string[], eof: boolean): DocumentContent {
 function props(value: DocumentContent, t: MarkdownBodyProps['t'] = makeTranslate(en), absolutePath?: string): MarkdownBodyProps {
   return {
     resourceAddress: 'dsh-resource://file/session/markdown/notes.md', content: value, wrap: false, t,
+    useStore: selector => selector({ layout: 'centered' }),
     useResource: () => ({
       status: absolutePath === undefined ? 'loading' : 'live',
       value: absolutePath === undefined ? undefined : { absolutePath, version: 'v1' },
@@ -33,6 +34,11 @@ function props(value: DocumentContent, t: MarkdownBodyProps['t'] = makeTranslate
 }
 
 describe('MarkdownBody', () => {
+  it('uses the centered readable canvas by default', () => {
+    const view = render(<MarkdownBody {...props(content(['# Notes'], true))} />)
+    expect(view.container.querySelector('[data-document-markdown]')?.getAttribute('data-markdown-layout')).toBe('centered')
+  })
+
   it.each(['http://localhost/', 'dsh-app://app/'])('loads document images and failure text under %s', (base) => {
     vi.spyOn(document, 'baseURI', 'get').mockReturnValue(base)
     const text = '![relative](images/a.png) ![absolute](/tmp/a.png) ![external](https://example.test/a.png)'

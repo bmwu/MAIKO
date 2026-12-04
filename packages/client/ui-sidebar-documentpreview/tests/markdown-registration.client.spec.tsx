@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Markdown metadata, deferred slot registration, localization, and unload through the real renderer. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, waitFor } from '@testing-library/react'
+import { act, fireEvent, waitFor } from '@testing-library/react'
 import { apply as resourcesApply, inject as resourcesInject } from '@deepseek-ai/dsh-client-resources/src/client/index.ts'
 import { SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -59,15 +59,28 @@ describe('Markdown implementation registration', () => {
     const feature = await runtime.mount({ inject: ['slots', 'locale', 'documentPreviews'], apply })
     expect(previews.getSnapshot().map(definition => definition.id)).toEqual([MARKDOWN_BODY_ID])
     const useTabInfo = vi.fn<UseSidebarRightTabInfo>(() => { throw new Error('Markdown rendering does not need tab actions') })
+    const content = {
+      kind: 'text' as const,
+      text: '# Notes\n\n```ts\nconst value = 1\n```\n\n![diagram](images/a.png)',
+      pages: [],
+      eof: true,
+    }
     await runtime.root.declare({
       'sidebar.right.tab.document': {
         kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: documentTabInfoFactory } },
       },
+      'sidebar.right.tab.document.action': {
+        kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: documentTabInfoFactory } },
+      },
     }, ({ renderSlot, SessionProvider }) => (
       <SessionProvider session={reference}>
+        {renderSlot('sidebar.right.tab.document.action', { content }, {
+          entryKey: MARKDOWN_BODY_ID,
+          hookContext: useTabInfo,
+        })}
         {renderSlot('sidebar.right.tab.document', {
           resourceAddress: 'dsh-resource://file/session/markdown-registration/notes.md',
-          content: { kind: 'text', text: '# Notes\n\n```ts\nconst value = 1\n```\n\n![diagram](images/a.png)', pages: [], eof: true },
+          content,
           wrap: false,
           scrollportRef: vi.fn(),
           addResource: vi.fn(), setResources: vi.fn(),
@@ -79,6 +92,11 @@ describe('Markdown implementation registration', () => {
       </SessionProvider>
     ))
     const view = runtime.renderRoot()
+    const document = view.container.querySelector('[data-document-markdown]')
+    expect(document?.getAttribute('data-markdown-layout')).toBe('centered')
+    fireEvent.click(view.getByRole('button', { name: 'Page width: Centered' }))
+    fireEvent.click(view.getByRole('menuitem', { name: 'Full width' }))
+    expect(document?.getAttribute('data-markdown-layout')).toBe('full')
     expect(view.getByRole('heading', { name: 'Notes' })).toBeDefined()
     expect(view.getByRole('button', { name: 'Copy' })).toBeDefined()
     await waitFor(() => {
@@ -86,15 +104,18 @@ describe('Markdown implementation registration', () => {
         .toBe('/work/guide/images/a.png')
     })
     expect(runtime.slots.entries('sidebar.right.tab.document')).toHaveLength(1)
+    expect(runtime.slots.entries('sidebar.right.tab.document.action')).toHaveLength(1)
     const t = locale.bind('documentMarkdown')
     await act(async () => { locale.setLocale('zh') })
     expect(locale.bind('documentMarkdown')).toBe(t)
     expect(view.getByRole('button', { name: '复制' })).toBeDefined()
+    expect(view.getByRole('button', { name: '版面宽度：铺满' })).toBeDefined()
     expect(useTabInfo).not.toHaveBeenCalled()
 
     await feature.dispose()
     expect(previews.getSnapshot()).toEqual([])
     expect(runtime.slots.entries('sidebar.right.tab.document')).toEqual([])
+    expect(runtime.slots.entries('sidebar.right.tab.document.action')).toEqual([])
     expect(view.container.querySelector('[data-missing-markdown]')).not.toBeNull()
     expect(t('code.copy')).toBe('code.copy')
     await runtime.mount({ inject: ['slots', 'locale', 'documentPreviews'], apply })
