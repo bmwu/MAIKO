@@ -78,6 +78,12 @@ export interface WorkspaceFileCreateRequest {
   readonly text: string
 }
 
+/** Permanent removal guarded by the version observed when the editor loaded the file. */
+export interface WorkspaceFileDeleteRequest {
+  /** Opaque version returned by `read` or `stat`; a different current version refuses the removal. */
+  readonly version: string
+}
+
 /** Same-directory rename guarded by the version observed when the editor loaded the file. */
 export interface WorkspaceFileRenameRequest {
   /** Filename only. The Host trims surrounding whitespace and refuses path separators. */
@@ -96,6 +102,14 @@ export interface WorkspaceFileCreateResult extends WorkspaceFileStat {
 export interface WorkspaceFileWriteResult extends WorkspaceFileStat {
   /** A guarded replacement never creates a file; this discriminator keeps the outcome explicit. */
   readonly operation: 'update'
+}
+
+/** Identity of a workspace file after its guarded permanent removal. */
+export interface WorkspaceFileDeleteResult {
+  /** A guarded delete removes only the observed regular file. */
+  readonly operation: 'delete'
+  /** Canonical path that no longer owns the removed file. */
+  readonly absolutePath: string
 }
 
 /** Metadata of a file after a successful guarded same-directory rename. */
@@ -281,6 +295,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'workspace-file/rename-incomplete': { readonly path: string; readonly destination: string }
     /** The filesystem refused an otherwise valid guarded rename before publishing a complete result. */
     'workspace-file/rename-failed': { readonly path: string; readonly destination: string }
+    /** The filesystem refused an otherwise valid guarded permanent removal. */
+    'workspace-file/delete-failed': { readonly path: string }
     /** The filesystem refused an otherwise valid guarded replacement. */
     'workspace-file/write-failed': { readonly path: string }
   }

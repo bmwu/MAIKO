@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-knowledge-document-deletion.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-knowledge-document-deletion.md
+/agent-note-knowledge-permanently-deletes-an-observed-markdown-document:
+  en: 8b729b3cd2f779c4
+  zh: 92fbee0bd20ba3e5
+/agent-note-knowledge-permanently-deletes-an-observed-markdown-document/problem:
+  en: 47e19cdb9ac5e09b
+  zh: 552fec8dc718df6a
+/agent-note-knowledge-permanently-deletes-an-observed-markdown-document/decision:
+  en: aa420dae344557d8
+  zh: 44a081f48ed58457
+/agent-note-knowledge-permanently-deletes-an-observed-markdown-document/source-confirmation:
+  en: d546e67ec02be9e3
+  zh: 1f7a1b0ac4b542e1
+/agent-note-knowledge-permanently-deletes-an-observed-markdown-document/verification:
+  en: 9c1ae146b9fd298e
+  zh: 848d42d32599d0f1
+/agent-note-knowledge-permanently-deletes-an-observed-markdown-document/alternatives-considered:
+  en: 5ec8ef4e5639c2b1
+  zh: ff6b54daefc77081
+/agent-note-knowledge-permanently-deletes-an-observed-markdown-document/consequences:
+  en: eb57d49d362b3852
+  zh: cc1d8f98c4b58ccc

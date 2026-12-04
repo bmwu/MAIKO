@@ -154,8 +154,31 @@
   font-size: 12px;
 }
 
+.deleteAction {
+  height: 26px;
+  flex: none;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-state-error-primary);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+}
+
 @media (hover: hover) {
   .renameAction:not(:disabled):hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
+  .deleteAction:not(:disabled):hover { background: var(--dsw-alias-interactive-bg-hover-danger); }
+}
+
+.deleteDialogCopy { display: grid; gap: 8px; }
+.deleteDialogCopy p { margin: 0; }
+.deleteDialogWarning { color: var(--dsw-alias-state-warning-primary); }
+.deleteDialogError { color: var(--dsw-alias-state-error-primary); }
+
+.dangerButton {
+  --dsw-alias-button-primary-fill: var(--dsw-alias-state-error-primary);
+  --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary);
 }
 
 .modes {

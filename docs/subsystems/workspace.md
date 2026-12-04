@@ -516,6 +516,19 @@ scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope 
 @Remote async createText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileCreateRequest, signal: AbortSignal, ): Promise<WorkspaceFileCreateResult>
 
 /**
+ * Permanently remove one observed regular workspace file.
+ * The target must remain inside the Session workspace and carry the version
+ * the caller observed. Final links, directories, missing files and stale
+ * versions are refused without deleting another entry.
+ * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+ * @param path - existing absolute path or path relative to the workspace root.
+ * @param request - opaque observed source version.
+ * @param signal - caller cancellation, honored before removal.
+ * @returns canonical identity of the removed file.
+ */
+@Remote async deleteText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileDeleteRequest, signal: AbortSignal, ): Promise<WorkspaceFileDeleteResult>
+
+/**
  * Rename one observed regular workspace file without changing its directory.
  * The destination must be absent, both paths stay inside the Session workspace,
  * and the source must still carry the version the caller observed. A destination

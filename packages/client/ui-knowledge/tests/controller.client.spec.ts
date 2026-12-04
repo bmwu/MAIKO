@@ -24,6 +24,10 @@ function createValue(path: string, version = 'v1') {
   return { absolutePath: `${ROOT}/${path}`, version, bytes: 0, operation: 'create' as const }
 }
 
+function deleteValue(path = 'guide.md') {
+  return { absolutePath: `${ROOT}/${path}`, operation: 'delete' as const }
+}
+
 function renameValue(path: string, version = 'v2') {
   return {
     absolutePath: `${ROOT}/${path}`, previousAbsolutePath: `${ROOT}/guide.md`,
@@ -34,6 +38,7 @@ function renameValue(path: string, version = 'v2') {
 function remote(overrides: Partial<KnowledgeFilesRemote> = {}): KnowledgeFilesRemote {
   return {
     createText: vi.fn(async () => ({ ok: true as const, value: createValue('new.md') })),
+    deleteText: vi.fn(async () => ({ ok: true as const, value: deleteValue() })),
     readBytes: vi.fn(async () => ({ ok: true as const, value: readValue('# Guide\n') })),
     renameText: vi.fn(async () => ({ ok: true as const, value: renameValue('renamed.md') })),
     writeText: vi.fn(async () => ({ ok: true as const, value: writeValue('v2') })),
@@ -181,6 +186,114 @@ describe('KnowledgeController', () => {
     expect(controller.state.getSnapshot().tabs[0]).toMatchObject({
       text: '# Latest\n', savedText: '# Latest\n', version: 'v3', renaming: false,
     })
+  })
+
+  it('permanently deletes the observed file, discards its local draft and activates the adjacent tab', async () => {
+    const files = remote()
+    const controller = new KnowledgeController(files)
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'kept.md' })
+    await settle()
+    const [guide] = controller.state.getSnapshot().tabs
+    controller.select(guide!.id)
+    controller.update(guide!.id, '# Unsaved draft\n')
+
+    await expect(controller.deleteDocument(guide!.id)).resolves.toBeUndefined()
+
+    expect(files.deleteText).toHaveBeenCalledWith(
+      SESSION, `${ROOT}/guide.md`, { version: 'v1' }, expect.any(AbortSignal),
+    )
+    expect(files.writeText).not.toHaveBeenCalled()
+    expect(controller.state.getSnapshot()).toMatchObject({
+      activeId: knowledgeTabId(SESSION, `${ROOT}/kept.md`),
+      tabs: [{ title: 'kept.md' }],
+    })
+  })
+
+  it('keeps the tab and draft when permanent deletion is refused or the transport fails', async () => {
+    const deleteText = vi.fn<KnowledgeFilesRemote['deleteText']>()
+      .mockResolvedValueOnce({
+        ok: false, error: new RemoteError('workspace-file/stale-version', 'stale', { path: `${ROOT}/guide.md` }),
+      })
+      .mockRejectedValueOnce(new Error('carrier closed'))
+    const controller = new KnowledgeController(remote({ deleteText }))
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+    const id = controller.state.getSnapshot().activeId!
+    controller.update(id, 'draft')
+
+    await expect(controller.deleteDocument(id)).resolves.toEqual({ code: 'workspace-file/stale-version', message: 'stale' })
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({
+      id, text: 'draft', savedText: '# Guide\n', deleting: false,
+      deleteFailure: { code: 'workspace-file/stale-version', message: 'stale' },
+    })
+    await expect(controller.deleteDocument(id)).resolves.toEqual({ code: 'unexpected', message: 'carrier closed' })
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({
+      id, deleting: false, deleteFailure: { code: 'unexpected', message: 'carrier closed' },
+    })
+    controller.update(id, 'new draft')
+    expect(controller.state.getSnapshot().tabs[0]?.deleteFailure).toBeUndefined()
+  })
+
+  it('freezes a pending delete, ignores duplicates and contains settlement after close or disposal', async () => {
+    const deferred = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['deleteText']>>>()
+    let deleteSignal: AbortSignal | undefined
+    const deleteText = vi.fn<KnowledgeFilesRemote['deleteText']>((_session, _path, _request, signal) => {
+      deleteSignal = signal
+      return deferred.promise
+    })
+    const files = remote({ deleteText })
+    const controller = new KnowledgeController(files)
+    controller.open({ sessionId: SESSION, cwd: ROOT, path: 'guide.md' })
+    await settle()
+    const id = controller.state.getSnapshot().activeId!
+    controller.update(id, 'draft')
+
+    const pending = controller.deleteDocument(id)
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({ deleting: true, text: 'draft', mode: 'edit' })
+    controller.update(id, 'ignored')
+    controller.save(id)
+    controller.setMode(id, 'preview')
+    await expect(controller.rename(id, 'ignored.md')).resolves.toBeUndefined()
+    await expect(controller.deleteDocument(id)).resolves.toBeUndefined()
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({ text: 'draft', mode: 'edit' })
+    expect(files.writeText).not.toHaveBeenCalled()
+    expect(files.renameText).not.toHaveBeenCalled()
+    expect(deleteText).toHaveBeenCalledOnce()
+
+    controller.close(id)
+    expect(deleteSignal?.aborted).toBe(true)
+    deferred.resolve({ ok: true, value: deleteValue() })
+    await expect(pending).resolves.toBeUndefined()
+    expect(controller.state.getSnapshot().tabs).toEqual([])
+
+    const orphanResult = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['deleteText']>>>()
+    const orphanController = new KnowledgeController(remote({ deleteText: vi.fn(() => orphanResult.promise) }))
+    orphanController.open({ sessionId: SESSION, cwd: ROOT, path: 'orphan.md' })
+    await settle()
+    const orphanDelete = orphanController.deleteDocument(orphanController.state.getSnapshot().activeId!)
+    orphanController.state.set({ tabs: [], activeId: undefined })
+    orphanResult.resolve({
+      ok: false, error: new RemoteError('workspace-file/delete-failed', 'denied', { path: `${ROOT}/orphan.md` }),
+    })
+    await expect(orphanDelete).resolves.toEqual({ code: 'workspace-file/delete-failed', message: 'denied' })
+    expect(orphanController.state.getSnapshot().tabs).toEqual([])
+
+    const disposedResult = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['deleteText']>>>()
+    let disposedSignal: AbortSignal | undefined
+    const disposedController = new KnowledgeController(remote({
+      deleteText: vi.fn<KnowledgeFilesRemote['deleteText']>((_session, _path, _request, signal) => {
+        disposedSignal = signal
+        return disposedResult.promise
+      }),
+    }))
+    disposedController.open({ sessionId: SESSION, cwd: ROOT, path: 'dispose.md' })
+    await settle()
+    const disposedDelete = disposedController.deleteDocument(disposedController.state.getSnapshot().activeId!)
+    disposedController.dispose()
+    expect(disposedSignal?.aborted).toBe(true)
+    disposedResult.reject(new Error('disposed transport failure'))
+    await expect(disposedDelete).resolves.toBeUndefined()
   })
 
   it('keeps the source tab and draft when the save or rename is refused', async () => {

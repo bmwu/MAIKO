@@ -24,6 +24,8 @@ export interface KnowledgeTab {
   saveFailure: KnowledgeFailure | undefined
   renaming: boolean
   renameFailure: KnowledgeFailure | undefined
+  deleting: boolean
+  deleteFailure: KnowledgeFailure | undefined
 }
 
 /** Serializable failure facts displayed by the editor. */
@@ -39,7 +41,7 @@ export interface KnowledgeState {
 }
 
 /** File operations the knowledge editor performs. */
-export type KnowledgeFilesRemote = Pick<ClientRemote['workspaceFiles'], 'createText' | 'readBytes' | 'renameText' | 'writeText'>
+export type KnowledgeFilesRemote = Pick<ClientRemote['workspaceFiles'], 'createText' | 'deleteText' | 'readBytes' | 'renameText' | 'writeText'>
 
 /** Input from a Session-backed file tree. */
 export interface OpenKnowledgeDocument {
@@ -63,6 +65,7 @@ export interface KnowledgeInjected {
   readonly update: (id: string, text: string) => void
   readonly save: (id: string) => void
   readonly rename: (id: string, name: string) => Promise<KnowledgeFailure | undefined>
+  readonly deleteDocument: (id: string) => Promise<KnowledgeFailure | undefined>
   readonly close: (id: string) => void
   readonly retry: (id: string) => void
   readonly hooks: { readonly knowledge: SnapshotStore<KnowledgeState> }
@@ -150,6 +153,7 @@ export class KnowledgeController implements KnowledgeInjected {
   private readonly requests = new Map<string, AbortController>()
   private readonly createRequests = new Map<string, AbortController>()
   private readonly renameRequests = new Map<string, AbortController>()
+  private readonly deleteRequests = new Map<string, AbortController>()
 
   constructor(private readonly remote: KnowledgeFilesRemote) {}
 
@@ -160,7 +164,7 @@ export class KnowledgeController implements KnowledgeInjected {
   face(): KnowledgeInjected {
     return {
       open: this.open, create: this.create, select: this.select, setMode: this.setMode, update: this.update, save: this.save,
-      rename: this.rename,
+      rename: this.rename, deleteDocument: this.deleteDocument,
       close: this.close, retry: this.retry, hooks: this.hooks,
     }
   }
@@ -178,6 +182,7 @@ export class KnowledgeController implements KnowledgeInjected {
         id, sessionId: input.sessionId, path: input.path, absolutePath, title: titleOf(input.path),
         mode: 'edit', phase: 'loading', text: '', savedText: '', version: undefined, failure: undefined,
         saving: false, saveFailure: undefined, renaming: false, renameFailure: undefined,
+        deleting: false, deleteFailure: undefined,
       })
       draft.activeId = id
     })
@@ -201,7 +206,7 @@ export class KnowledgeController implements KnowledgeInjected {
           id, sessionId: input.sessionId, path: input.path, absolutePath, title: titleOf(input.path),
           mode: 'edit', phase: 'ready', text: input.text, savedText: input.text, version: result.value.version,
           failure: undefined, saving: false, saveFailure: undefined,
-          renaming: false, renameFailure: undefined,
+          renaming: false, renameFailure: undefined, deleting: false, deleteFailure: undefined,
         })
         draft.activeId = id
       })
@@ -222,23 +227,25 @@ export class KnowledgeController implements KnowledgeInjected {
   setMode = (id: string, mode: KnowledgeTabMode): void => {
     this.state.update((draft) => {
       const tab = draft.tabs.find(candidate => candidate.id === id)
-      if (tab !== undefined) tab.mode = mode
+      if (tab !== undefined && !tab.renaming && !tab.deleting) tab.mode = mode
     })
   }
 
   update = (id: string, text: string): void => {
     this.state.update((draft) => {
       const tab = draft.tabs.find(candidate => candidate.id === id)
-      if (tab?.phase !== 'ready' || tab.renaming) return
+      if (tab?.phase !== 'ready' || tab.renaming || tab.deleting) return
       tab.text = text
       tab.saveFailure = undefined
       tab.renameFailure = undefined
+      tab.deleteFailure = undefined
     })
   }
 
   save = (id: string): void => {
     const tab = this.state.getSnapshot().tabs.find(candidate => candidate.id === id)
-    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.renaming || tab.text === tab.savedText) return
+    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.renaming || tab.deleting
+      || tab.text === tab.savedText) return
     const { sessionId, absolutePath, text, version } = tab
     this.state.update((draft) => {
       draft.tabs.filter(candidate => candidate.id === id).forEach((current) => {
@@ -265,7 +272,7 @@ export class KnowledgeController implements KnowledgeInjected {
 
   rename = async (id: string, name: string): Promise<KnowledgeFailure | undefined> => {
     const tab = this.state.getSnapshot().tabs.find(candidate => candidate.id === id)
-    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.renaming) return undefined
+    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.renaming || tab.deleting) return undefined
     const nextAbsolutePath = replaceFileName(tab.absolutePath, name)
     const nextId = knowledgeTabId(tab.sessionId, nextAbsolutePath)
     if (nextId !== id && this.state.getSnapshot().tabs.some(candidate => candidate.id === nextId)) {
@@ -285,7 +292,9 @@ export class KnowledgeController implements KnowledgeInjected {
     this.state.update((draft) => {
       const current = draft.tabs.find(candidate => candidate.id === id)
       /* v8 ignore next -- the tab was found above and this synchronous update precedes the first await. */
-      if (current !== undefined) { current.renaming = true; current.renameFailure = undefined; current.saveFailure = undefined }
+      if (current !== undefined) {
+        current.renaming = true; current.renameFailure = undefined; current.saveFailure = undefined; current.deleteFailure = undefined
+      }
     })
     try {
       if (tab.text !== tab.savedText) {
@@ -324,18 +333,41 @@ export class KnowledgeController implements KnowledgeInjected {
     }
   }
 
+  deleteDocument = async (id: string): Promise<KnowledgeFailure | undefined> => {
+    const tab = this.state.getSnapshot().tabs.find(candidate => candidate.id === id)
+    if (tab?.phase !== 'ready' || tab.version === undefined || tab.saving || tab.renaming || tab.deleting) return undefined
+    const request = new AbortController()
+    this.deleteRequests.set(id, request)
+    const { sessionId, absolutePath, version } = tab
+    this.state.update((draft) => {
+      const current = draft.tabs.find(candidate => candidate.id === id)
+      /* v8 ignore next -- the tab was found above and this synchronous update precedes the first await. */
+      if (current !== undefined) {
+        current.deleting = true; current.deleteFailure = undefined; current.saveFailure = undefined; current.renameFailure = undefined
+      }
+    })
+    try {
+      const result = await this.remote.deleteText(sessionId, absolutePath, { version }, request.signal)
+      if (this.deleteRequests.get(id) !== request) return undefined
+      if (!result.ok) return this.failDelete(id, failureOf(result.error))
+      this.removeTab(id)
+      return undefined
+    } catch (error: unknown) {
+      if (this.deleteRequests.get(id) !== request) return undefined
+      return this.failDelete(id, unexpectedFailure(error))
+    } finally {
+      if (this.deleteRequests.get(id) === request) this.deleteRequests.delete(id)
+    }
+  }
+
   close = (id: string): void => {
     this.requests.get(id)?.abort()
     this.requests.delete(id)
     this.renameRequests.get(id)?.abort()
     this.renameRequests.delete(id)
-    this.state.update((draft) => {
-      const index = draft.tabs.findIndex(tab => tab.id === id)
-      if (index < 0) return
-      const wasActive = draft.activeId === id
-      draft.tabs.splice(index, 1)
-      if (wasActive) draft.activeId = draft.tabs[Math.min(index, draft.tabs.length - 1)]?.id
-    })
+    this.deleteRequests.get(id)?.abort()
+    this.deleteRequests.delete(id)
+    this.removeTab(id)
   }
 
   retry = (id: string): void => {
@@ -355,9 +387,11 @@ export class KnowledgeController implements KnowledgeInjected {
     for (const request of this.requests.values()) request.abort()
     for (const request of this.createRequests.values()) request.abort()
     for (const request of this.renameRequests.values()) request.abort()
+    for (const request of this.deleteRequests.values()) request.abort()
     this.requests.clear()
     this.createRequests.clear()
     this.renameRequests.clear()
+    this.deleteRequests.clear()
   }
 
   private load(id: string, sessionId: SessionId, absolutePath: string): void {
@@ -405,5 +439,23 @@ export class KnowledgeController implements KnowledgeInjected {
       if (tab !== undefined) { tab.renaming = false; tab.renameFailure = failure }
     })
     return failure
+  }
+
+  private failDelete(id: string, failure: KnowledgeFailure): KnowledgeFailure {
+    this.state.update((draft) => {
+      const tab = draft.tabs.find(candidate => candidate.id === id)
+      if (tab !== undefined) { tab.deleting = false; tab.deleteFailure = failure }
+    })
+    return failure
+  }
+
+  private removeTab(id: string): void {
+    this.state.update((draft) => {
+      const index = draft.tabs.findIndex(tab => tab.id === id)
+      if (index < 0) return
+      const wasActive = draft.activeId === id
+      draft.tabs.splice(index, 1)
+      if (wasActive) draft.activeId = draft.tabs[Math.min(index, draft.tabs.length - 1)]?.id
+    })
   }
 }

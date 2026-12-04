@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import {
-  Button, IconCloseOutlineRegular, MarkdownText, type MarkdownLabels, type MarkdownPathImages,
+  Button, IconCloseOutlineRegular, MarkdownText, Modal, type MarkdownLabels, type MarkdownPathImages,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { markdownFileMediaUrl } from '@deepseek-ai/dsh-util-workspace-path'
@@ -25,6 +25,12 @@ function renameFailureText(failure: KnowledgeFailure, t: KnowledgePanelProps['t'
   return t('renameFailed', { message: failure.message })
 }
 
+function deleteFailureText(failure: KnowledgeFailure, t: KnowledgePanelProps['t']): string {
+  if (failure.code === 'workspace-file/stale-version') return t('stale')
+  if (failure.code === 'workspace-file/not-found') return t('deleteMissing')
+  return t('deleteFailed', { message: failure.message })
+}
+
 function KnowledgePreview({ tab, t }: Pick<KnowledgePanelProps, 't'> & { readonly tab: KnowledgeTab }): ReactNode {
   const labels = useMemo<MarkdownLabels>(() => ({
     code: {
@@ -44,7 +50,9 @@ function KnowledgePreview({ tab, t }: Pick<KnowledgePanelProps, 't'> & { readonl
 }
 
 /** Knowledge main panel; an opened document starts in the editable textarea. */
-export function KnowledgePanel({ useKnowledge, select, setMode, update, save, rename, close, retry, t }: KnowledgePanelProps): ReactNode {
+export function KnowledgePanel({
+  useKnowledge, select, setMode, update, save, rename, deleteDocument, close, retry, t,
+}: KnowledgePanelProps): ReactNode {
   const state = useKnowledge(value => value)
   const active = state.tabs.find(tab => tab.id === state.activeId)
   const [renameId, setRenameId] = useState<string>()
@@ -52,6 +60,9 @@ export function KnowledgePanel({ useKnowledge, select, setMode, update, save, re
   const [renameInputFailure, setRenameInputFailure] = useState<string>()
   const renameInput = useRef<HTMLInputElement>(null)
   const renameSubmitting = useRef(false)
+  const [deleteId, setDeleteId] = useState<string>()
+  const deleteSubmitting = useRef(false)
+  const deleteTarget = state.tabs.find(tab => tab.id === deleteId)
   const editingName = active !== undefined && renameId === active.id
   useEffect(() => {
     if (!editingName) return
@@ -65,14 +76,20 @@ export function KnowledgePanel({ useKnowledge, select, setMode, update, save, re
       renameSubmitting.current = false
     }
   }, [renameId, state.activeId])
+  useEffect(() => {
+    if (deleteId !== undefined && deleteTarget === undefined) {
+      setDeleteId(undefined)
+      deleteSubmitting.current = false
+    }
+  }, [deleteId, deleteTarget])
   const cancelRename = (): void => {
-    if (active?.renaming) return
+    if (active?.renaming || active?.deleting) return
     setRenameId(undefined)
     setRenameInputFailure(undefined)
     renameSubmitting.current = false
   }
   const beginRename = (tab: KnowledgeTab): void => {
-    if (tab.saving || tab.renaming) return
+    if (tab.saving || tab.renaming || tab.deleting) return
     setRenameId(tab.id)
     setRenameValue(renameBase(tab.title))
     setRenameInputFailure(undefined)
@@ -88,6 +105,21 @@ export function KnowledgePanel({ useKnowledge, select, setMode, update, save, re
     renameSubmitting.current = false
     if (failure === undefined) cancelRename()
   }
+  const cancelDelete = (): void => {
+    if (deleteTarget?.deleting) return
+    setDeleteId(undefined)
+    deleteSubmitting.current = false
+  }
+  const beginDelete = (tab: KnowledgeTab): void => {
+    setDeleteId(tab.id)
+  }
+  const confirmDelete = async (tab: KnowledgeTab): Promise<void> => {
+    if (deleteSubmitting.current) return
+    deleteSubmitting.current = true
+    const failure = await deleteDocument(tab.id)
+    deleteSubmitting.current = false
+    if (failure === undefined) setDeleteId(undefined)
+  }
   const closeTab = (event: MouseEvent<HTMLButtonElement>, tab: KnowledgeTab): void => {
     event.stopPropagation()
     if (dirty(tab) && !window.confirm(t('discardConfirm', { title: tab.title }))) return
@@ -99,66 +131,93 @@ export function KnowledgePanel({ useKnowledge, select, setMode, update, save, re
     save(tab.id)
   }
 
-  return <main className={css.page}>
-    {state.tabs.length > 0 && <div className={css.tabs} role="tablist" aria-label={t('panel')}>
-      {state.tabs.map(tab => <div key={tab.id} className={css.tab}>
-        <button type="button" role="tab" aria-selected={tab.id === state.activeId}
-          className={css.tabAction} onClick={() => { cancelRename(); select(tab.id) }}>
-          <span className={css.tabTitle}>{tab.title}</span>
-          {dirty(tab) && <span className={css.dirty} aria-label={t('unsaved')}>●</span>}
-        </button>
-        <button type="button" className={css.close} aria-label={t('closeTab', { title: tab.title })}
-          onClick={(event) => { closeTab(event, tab) }}><IconCloseOutlineRegular size={13} /></button>
-      </div>)}
-    </div>}
-    {active === undefined ? <section className={css.empty}>
-      <h1>{t('emptyTitle')}</h1><p>{t('emptyDescription')}</p>
-    </section> : <section className={css.document} aria-label={active.title}>
-      {active.phase === 'loading' ? <div className={css.loading}>{t('loading')}</div>
-        : active.phase === 'failed' ? <div className={css.failure} role="alert">
-          <span>{t('readFailed', { message: active.failure?.message ?? '' })}</span>
-          <Button className={css.retry} variant="outline" size="sm" onClick={() => { retry(active.id) }}>{t('retry')}</Button>
-        </div> : <>
-          <div className={css.toolbar}>
-            {editingName ? <span className={css.renameArea}>
-              <input ref={renameInput} className={css.renameInput} value={renameValue} disabled={active.renaming}
-                aria-label={t('renameInput', { title: active.title })} aria-invalid={renameInputFailure !== undefined}
-                onChange={(event) => { setRenameValue(event.target.value); setRenameInputFailure(undefined) }}
-                onBlur={() => { void submitRename(active) }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') { event.preventDefault(); void submitRename(active) }
-                  if (event.key === 'Escape') { event.preventDefault(); cancelRename() }
-                }} />
-              {renameInputFailure !== undefined && <span className={css.renameError} role="alert">{renameInputFailure}</span>}
-            </span> : <span className={css.path} title={active.absolutePath}
-              onDoubleClick={() => { beginRename(active) }}>{active.path}</span>}
-            <button type="button" className={css.renameAction} disabled={active.saving || active.renaming}
-              onClick={() => { beginRename(active) }}>{t('rename')}</button>
-            <span className={css.modes} role="group" aria-label={t('mode')}>
-              {(['edit', 'preview'] as const).map(mode => <button key={mode} type="button"
-                className={`${css.mode} ${active.mode === mode ? css.modeActive : ''}`}
-                disabled={active.renaming} aria-pressed={active.mode === mode} onClick={() => { setMode(active.id, mode) }}>
-                {t(mode)}
-              </button>)}
-            </span>
-            <span className={active.saveFailure === undefined && active.renameFailure === undefined ? css.status : `${css.status} ${css.errorStatus}`}
-              {...(active.saveFailure === undefined && active.renameFailure === undefined ? {} : { role: 'alert' as const })}>
-              {active.renaming ? t('renaming') : active.renameFailure !== undefined ? renameFailureText(active.renameFailure, t)
-                : active.saving ? t('saving') : active.saveFailure?.code === 'workspace-file/stale-version' ? t('stale')
-                  : active.saveFailure !== undefined ? t('writeFailed', { message: active.saveFailure.message })
-                    : dirty(active) ? t('unsaved') : t('saved')}
-            </span>
-            <Button className={css.save} variant="primary" size="sm" disabled={!dirty(active) || active.saving || active.renaming} onClick={() => { save(active.id) }}>
-              {active.saving ? t('saving') : t('save')}
-            </Button>
-          </div>
-          {active.mode === 'edit'
-            ? <textarea autoFocus className={css.editor} value={active.text} disabled={active.renaming}
-              aria-label={t('editorLabel', { title: active.title })}
-              spellCheck={false} onKeyDown={(event) => { shortcut(event, active) }}
-              onChange={(event) => { update(active.id, event.target.value) }} />
-            : <KnowledgePreview tab={active} t={t} />}
-        </>}
-    </section>}
-  </main>
+  return <>
+    <main className={css.page}>
+      {state.tabs.length > 0 && <div className={css.tabs} role="tablist" aria-label={t('panel')}>
+        {state.tabs.map(tab => <div key={tab.id} className={css.tab}>
+          <button type="button" role="tab" aria-selected={tab.id === state.activeId}
+            className={css.tabAction} onClick={() => { cancelRename(); select(tab.id) }}>
+            <span className={css.tabTitle}>{tab.title}</span>
+            {dirty(tab) && <span className={css.dirty} aria-label={t('unsaved')}>●</span>}
+          </button>
+          <button type="button" className={css.close} aria-label={t('closeTab', { title: tab.title })}
+            disabled={tab.deleting}
+            onClick={(event) => { closeTab(event, tab) }}><IconCloseOutlineRegular size={13} /></button>
+        </div>)}
+      </div>}
+      {active === undefined ? <section className={css.empty}>
+        <h1>{t('emptyTitle')}</h1><p>{t('emptyDescription')}</p>
+      </section> : <section className={css.document} aria-label={active.title}>
+        {active.phase === 'loading' ? <div className={css.loading}>{t('loading')}</div>
+          : active.phase === 'failed' ? <div className={css.failure} role="alert">
+            <span>{t('readFailed', { message: active.failure?.message ?? '' })}</span>
+            <Button className={css.retry} variant="outline" size="sm" onClick={() => { retry(active.id) }}>{t('retry')}</Button>
+          </div> : <>
+            <div className={css.toolbar}>
+              {editingName ? <span className={css.renameArea}>
+                <input ref={renameInput} className={css.renameInput} value={renameValue} disabled={active.renaming}
+                  aria-label={t('renameInput', { title: active.title })} aria-invalid={renameInputFailure !== undefined}
+                  onChange={(event) => { setRenameValue(event.target.value); setRenameInputFailure(undefined) }}
+                  onBlur={() => { void submitRename(active) }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') { event.preventDefault(); void submitRename(active) }
+                    if (event.key === 'Escape') { event.preventDefault(); cancelRename() }
+                  }} />
+                {renameInputFailure !== undefined && <span className={css.renameError} role="alert">{renameInputFailure}</span>}
+              </span> : <span className={css.path} title={active.absolutePath}
+                onDoubleClick={() => { beginRename(active) }}>{active.path}</span>}
+              <button type="button" className={css.renameAction} disabled={active.saving || active.renaming || active.deleting}
+                onClick={() => { beginRename(active) }}>{t('rename')}</button>
+              <button type="button" className={css.deleteAction}
+                disabled={active.saving || active.renaming || active.deleting || editingName}
+                onClick={() => { beginDelete(active) }}>{t('deleteDocument')}</button>
+              <span className={css.modes} role="group" aria-label={t('mode')}>
+                {(['edit', 'preview'] as const).map(mode => <button key={mode} type="button"
+                  className={`${css.mode} ${active.mode === mode ? css.modeActive : ''}`}
+                  disabled={active.renaming || active.deleting} aria-pressed={active.mode === mode}
+                  onClick={() => { setMode(active.id, mode) }}>
+                  {t(mode)}
+                </button>)}
+              </span>
+              <span className={active.saveFailure === undefined && active.renameFailure === undefined && active.deleteFailure === undefined
+                ? css.status : `${css.status} ${css.errorStatus}`}
+              {...(active.saveFailure === undefined && active.renameFailure === undefined && active.deleteFailure === undefined
+                ? {} : { role: 'alert' as const })}>
+                {active.deleting ? t('deleting') : active.deleteFailure !== undefined ? deleteFailureText(active.deleteFailure, t)
+                  : active.renaming ? t('renaming') : active.renameFailure !== undefined ? renameFailureText(active.renameFailure, t)
+                    : active.saving ? t('saving') : active.saveFailure?.code === 'workspace-file/stale-version' ? t('stale')
+                      : active.saveFailure !== undefined ? t('writeFailed', { message: active.saveFailure.message })
+                        : dirty(active) ? t('unsaved') : t('saved')}
+              </span>
+              <Button className={css.save} variant="primary" size="sm"
+                disabled={!dirty(active) || active.saving || active.renaming || active.deleting} onClick={() => { save(active.id) }}>
+                {active.saving ? t('saving') : t('save')}
+              </Button>
+            </div>
+            {active.mode === 'edit'
+              ? <textarea autoFocus className={css.editor} value={active.text} disabled={active.renaming || active.deleting}
+                aria-label={t('editorLabel', { title: active.title })}
+                spellCheck={false} onKeyDown={(event) => { shortcut(event, active) }}
+                onChange={(event) => { update(active.id, event.target.value) }} />
+              : <KnowledgePreview tab={active} t={t} />}
+          </>}
+      </section>}
+    </main>
+    {deleteTarget !== undefined && <Modal open tone="warning" title={t('deleteTitle', { title: deleteTarget.title })}
+      closeLabel={t('deleteClose')} description={t('deleteDescription')} onClose={cancelDelete}
+      footer={<>
+        <Button variant="outline" disabled={deleteTarget.deleting} data-modal-autofocus onClick={cancelDelete}>{t('deleteCancel')}</Button>
+        <Button variant="primary" className={css.dangerButton} disabled={deleteTarget.deleting}
+          onClick={() => { void confirmDelete(deleteTarget) }}>
+          {deleteTarget.deleting ? t('deleting') : t('deleteConfirm')}
+        </Button>
+      </>}>
+      <div className={css.deleteDialogCopy}>
+        <p>{t('deletePath', { path: deleteTarget.path })}</p>
+        {dirty(deleteTarget) && <p className={css.deleteDialogWarning}>{t('deleteUnsaved')}</p>}
+        {deleteTarget.deleteFailure !== undefined
+          && <p className={css.deleteDialogError} role="alert">{deleteFailureText(deleteTarget.deleteFailure, t)}</p>}
+      </div>
+    </Modal>}
+  </>
 }

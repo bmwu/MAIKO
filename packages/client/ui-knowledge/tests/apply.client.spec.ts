@@ -26,7 +26,7 @@ it('registers the icon, Session tree and main editor over one controller and rem
     }),
   }
   const workspaceFiles = {
-    createText: vi.fn(), readBytes: vi.fn(), renameText: vi.fn(), writeText: vi.fn(), list: vi.fn(), changes: vi.fn(),
+    createText: vi.fn(), deleteText: vi.fn(), readBytes: vi.fn(), renameText: vi.fn(), writeText: vi.fn(), list: vi.fn(), changes: vi.fn(),
   }
   ctx.provide('slots', slots as never)
   ctx.provide('locale', locale as never)

@@ -41,4 +41,4 @@ The Workspace files and Knowledge source must retain 100% statements, branches, 
 
 ## Consequences
 
-Users can now create and begin editing a Markdown document without leaving Knowledge, and no existing entry can be overwritten by the create path. The first version is the version returned by the atomic Host publication, so subsequent saves use the existing compare-and-swap replacement contract. Same-directory rename is now available; move, delete, deferred Untitled drafts, and rich in-place editing remain separate work rather than implied behavior.
+Users can now create and begin editing a Markdown document without leaving Knowledge, and no existing entry can be overwritten by the create path. The first version is the version returned by the atomic Host publication, so subsequent saves use the existing compare-and-swap replacement contract. Same-directory rename and permanent single-document deletion are now available; move, recycle-bin recovery, deferred Untitled drafts, and rich in-place editing remain separate work rather than implied behavior.

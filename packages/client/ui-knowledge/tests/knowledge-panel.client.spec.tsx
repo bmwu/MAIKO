@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** User-visible multi-tab editing, save shortcuts, failures and guarded close behavior. */
 import { useSyncExternalStore } from 'react'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -16,7 +16,7 @@ function tab(id: string, text: string, savedText = text, phase: KnowledgeTab['ph
   return {
     id, sessionId: SESSION, path: `${id}.md`, absolutePath: `/work/${id}.md`, title: `${id}.md`, phase,
     mode: 'edit', text, savedText, version: 'v1', failure: undefined, saving: false, saveFailure: undefined,
-    renaming: false, renameFailure: undefined,
+    renaming: false, renameFailure: undefined, deleting: false, deleteFailure: undefined,
   }
 }
 
@@ -31,6 +31,7 @@ function mount(initial: KnowledgeState) {
   })
   const save = vi.fn()
   const rename = vi.fn<KnowledgePanelProps['rename']>(async () => undefined)
+  const deleteDocument = vi.fn<KnowledgePanelProps['deleteDocument']>(async () => undefined)
   const close = vi.fn((id: string) => { store.update((state) => {
     state.tabs = state.tabs.filter(item => item.id !== id)
     if (state.activeId === id) state.activeId = state.tabs[0]?.id
@@ -39,8 +40,10 @@ function mount(initial: KnowledgeState) {
   const useKnowledge: KnowledgePanelProps['useKnowledge'] = selector => selector(useSyncExternalStore(
     listener => store.subscribe(listener), () => store.getSnapshot(),
   ))
-  const props = { useKnowledge, select, setMode, update, save, rename, close, retry, t: makeTranslate(zh) } as KnowledgePanelProps
-  return { store, select, setMode, update, save, rename, close, retry, view: render(<KnowledgePanel {...props} />) }
+  const props = {
+    useKnowledge, select, setMode, update, save, rename, deleteDocument, close, retry, t: makeTranslate(zh),
+  } as KnowledgePanelProps
+  return { store, select, setMode, update, save, rename, deleteDocument, close, retry, view: render(<KnowledgePanel {...props} />) }
 }
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -148,6 +151,62 @@ describe('KnowledgePanel', () => {
     pending.resolve({ code: 'gateway/internal', message: 'offline' })
     await vi.waitFor(() => { expect(h.rename).toHaveBeenCalledWith('one', 'failed.md') })
     expect(screen.getByRole('textbox', { name: '重命名 one.md' })).toBeTruthy()
+  })
+
+  it('confirms permanent deletion, calls out an unsaved draft and supports cancellation', async () => {
+    const h = mount({ tabs: [tab('one', 'draft', 'saved')], activeId: 'one' })
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    expect(screen.getByRole('dialog', { name: '删除“one.md”？' })).toBeTruthy()
+    expect(screen.getByText('文档：one.md').textContent).toBe('文档：one.md')
+    expect(screen.getByText('这篇文档还有未保存的修改，确认后也会一并丢失。')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('dialog', { name: '删除“one.md”？' })).toBeNull()
+    expect(h.deleteDocument).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    fireEvent.click(screen.getByRole('button', { name: '永久删除' }))
+    await vi.waitFor(() => { expect(h.deleteDocument).toHaveBeenCalledExactlyOnceWith('one') })
+    await vi.waitFor(() => { expect(screen.queryByRole('dialog', { name: '删除“one.md”？' })).toBeNull() })
+  })
+
+  it('submits delete once, keeps the modal while pending and reports guarded failures', async () => {
+    const h = mount({ tabs: [tab('one', '# One')], activeId: 'one' })
+    const pending = Promise.withResolvers<Awaited<ReturnType<KnowledgePanelProps['deleteDocument']>>>()
+    h.deleteDocument.mockImplementationOnce(() => pending.promise)
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    fireEvent.click(screen.getByRole('button', { name: '永久删除' }))
+    fireEvent.click(screen.getByRole('button', { name: '永久删除' }))
+    expect(h.deleteDocument).toHaveBeenCalledOnce()
+    act(() => { h.store.update((state) => { state.tabs[0]!.deleting = true }) })
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '正在删除…' }).disabled).toBe(true)
+    expect(screen.getByRole('dialog', { name: '删除“one.md”？' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '关闭删除确认' }))
+    expect(screen.getByRole('dialog', { name: '删除“one.md”？' })).toBeTruthy()
+
+    const stale = { code: 'workspace-file/stale-version', message: 'stale' }
+    act(() => { h.store.update((state) => {
+      state.tabs[0]!.deleting = false
+      state.tabs[0]!.deleteFailure = stale
+    }); pending.resolve(stale) })
+    const dialog = screen.getByRole('dialog', { name: '删除“one.md”？' })
+    await vi.waitFor(() => { expect(within(dialog).getByRole('alert').textContent).toContain('文件已在其他位置被修改') })
+
+    const failures = [
+      [{ code: 'workspace-file/not-found', message: 'gone' }, '文档已经不存在'],
+      [{ code: 'gateway/internal', message: 'offline' }, '删除失败：offline'],
+    ] as const
+    for (const [failure, expected] of failures) {
+      act(() => { h.store.update((state) => { state.tabs[0]!.deleteFailure = failure }) })
+      expect(within(dialog).getByRole('alert').textContent).toContain(expected)
+    }
+  })
+
+  it('closes a delete confirmation when the target tab disappears independently', () => {
+    const h = mount({ tabs: [tab('one', '# One')], activeId: 'one' })
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
+    expect(screen.getByRole('dialog', { name: '删除“one.md”？' })).toBeTruthy()
+    act(() => { h.store.set({ tabs: [], activeId: undefined }) })
+    expect(screen.queryByRole('dialog', { name: '删除“one.md”？' })).toBeNull()
   })
 
   it('keeps a dirty tab when discard is refused and closes it after confirmation', () => {

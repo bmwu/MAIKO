@@ -55,6 +55,8 @@ import type {
   WorkspaceFileText,
   WorkspaceFileCreateRequest,
   WorkspaceFileCreateResult,
+  WorkspaceFileDeleteRequest,
+  WorkspaceFileDeleteResult,
   WorkspaceFileRenameRequest,
   WorkspaceFileRenameResult,
   WorkspaceFileWriteRequest,
@@ -470,6 +472,56 @@ export class WorkspaceFiles extends TypertRemoteService {
       }
       throw new RemoteError('workspace-file/write-failed', `could not create "${path}"`, { path }, { cause })
     }
+  }
+
+  /**
+   * Permanently remove one observed regular workspace file.
+   * The target must remain inside the Session workspace and carry the version
+   * the caller observed. Final links, directories, missing files and stale
+   * versions are refused without deleting another entry.
+   * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+   * @param path - existing absolute path or path relative to the workspace root.
+   * @param request - opaque observed source version.
+   * @param signal - caller cancellation, honored before removal.
+   * @returns canonical identity of the removed file.
+   */
+  @Remote
+  async deleteText(
+    workspaceFileScope: WorkspaceFileScope,
+    path: string,
+    request: WorkspaceFileDeleteRequest,
+    signal: AbortSignal,
+  ): Promise<WorkspaceFileDeleteResult> {
+    const { root, workspaceRoot, entry } = await this.inspect(workspaceFileScope, path, signal)
+    if (entry.type !== 'file') {
+      throw new RemoteError('workspace-file/not-regular-file', `"${path}" is a ${entry.type}`, { path, kind: entry.type })
+    }
+    const target = await this.ctx.fs.resolve(path, { cwd: workspaceRoot, signal })
+    if (!this.ctx.fs.contains(root, target)) {
+      throw new RemoteError('workspace-file/outside-workspace', `"${path}" is outside the workspace`, { path })
+    }
+    try {
+      await this.ctx.fs.deleteFile(
+        target,
+        { version: brandString<FsVersion>(request.version) },
+        signal,
+        { mode: 'workspace-write', workspaceRoot },
+      )
+    } catch (cause: unknown) {
+      signal.throwIfAborted()
+      const code = typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined
+      if (code === 'FS_STALE_VERSION' || code === 'FS_NOT_OBSERVED') {
+        throw new RemoteError('workspace-file/stale-version', `"${path}" changed after it was opened`, { path }, { cause })
+      }
+      if (code === 'FS_NOT_FOUND') {
+        throw new RemoteError('workspace-file/not-found', `no entry at "${path}"`, { path }, { cause })
+      }
+      if (code === 'FS_NOT_REGULAR_FILE') {
+        throw new RemoteError('workspace-file/not-regular-file', `"${path}" is not a regular file`, { path, kind: 'other' }, { cause })
+      }
+      throw new RemoteError('workspace-file/delete-failed', `could not delete "${path}"`, { path }, { cause })
+    }
+    return { operation: 'delete', absolutePath: this.ctx.fs.processPath(target) }
   }
 
   /**

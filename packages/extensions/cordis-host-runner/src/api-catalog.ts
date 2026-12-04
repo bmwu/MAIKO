@@ -5850,6 +5850,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'metadata for the new file the filesystem published.',
       },
       {
+        signature: '@Remote async deleteText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileDeleteRequest, signal: AbortSignal, ): Promise<WorkspaceFileDeleteResult>',
+        description: 'Permanently remove one observed regular workspace file. The target must remain inside the Session workspace and carry the version the caller observed. Final links, directories, missing files and stale versions are refused without deleting another entry.',
+        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'existing absolute path or path relative to the workspace root.' }, { name: 'request', description: 'opaque observed source version.' }, { name: 'signal', description: 'caller cancellation, honored before removal.' }],
+        returns: 'canonical identity of the removed file.',
+      },
+      {
         signature: '@Remote async renameText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileRenameRequest, signal: AbortSignal, ): Promise<WorkspaceFileRenameResult>',
         description: 'Rename one observed regular workspace file without changing its directory. The destination must be absent, both paths stay inside the Session workspace, and the source must still carry the version the caller observed. A destination publication whose source removal fails is reported explicitly instead of being presented as a completed rename.',
         parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'existing absolute path or path relative to the workspace root.' }, { name: 'request', description: 'sibling filename and opaque observed source version.' }, { name: 'signal', description: 'caller cancellation, honored before destination publication.' }],
@@ -13042,6 +13048,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceFileCreateResult',
     declaration: 'export interface WorkspaceFileCreateResult extends WorkspaceFileStat {\n    readonly operation: \'create\';\n}',
+  },
+  {
+    name: 'WorkspaceFileDeleteRequest',
+    declaration: 'export interface WorkspaceFileDeleteRequest {\n    readonly version: string;\n}',
+  },
+  {
+    name: 'WorkspaceFileDeleteResult',
+    declaration: 'export interface WorkspaceFileDeleteResult {\n    readonly operation: \'delete\';\n    readonly absolutePath: string;\n}',
   },
   {
     name: 'WorkspaceFileDiff',

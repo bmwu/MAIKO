@@ -49,6 +49,7 @@ describe('real Loader composition', () => {
     const workspaceFiles = {
       list: vi.fn(),
       createText: vi.fn(),
+      deleteText: vi.fn(),
       readBytes: vi.fn(async () => ({ ok: true as const, value: {
         absolutePath: '/work/wiki/guide.md', version: 'v1', bytes: 8,
         offset: 0, data: encoder.encode('# Guide\n'), eof: true,
