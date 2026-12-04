@@ -5,35 +5,23 @@ import { describe, expect, it } from 'vitest'
 const css = readFileSync(new URL('../src/client/skeleton/ConversationRoot.module.css', import.meta.url), 'utf8')
 
 describe('conversation header geometry', () => {
-  it('removes the extra tab inset only in narrow Web windows', () => {
-    const narrow = /@media \(max-width: 767px\) \{([\s\S]*?)\n\}/.exec(css)?.[1]
-    expect(narrow).toContain(':global(html:not([data-platform])) .tabs')
-    expect(narrow).toContain('padding-left: 0')
+  it('keeps tabs and controls in one 38px toolbar', () => {
+    expect(css.match(/\.header\s*\{([^}]*)\}/)?.[1]).toContain('min-height: 38px')
+    expect(css.match(/\.titleRow\s*\{([^}]*)\}/)?.[1]).toContain('min-height: 28px')
+    expect(css.match(/\.viewTabs\s*\{([^}]*)\}/)?.[1]).toContain('min-height: 28px')
+    expect(css.match(/\.tab\s*\{([^}]*)\}/)?.[1]).toContain('min-height: 28px')
   })
 
-  it('keeps the single-line header at the shared 76px height', () => {
-    expect(css.match(/\.header\s*\{([^}]*)\}/)?.[1]).toContain('min-height: 76px')
-    expect(css.match(/\.viewTabs\s*\{([^}]*)\}/)?.[1]).toContain('min-height: 25px')
-    // The tab's 35px press target sits 10px above its 25px row through a negative top margin.
-    expect(css.match(/\.tab\s*\{([^}]*)\}/)?.[1]).toContain('min-height: 35px')
-    expect(css.match(/\.tab\s*\{([^}]*)\}/)?.[1]).toContain('margin: -10px calc(-1 * var(--dsh-tab-hit-inline)) 0')
-    expect(css.match(/\.tab\s*\{([^}]*)\}/)?.[1]).toContain('padding: 10px var(--dsh-tab-hit-inline) 9px')
+  it('uses a lighter horizontal rule than the shared vertical divider', () => {
+    const header = css.match(/\.header\s*\{([^}]*)\}/)?.[1]
+    expect(header).toContain('--dsh-workbench-row-divider')
+    expect(header).toContain('color-mix(in srgb, var(--dsw-alias-border-l1) 75%, transparent)')
   })
 
-  it('clips overflowing title actions and fades them inside the gap before the next control', () => {
-    const cluster = css.match(/\.titleCluster\s*\{([^}]*)\}/)?.[1]
-    expect(cluster).toContain('overflow: clip')
-    expect(cluster).toContain('--title-cluster-fade: 20px')
-    expect(cluster).toContain('margin: -4px calc(-1 * var(--title-cluster-fade)) -4px -4px')
-    expect(cluster).toContain('padding: 4px var(--title-cluster-fade) 4px 4px')
-    expect(cluster).toContain('mask-image: linear-gradient(to left, transparent calc(0.3 * var(--title-cluster-fade)), #000 var(--title-cluster-fade))')
-    expect(css.match(/^\.headerUtilities\s*\{([^}]*)\}/m)?.[1]).toContain('margin-left: 20px')
-    expect(css.match(/\.titleCluster:has\(\+ \.headerUtilities:empty\)\s*\{([^}]*)\}/)?.[1]).toContain('--title-cluster-fade: 8px')
+  it('keeps mode and utilities compact after the view labels', () => {
+    expect(css.match(/\.viewTabs\s*\{([^}]*)\}/)?.[1]).toContain('gap: 24px')
+    expect(css.match(/^\.headerActions\s*\{([^}]*)\}/m)?.[1]).toContain('margin-left: auto')
+    expect(css.match(/^\.headerUtilities\s*\{([^}]*)\}/m)?.[1]).toContain('margin-left: 8px')
     expect(css.match(/^\.headerCorner\s*\{([^}]*)\}/m)?.[1]).toContain('margin-left: 8px')
-  })
-
-  it('uses 32px between view labels without changing the action gap', () => {
-    expect(css.match(/\.viewTabs\s*\{([^}]*)\}/)?.[1]).toContain('gap: 32px')
-    expect(css.match(/\.tabs\s*\{([^}]*)\}/)?.[1]).toContain('gap: 16px 20px')
   })
 })

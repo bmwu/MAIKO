@@ -5,7 +5,7 @@ import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-cli
 import './control-row-dom.ts'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import type { ISession } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -252,17 +252,14 @@ describe('prompt rejection through the assembled composer', () => {
 })
 
 describe('title projection across assembled surfaces', () => {
-  it('one summary update re-labels the current-session crumb', async () => {
+  it('keeps summary titles out of the compact Conversation toolbar after updates', async () => {
     const runtime = await bench()
     const view = runtime.renderRoot()
-    const hierarchy = view.getByRole('navigation', { name: '会话层级' })
-    expect(within(hierarchy).getByText('S').tagName).toBe('SPAN')
+    expect(view.queryByRole('navigation', { name: '会话层级' })).toBeNull()
+    expect(view.queryByText('S')).toBeNull()
 
     await runtime.sessions.updateSummary(SID, { displayTitle: '修订标题', title: '修订标题' })
-    await waitFor(() => {
-      expect(within(hierarchy).getByText('修订标题').tagName).toBe('SPAN')
-    })
-    expect(within(hierarchy).queryByText('S')).toBeNull()
+    expect(view.queryByText('修订标题')).toBeNull()
     await runtime.dispose()
   })
 })

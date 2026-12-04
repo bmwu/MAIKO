@@ -13,7 +13,7 @@ describe('FileNavigator side placement', () => {
   })
 
   it('draws and resizes from its right edge when placed before document content', () => {
-    expect(css).toMatch(/\.navigator\s*\{[^{}]*\bborder-right: 0\.5px solid/)
+    expect(css).toMatch(/\.navigator\s*\{[^{}]*\bborder-right: 0\.5px solid var\(--dsh-workbench-divider, var\(--dsw-alias-border-l1\)\);/)
     expect(css).toMatch(/\.separator\s*\{[^{}]*\bright: -4px;/)
   })
 
@@ -22,7 +22,10 @@ describe('FileNavigator side placement', () => {
   })
 
   it('turns the document shell into a flat full-height rail with one continuous right divider', () => {
-    expect(css).toMatch(/\.navigator\.shell\s*\{[^{}]*\bheight: 100%;[^{}]*\bmargin: 0;[^{}]*\bborder-right: 0\.5px solid/)
+    expect(css).toMatch(new RegExp(
+      String.raw`\.navigator\.shell\s*\{[^{}]*\bheight: 100%;[^{}]*\bmargin: 0;`
+      + String.raw`[^{}]*\bborder-right: 0\.5px solid var\(--dsh-workbench-divider, var\(--dsw-alias-border-l1\)\);`,
+    ))
     expect(css).toMatch(/\.navigator\.shell\s*\{[^{}]*\bborder-radius: 0;[^{}]*\bbox-shadow: none;/)
   })
 })

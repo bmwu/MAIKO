@@ -1,6 +1,8 @@
 .frame {
   /* One quiet hairline for both workbench column boundaries. */
   --dsh-workbench-divider: var(--dsw-alias-border-l1);
+  /* Horizontal chrome/content rules stay quieter than column boundaries. */
+  --dsh-workbench-row-divider: color-mix(in srgb, var(--dsw-alias-border-l1) 75%, transparent);
   position: relative; /* anchors the drag handles, which straddle column borders */
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;

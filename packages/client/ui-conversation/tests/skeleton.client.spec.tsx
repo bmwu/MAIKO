@@ -528,45 +528,22 @@ describe('ConversationRoot resident composer', () => {
     expect(b.store.store.getSnapshot().draft).toEqual({ text: 'ordinary revised', references: [] })
     fireEvent.keyDown(box, { key: 'Enter' })
     expect(b.sink).toHaveBeenCalledWith('ordinary revised', [], 'queue', expect.any(AbortSignal), expect.any(Function))
-    // The current crumb is plain text (a drag surface on darwin), not a button.
-    expect(b.view.queryByRole('button', { name: 'Child' })).toBeNull()
-    expect(b.view.getByText('Child').tagName).toBe('SPAN')
+    // The project list owns the Session title; the Conversation toolbar does not repeat it.
+    expect(b.view.queryByText('Child')).toBeNull()
     expect(b.view.queryByText('Root')).toBeNull()
   })
 
-  it('shows hierarchy only for subagents and opens their ordinary owner', () => {
-    const b = mount(sessionSnapshotOf(), undefined, undefined, { summaryOrigin: 'subagent' })
-    const root = b.view.getByRole('button', { name: 'Root' })
-    expect(b.view.queryByRole('button', { name: 'Child' })).toBeNull()
-    expect(b.view.getByText('Child').tagName).toBe('SPAN')
-    fireEvent.click(root)
-    expect(b.open).toHaveBeenCalledWith(sid('root'))
-  })
-
-  it('leads a side conversation back to its source without the subagent lineage', () => {
-    const b = mount(sessionSnapshotOf(), undefined, undefined, { summaryOrigin: 'side' })
-    fireEvent.click(b.view.getByRole('button', { name: 'Root' }))
-    expect(b.open).toHaveBeenCalledWith(sid('root'))
-    expect(b.view.getByText('Child').tagName).toBe('SPAN')
-    expect(b.lineageOwners.map(owner => owner.lineageSessionId)).toEqual([SID])
-  })
-
-  it('keeps intermediate subagent breadcrumbs navigable and the current crumb read-only', () => {
-    const b = mount(sessionSnapshotOf(), undefined, undefined, {
-      summaryOrigin: 'subagent',
-      nestedSubagent: true,
-    })
-    expect(b.view.getByRole('button', { name: 'Root' })).toBeTruthy()
-    fireEvent.click(b.view.getByRole('button', { name: 'Parent' }))
-    expect(b.open).toHaveBeenCalledWith(sid('parent'))
-    expect(b.view.queryByRole('button', { name: 'Child' })).toBeNull()
-    expect(b.view.getByText('Child').tagName).toBe('SPAN')
-    expect(b.lineageOwners.slice(-2).map(owner => owner.lineageSessionId)).toEqual([
-      sid('parent'),
-      SID,
-    ])
-    expect(b.lineageOwners.at(-2)?.openTitle).toEqual(expect.any(Function))
-    expect(b.lineageOwners.at(-1)?.openTitle).toBeUndefined()
+  it.each([
+    { summaryOrigin: 'subagent' as const, nestedSubagent: false },
+    { summaryOrigin: 'side' as const, nestedSubagent: false },
+    { summaryOrigin: 'subagent' as const, nestedSubagent: true },
+  ])('omits Session titles and lineage for $summaryOrigin conversations', (options) => {
+    const b = mount(sessionSnapshotOf(), undefined, undefined, options)
+    expect(b.view.queryByText('Root')).toBeNull()
+    expect(b.view.queryByText('Parent')).toBeNull()
+    expect(b.view.queryByText('Child')).toBeNull()
+    expect(b.open).not.toHaveBeenCalled()
+    expect(b.lineageOwners).toEqual([])
   })
 
   it('active phase: fixed header outside the scrollport; sticky composer seat inside it', () => {
@@ -582,11 +559,19 @@ describe('ConversationRoot resident composer', () => {
     expect(host?.contains(header)).toBe(false)
     expect(host?.contains(seat)).toBe(true)
     expect(seat?.contains(textarea)).toBe(true)
-    expect(b.slotCalls).toContain('conversation.session.header.lineage')
+    expect(b.slotCalls).not.toContain('conversation.session.header.lineage')
     expect(b.slotCalls).toContain('conversation.header.leading')
     expect(b.slotCalls).toContain('conversation.session.header.actions')
     expect(b.slotCalls).toContain('conversation.session.header.utilities')
     expect(b.slotCalls).toContain('conversation.session.header.corner')
+    const tabs = b.view.getByRole('tablist')
+    const actions = b.view.getByTestId('view-conversation.session.header.actions')
+    const utilities = b.view.getByTestId('view-conversation.session.header.utilities')
+    const corner = b.view.getByTestId('view-conversation.session.header.corner')
+    expect(tabs.parentElement?.parentElement).toBe(actions.parentElement?.parentElement)
+    expect(tabs.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(actions.compareDocumentPosition(utilities) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(utilities.compareDocumentPosition(corner) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
     expect(b.headerFactory).toHaveBeenCalledWith('contextMenu.button', expect.objectContaining({
       target: { kind: 'sessionHeader', value: { sessionId: SID } }, label: zh['header.more'], size: 'sm',
     }))

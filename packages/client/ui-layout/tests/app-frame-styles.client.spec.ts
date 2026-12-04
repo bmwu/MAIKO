@@ -33,6 +33,7 @@ function atRule(prelude: string): string {
 describe('AppFrame.module.css', () => {
   it('uses the same subtle hairline between sessions, tools, and the conversation', () => {
     expect(rule('.frame')).toContain('--dsh-workbench-divider: var(--dsw-alias-border-l1);')
+    expect(rule('.frame')).toContain('--dsh-workbench-row-divider: color-mix(in srgb, var(--dsw-alias-border-l1) 75%, transparent);')
     expect(rule('.sidebarCol'))
       .toContain('border-right: 0.5px solid var(--dsh-workbench-divider);')
     expect(rule('.frame:not([data-rightbar-collapsed]) .centerCol'))

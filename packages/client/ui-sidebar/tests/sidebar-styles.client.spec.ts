@@ -55,6 +55,11 @@ function reducedMotion(): string {
 }
 
 describe('SidebarRoot.module.css', () => {
+  it('uses the shared workbench divider between icon navigation and project context', () => {
+    expect(declarations('.navigationRail')?.get('border-right'))
+      .toBe('0.5px solid var(--dsh-workbench-divider, var(--dsw-alias-border-l1))')
+  })
+
   it('uses a compact expanded navigation gap without shrinking the collapsed rail spacing', () => {
     expect(declarations('.panelList')?.get('gap')).toBe('2px')
     expect(declarations('.collapsed .panelList')?.get('gap')).toBe('12px')

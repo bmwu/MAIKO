@@ -14,30 +14,21 @@
   isolation: isolate;
 }
 
-/* 76px with its rule: the height of the Sidebar's tab strip and header row
-   (ui-dockkit `.tabStrip` 38px + the pane header's 38px), so the two rules
-   meet at the column edge. The rows add up to it — 10px top inset, the 30px
-   title row, the tab strip's 10px margin, and a 25px view row. When the views
-   and the More launcher do not fit on one row, the row wraps and the header
-   grows past 76px. */
+/* One 38px toolbar aligned with the document pane's tab strip. */
 .header {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   flex: none;
   box-sizing: border-box;
-  min-height: 76px;
-  padding: 10px 28px 0 20px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+  min-height: 38px;
+  padding: 10px 12px 0 20px;
+  border-bottom: 0.5px solid var(
+    --dsh-workbench-row-divider,
+    color-mix(in srgb, var(--dsw-alias-border-l1) 75%, transparent)
+  );
 }
 
-.header:where(:not(:has(.tabs))) {
-  min-height: 0;
-  padding-bottom: 10px;
-}
-
-/* Blank Sessions retain navigation controls without conversation title or tabs.
-   The same 40px row (10px inset + 30px title row) applies before a Session
-   exists, so the Hero centers below one header height in both states. */
+/* Blank Sessions retain global navigation without Session-specific chrome. */
 .headerBlank {
   min-height: 0;
   padding-bottom: 0;
@@ -73,37 +64,12 @@
   display: flex;
   align-items: center;
   gap: 0;
-  min-height: 30px;
+  min-height: 28px;
   /* Clears the frame's window-chrome band (traffic lights + shell.leading
      controls, ui-layout AppFrame) when it is published; the header already
      pads 20px of it. Zero everywhere else (the fallback makes the max
      negative). */
   padding-inline-start: max(0px, calc(var(--dsh-frame-leading-clearance, 0px) - 20px));
-}
-
-/* Header actions do not shrink, so on a narrow row they overflow the cluster.
-   The cluster clips them, hit testing included, so the next control keeps
-   every click. The trailing padding spans the gap before that control and
-   holds the fade: content that fits ends before it, and only overflowing
-   content reaches it. The 4px block and start padding, offset by negative
-   margins, keeps focus rings inside the clip. `clip` rather than `hidden`
-   keeps the cluster from becoming a scroll container that focus could scroll. */
-.titleCluster {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  --title-cluster-fade: 20px;
-  margin: -4px calc(-1 * var(--title-cluster-fade)) -4px -4px;
-  padding: 4px var(--title-cluster-fade) 4px 4px;
-  overflow: clip;
-  mask-image: linear-gradient(to left, transparent calc(0.3 * var(--title-cluster-fade)), #000 var(--title-cluster-fade));
-}
-
-/* Without utilities the corner's 8px margin is the gap the fade spans. */
-.titleCluster:has(+ .headerUtilities:empty) {
-  --title-cluster-fade: 8px;
 }
 
 /* The auto grid column collapses with an empty or CSS-hidden occupant.
@@ -117,62 +83,12 @@
   gap: 8px;
 }
 
-.crumbs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.crumbSeg {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.crumbSep {
-  /* figma: "/" separators are 14px caption gray (75:7903), one tint lighter than crumb text. */
-  color: var(--dsw-alias-label-caption);
-  font-size: 14px;
-  line-height: 20px;
-}
-
-.crumb {
-  display: inline-block;
-  max-width: 220px;
-  overflow: hidden;
-  padding: 4px 8px;
-  border: none;
-  border-radius: var(--dsw-radius-md);
-  background: transparent;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--dsw-alias-label-tertiary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  button.crumb:hover {
-    background: var(--dsw-alias-interactive-bg-hover);
-  }
-}
-
-.crumbCurrent {
-  font-weight: 500;
-  color: var(--dsw-alias-label-primary);
-  cursor: default;
-}
-
 .headerActions {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  margin-left: auto;
 }
 
 @container (max-width: 460px) {
@@ -186,7 +102,7 @@
   flex: none;
   align-items: center;
   gap: 8px;
-  margin-left: 20px;
+  margin-left: 8px;
 }
 
 .headerUtilities:empty {
@@ -202,57 +118,46 @@
   flex: none;
   align-items: center;
   margin-left: 8px;
-  margin-right: -16px;
+  margin-right: 0;
 }
 
 .headerCorner:empty {
   display: none;
 }
 
-/* The tab row sits above the header paint so the active bar covers its rule. */
+/* View navigation shares the title row with mode and Session utilities. */
 .tabs {
-  grid-column: 1 / -1;
   position: relative;
   z-index: 1;
   display: flex;
-  gap: 16px 20px;
-  width: 100%;
+  flex: 1 1 auto;
+  gap: 12px;
   min-width: 0;
   box-sizing: border-box;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  margin-top: 10px;
-  padding-left: 8px;
-}
-
-@media (max-width: 767px) {
-  :global(html:not([data-platform])) .tabs {
-    padding-left: 0;
-  }
+  align-items: center;
+  margin: 0;
+  padding: 0;
 }
 
 .viewTabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 32px;
+  flex-wrap: nowrap;
+  gap: 24px;
   min-width: 0;
-  min-height: 25px;
+  min-height: 28px;
 }
 
-/* The 16px text line retains 9px below it. The press target extends 10px
-   above the text into the strip's top margin and 10px to each side, matching
-   the inline padding of the Sidebar tab chips (ui-dockkit `.tab`); negative
-   margins keep the layout box at its 25px row and text width. The active bar
-   spans the text and reaches 1px past the tab box to sit over the header
-   rule. */
+/* A 28px press target shares the Sidebar strip's content band. Negative inline
+   margins keep the layout width at the label while preserving a 10px hit area;
+   the active bar sits directly over the shared horizontal rule. */
 .tab {
   --dsh-tab-hit-inline: 10px;
 
   position: relative;
   box-sizing: border-box;
-  min-height: 35px;
-  margin: -10px calc(-1 * var(--dsh-tab-hit-inline)) 0;
-  padding: 10px var(--dsh-tab-hit-inline) 9px;
+  min-height: 28px;
+  margin: 0 calc(-1 * var(--dsh-tab-hit-inline));
+  padding: 6px var(--dsh-tab-hit-inline);
   border: none;
   background: transparent;
   font-size: 13px;
@@ -266,7 +171,7 @@
   content: '';
   position: absolute;
   right: var(--dsh-tab-hit-inline);
-  bottom: -1px;
+  bottom: 0;
   left: var(--dsh-tab-hit-inline);
   height: 2px;
   border-radius: 2px;
