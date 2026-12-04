@@ -31,6 +31,11 @@ function atRule(prelude: string): string {
 }
 
 describe('AppFrame.module.css', () => {
+  it('draws a light divider between an open tools column and the conversation', () => {
+    expect(rule('.frame:not([data-rightbar-collapsed]) .centerCol'))
+      .toBe('border-left: 0.5px solid var(--dsw-alias-border-l3);')
+  })
+
   it('paints a transparent fill layer over the glass outside fullscreen and the Web sidebar fill inside it', () => {
     const material = rule(column, 'background:')
     expect(material).toContain('--dsh-sidebar-fullscreen-fill: transparent;')

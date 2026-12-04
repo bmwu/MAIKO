@@ -76,6 +76,11 @@
   overflow: hidden;
 }
 
+/* A quiet rule separates the document/tools track from the conversation. */
+.frame:not([data-rightbar-collapsed]) .centerCol {
+  border-left: 0.5px solid var(--dsw-alias-border-l3);
+}
+
 .mainPanel {
   display: flex;
   flex-direction: column;
