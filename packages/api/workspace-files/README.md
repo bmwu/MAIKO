@@ -1,5 +1,5 @@
 ---
-description: "Workspace file service for the web GUI: bounded reads, guarded text creation, replacement, rename, cross-directory move and permanent deletion, target-scoped filesystem watches, workspace-rooted directory listing, and name or path search."
+description: "Workspace file service for the web GUI: bounded reads, guarded explicit and auto-named text creation, replacement, rename, cross-directory move and permanent deletion, target-scoped filesystem watches, workspace-rooted directory listing, and name or path search."
 kind: "package-reference"
 ---
 
@@ -32,6 +32,7 @@ Mount the package beside `dsh-fs`, `dsh-sandbox-policy`, the Session store, and 
 | `stat(path)` | `WorkspaceFileStat { absolutePath, version, bytes? }` | Identity, version, and size of one regular file, without content |
 | `read(path, { offset?, limit? })` | `WorkspaceFileText` = stat + `{ offset, text, lines, eof }` | One window of lines from a UTF-8 text file; `lines` counts them, so one empty line and a page past the end read differently |
 | `createText(path, { text })` | `WorkspaceFileCreateResult` = stat + `{ operation: 'create' }` | Atomically create an in-workspace UTF-8 file only when the path is absent |
+| `createUntitledText({ directory, text })` | `WorkspaceFileCreateUntitledResult` = create result + `{ relativePath }` | Create an auto-named Markdown file in an existing workspace directory without replacing a concurrent creator |
 | `writeText(path, { text, version })` | `WorkspaceFileWriteResult` = stat + `{ operation: 'update' }` | Atomically replace an existing in-workspace text file if its observed version is still current |
 | `renameText(path, { name, version })` | `WorkspaceFileRenameResult` = stat + `{ operation: 'rename', previousAbsolutePath }` | Rename an observed regular file within its directory only when the sibling destination is absent |
 | `moveText(path, { directory, version? })` | `WorkspaceFileMoveResult` = stat + `{ operation: 'move', previousAbsolutePath }` | Preserve the filename while moving a regular file to an existing in-workspace directory |
@@ -60,6 +61,8 @@ Pass the required options object as `{}` for a complete file under `maxFileBytes
 `writeText(path, { text, version })` replaces the complete UTF-8 file through `ctx.fs.writeText` with `replaceIfVersion`. `version` is the opaque token returned by `read` or `stat`; if the file changed before publication, the call fails with `workspace-file/stale-version` and leaves the newer content untouched. The replacement may not exceed `maxFileBytes`. The endpoint never creates a file, follows a final symlink, writes a directory, or writes a target resolved outside the Session workspace. It runs under a `workspace-write` policy rooted at that workspace and returns the new version and UTF-8 byte size only after atomic publication succeeds.
 
 ### Guarded text creation
+
+`createUntitledText({ directory, text })` keeps naming on the Host. It generates `Untitled YYYY-MM-DD HH-mm-ss.md` in local Host time, then tries numeric suffixes `(2)`, `(3)`, and so on when a name is occupied. The existing destination directory must be workspace-relative, must resolve inside the Session workspace, and cannot be a final link. Concurrent calls remain unique because every candidate uses the same `createIfAbsent` publication as `createText`; content and the complete-file byte cap are identical.
 
 `createText(path, { text })` publishes a complete UTF-8 file through `ctx.fs.writeText` with `createIfAbsent`. It rejects an existing file, directory, or link as `workspace-file/already-exists`, including a creator that wins after the initial absence check, and never replaces the winner. The requested path and resolved ancestors must remain inside the Session workspace; missing parent directories may be created by the filesystem backend. Initial text may not exceed `maxFileBytes`. The call runs under the same `workspace-write` policy as replacement and returns the canonical path, new version, and byte size only after atomic publication succeeds.
 

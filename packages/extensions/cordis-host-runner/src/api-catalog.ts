@@ -5850,6 +5850,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'metadata for the new file the filesystem published.',
       },
       {
+        signature: '@Remote async createUntitledText( workspaceFileScope: WorkspaceFileScope, request: WorkspaceFileCreateUntitledRequest, signal: AbortSignal, ): Promise<WorkspaceFileCreateUntitledResult>',
+        description: 'Materialize a first-edit Markdown draft with a Host-generated collision-safe name. No file exists before this method is called. The destination directory must already exist inside the Session workspace; concurrent calls use create-if-absent publication and advance to a numeric suffix rather than replacing one another.',
+        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'request', description: 'existing destination directory and complete first-edit text.' }, { name: 'signal', description: 'caller cancellation, honored before atomic publication.' }],
+        returns: 'metadata and the generated workspace-relative Markdown path.',
+      },
+      {
         signature: '@Remote async deleteText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileDeleteRequest, signal: AbortSignal, ): Promise<WorkspaceFileDeleteResult>',
         description: 'Permanently remove one observed regular workspace file. The target must remain inside the Session workspace and carry the version the caller observed. Final links, directories, missing files and stale versions are refused without deleting another entry.',
         parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'existing absolute path or path relative to the workspace root.' }, { name: 'request', description: 'opaque observed source version.' }, { name: 'signal', description: 'caller cancellation, honored before removal.' }],
@@ -13054,6 +13060,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceFileCreateResult',
     declaration: 'export interface WorkspaceFileCreateResult extends WorkspaceFileStat {\n    readonly operation: \'create\';\n}',
+  },
+  {
+    name: 'WorkspaceFileCreateUntitledRequest',
+    declaration: 'export interface WorkspaceFileCreateUntitledRequest extends WorkspaceFileCreateRequest {\n    readonly directory: string;\n}',
+  },
+  {
+    name: 'WorkspaceFileCreateUntitledResult',
+    declaration: 'export interface WorkspaceFileCreateUntitledResult extends WorkspaceFileCreateResult {\n    readonly relativePath: string;\n}',
   },
   {
     name: 'WorkspaceFileDeleteRequest',

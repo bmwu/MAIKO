@@ -12,6 +12,10 @@ export const zh = {
   tree: '目录',
   tags: '标签',
   images: '图片',
+  newDraft: '新建文档',
+  createAtPath: '按路径创建 Markdown 文档',
+  untitled: '未命名',
+  draftStatus: '输入内容后创建',
   newDocument: '新建 Markdown 文档',
   newDocumentPath: '文档路径',
   newDocumentPlaceholder: '例如：工作/会议记录',
@@ -98,6 +102,7 @@ export type KnowledgeKey = keyof typeof zh
 /** English knowledge dictionary. */
 export const en = {
   panel: 'Knowledge', treeTitle: 'Knowledge files', knowledgeViews: 'Knowledge views', tree: 'Files', tags: 'Tags', images: 'Images',
+  newDraft: 'New document', createAtPath: 'Create Markdown at a path', untitled: 'Untitled', draftStatus: 'Created after you start typing',
   newDocument: 'New Markdown document', newDocumentPath: 'Document path', newDocumentPlaceholder: 'For example: work/meeting-notes',
   createDocument: 'Create', creating: 'Creating…', cancelCreate: 'Cancel',
   createInvalidPath: 'Enter a Markdown path inside the workspace. You may omit .md; absolute paths and .. are not allowed.',
@@ -140,6 +145,7 @@ export const en = {
 export const ja = {
   ...en, panel: 'ナレッジ', treeTitle: 'ナレッジファイル', noWorkspace: '現在のセッションにはワークスペースがありません。',
   knowledgeViews: 'ナレッジビュー', tree: 'ファイル', tags: 'タグ', images: '画像',
+  newDraft: '新しい文書', createAtPath: 'パスを指定して Markdown 文書を作成', untitled: '無題', draftStatus: '入力を始めると作成されます',
   newDocument: '新しい Markdown 文書', newDocumentPath: '文書のパス', newDocumentPlaceholder: '例：仕事/会議メモ',
   createDocument: '作成', creating: '作成中…', cancelCreate: 'キャンセル',
   createInvalidPath: 'ワークスペース内の Markdown パスを入力してください。.md は省略できます。絶対パスと .. は使用できません。',
@@ -179,6 +185,8 @@ export const ja = {
 export const es = {
   ...en, panel: 'Conocimiento', treeTitle: 'Archivos de conocimiento', noWorkspace: 'La sesión actual no tiene espacio de trabajo.',
   knowledgeViews: 'Vistas de conocimiento', tree: 'Archivos', tags: 'Etiquetas', images: 'Imágenes',
+  newDraft: 'Nuevo documento', createAtPath: 'Crear Markdown en una ruta', untitled: 'Sin título',
+  draftStatus: 'Se crea al empezar a escribir',
   newDocument: 'Nuevo documento Markdown', newDocumentPath: 'Ruta del documento', newDocumentPlaceholder: 'Por ejemplo: trabajo/notas-de-reunión',
   createDocument: 'Crear', creating: 'Creando…', cancelCreate: 'Cancelar',
   createInvalidPath: 'Introduce una ruta Markdown dentro del espacio de trabajo. Puedes omitir .md; no se permiten rutas absolutas ni ..',
@@ -218,6 +226,8 @@ export const es = {
 export const fr = {
   ...en, panel: 'Connaissances', treeTitle: 'Fichiers de connaissances', noWorkspace: 'La session actuelle ne possède aucun espace de travail.',
   knowledgeViews: 'Vues des connaissances', tree: 'Fichiers', tags: 'Étiquettes', images: 'Images',
+  newDraft: 'Nouveau document', createAtPath: 'Créer un document Markdown à un chemin', untitled: 'Sans titre',
+  draftStatus: 'Créé dès la saisie',
   newDocument: 'Nouveau document Markdown', newDocumentPath: 'Chemin du document', newDocumentPlaceholder: 'Par exemple : travail/notes-de-réunion',
   createDocument: 'Créer', creating: 'Création…', cancelCreate: 'Annuler',
   createInvalidPath: 'Saisissez un chemin Markdown dans l’espace de travail. Vous pouvez omettre .md ; les chemins absolus et .. sont interdits.',
@@ -257,6 +267,8 @@ export const fr = {
 export const de = {
   ...en, panel: 'Wissen', treeTitle: 'Wissensdateien', noWorkspace: 'Die aktuelle Sitzung hat keinen Arbeitsbereich.',
   knowledgeViews: 'Wissensansichten', tree: 'Dateien', tags: 'Tags', images: 'Bilder',
+  newDraft: 'Neues Dokument', createAtPath: 'Markdown an einem Pfad erstellen', untitled: 'Unbenannt',
+  draftStatus: 'Wird beim Tippen erstellt',
   newDocument: 'Neues Markdown-Dokument', newDocumentPath: 'Dokumentpfad', newDocumentPlaceholder: 'Zum Beispiel: arbeit/besprechungsnotizen',
   createDocument: 'Erstellen', creating: 'Wird erstellt…', cancelCreate: 'Abbrechen',
   createInvalidPath: 'Gib einen Markdown-Pfad innerhalb des Arbeitsbereichs ein. .md kann entfallen; absolute Pfade und .. sind nicht zulässig.',
@@ -296,6 +308,8 @@ export const de = {
 export const ru = {
   ...en, panel: 'Знания', treeTitle: 'Файлы знаний', noWorkspace: 'У текущего сеанса нет рабочего пространства.',
   knowledgeViews: 'Представления знаний', tree: 'Файлы', tags: 'Теги', images: 'Изображения',
+  newDraft: 'Новый документ', createAtPath: 'Создать Markdown по пути', untitled: 'Без названия',
+  draftStatus: 'Создаётся после начала ввода',
   newDocument: 'Новый документ Markdown', newDocumentPath: 'Путь к документу', newDocumentPlaceholder: 'Например: работа/заметки-встречи',
   createDocument: 'Создать', creating: 'Создание…', cancelCreate: 'Отмена',
   createInvalidPath: 'Введите путь Markdown внутри рабочего пространства. Расширение .md можно опустить; абсолютные пути и .. недопустимы.',
@@ -335,6 +349,8 @@ export const ru = {
 export const pt = {
   ...en, panel: 'Conhecimento', treeTitle: 'Arquivos de conhecimento', noWorkspace: 'A sessão atual não tem um espaço de trabalho.',
   knowledgeViews: 'Visualizações do conhecimento', tree: 'Arquivos', tags: 'Etiquetas', images: 'Imagens',
+  newDraft: 'Novo documento', createAtPath: 'Criar Markdown em um caminho', untitled: 'Sem título',
+  draftStatus: 'Criado ao começar a digitar',
   newDocument: 'Novo documento Markdown', newDocumentPath: 'Caminho do documento', newDocumentPlaceholder: 'Por exemplo: trabalho/notas-de-reunião',
   createDocument: 'Criar', creating: 'Criando…', cancelCreate: 'Cancelar',
   createInvalidPath: 'Insira um caminho Markdown dentro do espaço de trabalho. Você pode omitir .md; caminhos absolutos e .. não são permitidos.',

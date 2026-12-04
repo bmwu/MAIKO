@@ -73,6 +73,7 @@ function gatedWatch(gates: Readonly<Record<string, readonly PromiseWithResolvers
 function mount(files: KnowledgeTreeRemote, list = sessions(), wide = true, watch: WatchWorkspaceDirectory = readyWatch) {
   const knowledge = createSnapshotStore<KnowledgeState>({ tabs: [], activeId: undefined })
   const open = vi.fn()
+  const newDraft = vi.fn<KnowledgeInjected['newDraft']>()
   const create = vi.fn<KnowledgeInjected['create']>().mockResolvedValue(undefined)
   const move = vi.fn<KnowledgeInjected['move']>().mockResolvedValue(undefined)
   let tree: FileTreeInput | undefined
@@ -81,14 +82,30 @@ function mount(files: KnowledgeTreeRemote, list = sessions(), wide = true, watch
   ))
   const props = {
     wide, useSessions: <T,>(selector: (state: SessionListState) => T) => selector(list),
-    useSectionScroller: () => ({ bindScrollerRef: () => undefined }), useKnowledge, files, watch, open, create, move,
+    useSectionScroller: () => ({ bindScrollerRef: () => undefined }), useKnowledge, files, watch,
+    open, newDraft, create, move,
     renderFactorySlot: (_name: string, input: FileTreeInput) => { tree = input; return <div data-testid="tree" /> },
     t: makeTranslate(zh),
   } as KnowledgeContextProps
-  return { open, create, move, knowledge, get tree() { return tree }, view: render(<KnowledgeContext {...props} />) }
+  return { open, newDraft, create, move, knowledge, get tree() { return tree }, view: render(<KnowledgeContext {...props} />) }
 }
 
 describe('KnowledgeContext', () => {
+  it('opens an in-memory Untitled tab from the primary plus action and keeps path creation secondary', () => {
+    const files = { list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+      ok: true, value: { path: '', entries: [], truncated: false },
+    }) }
+    const h = mount(files)
+
+    fireEvent.click(screen.getByRole('button', { name: '新建文档' }))
+    expect(h.newDraft).toHaveBeenCalledExactlyOnceWith({ sessionId: SESSION, cwd: ROOT })
+    expect(h.create).not.toHaveBeenCalled()
+    expect(screen.queryByRole('textbox', { name: '文档路径' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '按路径创建 Markdown 文档' }))
+    expect(screen.getByRole('textbox', { name: '文档路径' })).toBeTruthy()
+  })
+
   it('refreshes watched root and expanded directories and releases a removed subtree', async () => {
     const rootReady = Promise.withResolvers<WatchEvent>()
     const rootChanged = Promise.withResolvers<WatchEvent>()
@@ -181,7 +198,7 @@ describe('KnowledgeContext', () => {
     })
     const h = mount({ list })
     await waitFor(() => { expect(h.tree?.entries).toHaveLength(1) })
-    fireEvent.click(screen.getByRole('button', { name: '新建 Markdown 文档' }))
+    fireEvent.click(screen.getByRole('button', { name: '按路径创建 Markdown 文档' }))
     const input = screen.getByRole('textbox', { name: '文档路径' })
     fireEvent.change(input, { target: { value: '../escape.md' } })
     fireEvent.click(screen.getByRole('button', { name: '创建' }))
@@ -207,15 +224,15 @@ describe('KnowledgeContext', () => {
       ok: true, value: { path: '', entries: [], truncated: false },
     }) }
     const h = mount(files)
-    fireEvent.click(screen.getByRole('button', { name: '新建 Markdown 文档' }))
+    fireEvent.click(screen.getByRole('button', { name: '按路径创建 Markdown 文档' }))
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(screen.queryByRole('textbox', { name: '文档路径' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '新建 Markdown 文档' }))
-    fireEvent.click(screen.getByRole('button', { name: '新建 Markdown 文档' }))
+    fireEvent.click(screen.getByRole('button', { name: '按路径创建 Markdown 文档' }))
+    fireEvent.click(screen.getByRole('button', { name: '按路径创建 Markdown 文档' }))
     expect(screen.queryByRole('textbox', { name: '文档路径' })).toBeNull()
 
     h.create.mockResolvedValueOnce({ code: 'workspace-file/write-failed', message: 'disk denied' })
-    fireEvent.click(screen.getByRole('button', { name: '新建 Markdown 文档' }))
+    fireEvent.click(screen.getByRole('button', { name: '按路径创建 Markdown 文档' }))
     fireEvent.change(screen.getByRole('textbox', { name: '文档路径' }), { target: { value: 'remote' } })
     fireEvent.click(screen.getByRole('button', { name: '创建' }))
     await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('disk denied') })
@@ -237,7 +254,7 @@ describe('KnowledgeContext', () => {
     const success = Promise.withResolvers<Awaited<ReturnType<KnowledgeInjected['create']>>>()
     const first = mount(files)
     first.create.mockImplementationOnce(() => success.promise)
-    fireEvent.click(screen.getByRole('button', { name: '新建 Markdown 文档' }))
+    fireEvent.click(screen.getByRole('button', { name: '按路径创建 Markdown 文档' }))
     fireEvent.change(screen.getByRole('textbox', { name: '文档路径' }), { target: { value: 'later' } })
     fireEvent.click(screen.getByRole('button', { name: '创建' }))
     await waitFor(() => { expect(screen.getByRole('button', { name: '正在创建…' }).hasAttribute('disabled')).toBe(true) })
@@ -250,7 +267,7 @@ describe('KnowledgeContext', () => {
     const failed = Promise.withResolvers<Awaited<ReturnType<KnowledgeInjected['create']>>>()
     const second = mount(files)
     second.create.mockImplementationOnce(() => failed.promise)
-    fireEvent.click(screen.getByRole('button', { name: '新建 Markdown 文档' }))
+    fireEvent.click(screen.getByRole('button', { name: '按路径创建 Markdown 文档' }))
     fireEvent.change(screen.getByRole('textbox', { name: '文档路径' }), { target: { value: 'failed' } })
     fireEvent.click(screen.getByRole('button', { name: '创建' }))
     second.view.unmount()

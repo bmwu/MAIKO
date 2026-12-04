@@ -1350,6 +1350,8 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   WorkspaceFileWriteResult: 'Host workspace file endpoint contract is owned by packages/api/workspace-files/README.md',
   WorkspaceFileCreateRequest: 'Host workspace file endpoint contract is owned by packages/api/workspace-files/README.md',
   WorkspaceFileCreateResult: 'Host workspace file endpoint contract is owned by packages/api/workspace-files/README.md',
+  WorkspaceFileCreateUntitledRequest: 'Host workspace file endpoint contract is owned by packages/api/workspace-files/README.md',
+  WorkspaceFileCreateUntitledResult: 'Host workspace file endpoint contract is owned by packages/api/workspace-files/README.md',
   WorkspaceFileDeleteRequest: 'Host workspace file endpoint contract is owned by packages/api/workspace-files/README.md',
   WorkspaceFileDeleteResult: 'Host workspace file endpoint contract is owned by packages/api/workspace-files/README.md',
   WorkspaceFileMoveRequest: 'Host workspace file endpoint contract is owned by packages/api/workspace-files/README.md',

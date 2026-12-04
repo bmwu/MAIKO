@@ -29,7 +29,7 @@ let root: string | undefined
 
 function isKnowledgeFace(value: Record<string, unknown>): value is Record<string, unknown> & KnowledgeInjected {
   return typeof value.open === 'function' && typeof value.select === 'function'
-    && typeof value.create === 'function'
+    && typeof value.newDraft === 'function' && typeof value.create === 'function'
     && typeof value.setMode === 'function' && typeof value.update === 'function' && typeof value.save === 'function'
     && typeof value.rename === 'function'
     && typeof value.move === 'function'
@@ -47,9 +47,20 @@ afterEach(async () => {
 describe('real Loader composition', () => {
   it('loads the Knowledge row and exposes visible Markdown edit, preview and guarded save paths', async () => {
     runtime = await SlotTestRuntime.create()
+    const materialized = Promise.withResolvers<{
+      ok: true
+      value: {
+        absolutePath: string
+        relativePath: string
+        version: string
+        bytes: number
+        operation: 'create'
+      }
+    }>()
     const workspaceFiles = {
       list: vi.fn(),
       createText: vi.fn(),
+      createUntitledText: vi.fn(() => materialized.promise),
       deleteText: vi.fn(),
       moveText: vi.fn(),
       readBytes: vi.fn(async () => ({ ok: true as const, value: {
@@ -57,8 +68,8 @@ describe('real Loader composition', () => {
         offset: 0, data: encoder.encode('# Guide\n'), eof: true,
       } })),
       renameText: vi.fn(),
-      writeText: vi.fn(async () => ({ ok: true as const, value: {
-        absolutePath: '/work/wiki/guide.md', version: 'v2', bytes: 10, operation: 'update' as const,
+      writeText: vi.fn(async (_session: SessionId, absolutePath: string) => ({ ok: true as const, value: {
+        absolutePath, version: 'v2', bytes: 10, operation: 'update' as const,
       } })),
     }
     runtime.remote.provideNamespaces({ workspaceFiles })
@@ -107,6 +118,24 @@ describe('real Loader composition', () => {
       SESSION, '/work/wiki/guide.md', { text: '# Changed\n\n**Draft**\n', version: 'v1' },
     )
     await runtime.flush()
+
+    act(() => { face.newDraft({ sessionId: SESSION, cwd: '/work/wiki' }) })
+    const draft = await view.view.findByRole<HTMLTextAreaElement>('textbox', { name: '编辑 未命名' })
+    fireEvent.change(draft, { target: { value: '# First edit' } })
+    fireEvent.change(draft, { target: { value: '# First edit\n\nTyped while creating' } })
+    expect(workspaceFiles.createUntitledText).toHaveBeenCalledExactlyOnceWith(
+      SESSION, { directory: '', text: '# First edit' }, expect.any(AbortSignal),
+    )
+    materialized.resolve({ ok: true, value: {
+      absolutePath: '/work/wiki/Untitled 2026-12-04 09-07-05.md',
+      relativePath: 'Untitled 2026-12-04 09-07-05.md', version: 'draft-v1', bytes: 12, operation: 'create',
+    } })
+    await runtime.flush()
+    expect(workspaceFiles.writeText).toHaveBeenLastCalledWith(
+      SESSION, '/work/wiki/Untitled 2026-12-04 09-07-05.md',
+      { text: '# First edit\n\nTyped while creating', version: 'draft-v1' },
+    )
+    expect(await view.view.findByRole('textbox', { name: '编辑 Untitled 2026-12-04 09-07-05.md' })).toBeTruthy()
 
     const pluginEntry = [...runtime.ctx.loader.entries()].find(item => item.options.name === PACKAGE)!
     await pluginEntry.fiber!.dispose()

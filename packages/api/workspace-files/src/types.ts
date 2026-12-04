@@ -78,6 +78,12 @@ export interface WorkspaceFileCreateRequest {
   readonly text: string
 }
 
+/** First-edit materialization of an auto-named Markdown document. */
+export interface WorkspaceFileCreateUntitledRequest extends WorkspaceFileCreateRequest {
+  /** Existing workspace-relative parent directory; empty selects the workspace root. */
+  readonly directory: string
+}
+
 /** Permanent removal guarded by the version observed when the editor loaded the file. */
 export interface WorkspaceFileDeleteRequest {
   /** Opaque version returned by `read` or `stat`; a different current version refuses the removal. */
@@ -104,6 +110,12 @@ export interface WorkspaceFileMoveRequest {
 export interface WorkspaceFileCreateResult extends WorkspaceFileStat {
   /** Guarded creation publishes only when no entry already owns the path. */
   readonly operation: 'create'
+}
+
+/** Auto-named Markdown document published after the first real edit. */
+export interface WorkspaceFileCreateUntitledResult extends WorkspaceFileCreateResult {
+  /** Generated workspace-relative Markdown path. */
+  readonly relativePath: string
 }
 
 /** Metadata of a file after a successful guarded replacement. */

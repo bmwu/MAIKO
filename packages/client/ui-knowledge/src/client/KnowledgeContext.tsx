@@ -59,7 +59,7 @@ function formatBytes(bytes: number | undefined): string {
 
 /** Knowledge tree with lazy directory reads and current-tab highlighting. */
 export function KnowledgeContext({
-  wide, useSessions, useSectionScroller, useKnowledge, files, watch, open, create, move, renderFactorySlot, t,
+  wide, useSessions, useSectionScroller, useKnowledge, files, watch, open, newDraft, create, move, renderFactorySlot, t,
 }: KnowledgeContextProps): ReactNode {
   const sessionId = useSessions(sessions => Object.values(sessions.byId)
     .find(candidate => (candidate.retainedBy.mainView ?? 0) > 0)?.id)
@@ -431,9 +431,15 @@ export function KnowledgeContext({
             aria-selected={section === view} className={`${css.sectionTab} ${section === view ? css.sectionTabActive : ''}`}
             onClick={() => { setSection(view); setSelectedTag(undefined); setSelectedImagePath(undefined) }}>{t(view)}</button>)}
         </span>
-        {section === 'tree' && sessionId !== undefined && cwd !== undefined && <button type="button" className={css.createToggle}
-          aria-label={t('newDocument')} aria-expanded={createVisible}
-          onClick={() => { setCreateVisible(value => !value); setCreateFailure(undefined) }}>＋</button>}
+        {section === 'tree' && sessionId !== undefined && cwd !== undefined && <span className={css.createButtons}>
+          <button type="button" className={css.createToggle} aria-label={t('newDraft')}
+            onClick={() => {
+              newDraft({ sessionId, cwd })
+              setCreateVisible(false); setCreatePath(''); setCreateFailure(undefined)
+            }}>＋</button>
+          <button type="button" className={css.createToggle} aria-label={t('createAtPath')} aria-expanded={createVisible}
+            onClick={() => { setCreateVisible(value => !value); setCreateFailure(undefined) }}>…</button>
+        </span>}
       </header>
       {createVisible && section === 'tree' && <form className={css.createForm} onSubmit={submitCreate}>
         <label className={css.createLabel} htmlFor="knowledge-create-path">{t('newDocumentPath')}</label>

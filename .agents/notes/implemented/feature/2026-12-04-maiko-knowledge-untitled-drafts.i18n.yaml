@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-04-maiko-knowledge-untitled-drafts.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-maiko-knowledge-untitled-drafts.md
+/agent-note-knowledge-materializes-untitled-drafts-on-first-edit:
+  en: d7101d769e7fbefe
+  zh: aaec34e5a87b3d1e
+/agent-note-knowledge-materializes-untitled-drafts-on-first-edit/problem:
+  en: 55ae8cb0013cc25b
+  zh: c5ce301550624041
+/agent-note-knowledge-materializes-untitled-drafts-on-first-edit/decision:
+  en: 76d4b901663fc9b1
+  zh: 78c56aab70f88ba8
+/agent-note-knowledge-materializes-untitled-drafts-on-first-edit/source-confirmation:
+  en: c2b6d4f45b1c83b3
+  zh: 0e4732af169b0aa5
+/agent-note-knowledge-materializes-untitled-drafts-on-first-edit/verification:
+  en: aec27828b72fbef4
+  zh: 6c3531e7ef2f3753
+/agent-note-knowledge-materializes-untitled-drafts-on-first-edit/alternatives-considered:
+  en: d3a2fe033cda1433
+  zh: c910c269eef3ea14
+/agent-note-knowledge-materializes-untitled-drafts-on-first-edit/consequences:
+  en: 53d948a1164bc2a9
+  zh: c1a5b027de769a50

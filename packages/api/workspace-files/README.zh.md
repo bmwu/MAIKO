@@ -1,5 +1,5 @@
 ---
-description: "面向 Web GUI 的工作区文件服务：有界文件读取、受保护的文本新建、替换、重命名、跨目录移动与永久删除、按目标监听文件系统变化，以及工作区根内的目录列举和搜索。"
+description: "面向 Web GUI 的工作区文件服务：有界文件读取、受保护的精确路径与自动命名文本新建、替换、重命名、跨目录移动与永久删除、按目标监听文件系统变化，以及工作区根内的目录列举和搜索。"
 kind: "package-reference"
 ---
 
@@ -32,6 +32,7 @@ kind: "package-reference"
 | `stat(path)` | `WorkspaceFileStat { absolutePath, version, bytes? }` | 一个普通文件的身份、版本与大小，不含内容 |
 | `read(path, { offset?, limit? })` | `WorkspaceFileText` = stat + `{ offset, text, lines, eof }` | UTF-8 文本文件的一个行窗口；`lines` 计行数，使单个空行与越过文件末尾的页可区分 |
 | `createText(path, { text })` | `WorkspaceFileCreateResult` = stat + `{ operation: 'create' }` | 仅在路径不存在时原子新建工作区内 UTF-8 文件 |
+| `createUntitledText({ directory, text })` | `WorkspaceFileCreateUntitledResult` = 创建结果 + `{ relativePath }` | 在已有工作区目录中创建自动命名的 Markdown 文件，且不覆盖并发创建者 |
 | `writeText(path, { text, version })` | `WorkspaceFileWriteResult` = stat + `{ operation: 'update' }` | 仅当观察到的版本仍为当前版本时，原子替换工作区内已存在的文本文件 |
 | `renameText(path, { name, version })` | `WorkspaceFileRenameResult` = stat + `{ operation: 'rename', previousAbsolutePath }` | 仅当同目录目标不存在时，重命名已观察的普通文件 |
 | `moveText(path, { directory, version? })` | `WorkspaceFileMoveResult` = stat + `{ operation: 'move', previousAbsolutePath }` | 保留文件名，把普通文件移动到工作区内已存在的目录 |
@@ -60,6 +61,8 @@ kind: "package-reference"
 `writeText(path, { text, version })` 通过带 `replaceIfVersion` 的 `ctx.fs.writeText` 替换完整 UTF-8 文件。`version` 是 `read` 或 `stat` 返回的不透明标记；文件在发布前发生变化时，调用以 `workspace-file/stale-version` 失败，并保留较新的内容。替换文本不得超过 `maxFileBytes`。端点不会创建文件、跟随末端符号链接、写入目录或写入解析到 Session 工作区外的目标。它使用以该工作区为根的 `workspace-write` 策略，仅在原子发布成功后返回新版本和 UTF-8 字节数。
 
 ### 受保护的文本新建
+
+`createUntitledText({ directory, text })` 由 Host 负责命名。它按 Host 本地时间生成 `Untitled YYYY-MM-DD HH-mm-ss.md`，名称被占用时依次尝试 `(2)`、`(3)` 等数字后缀。目标必须是已有的工作区相对目录、解析后仍位于 Session 工作区内，且末端不能是链接。每个候选都沿用 `createText` 的 `createIfAbsent` 发布，因此并发调用仍能得到唯一名称；内容与完整文件字节上限也完全相同。
 
 `createText(path, { text })` 通过带 `createIfAbsent` 的 `ctx.fs.writeText` 发布完整 UTF-8 文件。已有文件、目录或链接，以及初次缺失检查后抢先成功的并发创建者，都会以 `workspace-file/already-exists` 拒绝且保持原内容。请求路径与解析后的每级祖先必须留在 Session 工作区内；文件系统后端可以补齐缺失的父目录。初始文本不得超过 `maxFileBytes`。调用沿用替换操作的 `workspace-write` 策略，仅在原子发布成功后返回规范路径、新版本与字节数。
 

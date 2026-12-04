@@ -55,6 +55,8 @@ import type {
   WorkspaceFileText,
   WorkspaceFileCreateRequest,
   WorkspaceFileCreateResult,
+  WorkspaceFileCreateUntitledRequest,
+  WorkspaceFileCreateUntitledResult,
   WorkspaceFileDeleteRequest,
   WorkspaceFileDeleteResult,
   WorkspaceFileMoveRequest,
@@ -67,6 +69,11 @@ import type {
 } from './types.ts'
 
 export type * from './types.ts'
+
+function untitledTimestamp(now: Date): string {
+  const part = (value: number): string => value.toString().padStart(2, '0')
+  return `${now.getFullYear()}-${part(now.getMonth() + 1)}-${part(now.getDate())} ${part(now.getHours())}-${part(now.getMinutes())}-${part(now.getSeconds())}`
+}
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -473,6 +480,58 @@ export class WorkspaceFiles extends TypertRemoteService {
         throw new RemoteError('workspace-file/not-found', `could not create at "${path}"`, { path }, { cause })
       }
       throw new RemoteError('workspace-file/write-failed', `could not create "${path}"`, { path }, { cause })
+    }
+  }
+
+  /**
+   * Materialize a first-edit Markdown draft with a Host-generated collision-safe name.
+   * No file exists before this method is called. The destination directory must already
+   * exist inside the Session workspace; concurrent calls use create-if-absent publication
+   * and advance to a numeric suffix rather than replacing one another.
+   * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+   * @param request - existing destination directory and complete first-edit text.
+   * @param signal - caller cancellation, honored before atomic publication.
+   * @returns metadata and the generated workspace-relative Markdown path.
+   */
+  @Remote
+  async createUntitledText(
+    workspaceFileScope: WorkspaceFileScope,
+    request: WorkspaceFileCreateUntitledRequest,
+    signal: AbortSignal,
+  ): Promise<WorkspaceFileCreateUntitledResult> {
+    const directory = request.directory
+    const segments = directory.split('/')
+    if (directory.includes('\\') || directory.includes('\u0000') || directory.startsWith('/')
+      || (directory.length > 0 && segments.some(segment => segment.length === 0 || segment === '.' || segment === '..'))) {
+      throw new RemoteError('gateway/bad-request', 'directory must be a workspace-relative directory', {})
+    }
+    const { workspaceRoot } = workspaceFileScope
+    const root = await this.ctx.fs.resolve(workspaceRoot, { signal })
+    const directoryPath = directory.length === 0 ? workspaceRoot : directory
+    const entry = await this.ctx.fs.lstat(directoryPath, { cwd: workspaceRoot }, signal)
+    if (entry === undefined) {
+      throw new RemoteError('workspace-file/not-found', `no entry at "${directory}"`, { path: directory })
+    }
+    if (entry.type !== 'directory') {
+      throw new RemoteError('workspace-file/not-directory', `"${directory}" is a ${entry.type}`, { path: directory, kind: entry.type })
+    }
+    const resolvedDirectory = await this.ctx.fs.resolve(directoryPath, { cwd: workspaceRoot, signal })
+    if (!this.ctx.fs.contains(root, resolvedDirectory)) {
+      throw new RemoteError('workspace-file/outside-workspace', `"${directory}" is outside the workspace`, { path: directory })
+    }
+
+    const base = `Untitled ${untitledTimestamp(new Date())}`
+    for (let sequence = 1; ; sequence += 1) {
+      signal.throwIfAborted()
+      const name = sequence === 1 ? `${base}.md` : `${base} (${sequence}).md`
+      const relativePath = directory.length === 0 ? name : posix.join(directory, name)
+      try {
+        const created = await this.createText(workspaceFileScope, relativePath, { text: request.text }, signal)
+        return { ...created, relativePath }
+      } catch (error: unknown) {
+        if (error instanceof RemoteError && error.code === 'workspace-file/already-exists') continue
+        throw error
+      }
     }
   }
 

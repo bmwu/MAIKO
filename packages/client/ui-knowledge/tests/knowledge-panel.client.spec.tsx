@@ -50,6 +50,25 @@ function mount(initial: KnowledgeState) {
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 describe('KnowledgePanel', () => {
+  it('renders an Untitled draft in edit mode without file-only actions and confirms dirty close', () => {
+    const draft = { ...tab('draft', '', '', 'draft'), path: '', absolutePath: '/work', title: 'Untitled', version: undefined }
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const h = mount({ tabs: [draft], activeId: draft.id })
+
+    expect(screen.getByRole('tab', { name: '未命名' })).toBeTruthy()
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '编辑 未命名' }).value).toBe('')
+    expect(screen.getByText('输入内容后创建')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '重命名' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '删除' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '预览' })).toBeNull()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '保存' }).disabled).toBe(true)
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '# First' } })
+    fireEvent.click(screen.getByRole('button', { name: '关闭 未命名' }))
+    expect(confirm).toHaveBeenCalledWith('“未命名”还有未保存的修改，确定关闭吗？')
+    expect(h.close).toHaveBeenCalledWith('draft')
+  })
+
   it('starts in edit mode, switches tabs, edits, saves from the button and Command/Ctrl+S', () => {
     const h = mount({ tabs: [tab('one', '# One'), tab('two', '# Two')], activeId: 'one' })
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '编辑 one.md' }).value).toBe('# One')

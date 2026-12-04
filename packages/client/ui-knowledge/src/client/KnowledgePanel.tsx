@@ -15,6 +15,10 @@ export type KnowledgePanelProps = PropsRuntime<'main'> & InjectFace<KnowledgeInj
 
 function dirty(tab: KnowledgeTab): boolean { return tab.text !== tab.savedText }
 
+function displayTitle(tab: KnowledgeTab, t: KnowledgePanelProps['t']): string {
+  return tab.phase === 'draft' ? t('untitled') : tab.title
+}
+
 function renameBase(title: string): string { return title.replace(/\.(?:md|markdown)$/iu, '') }
 
 function renameFailureText(failure: KnowledgeFailure, t: KnowledgePanelProps['t']): string {
@@ -97,7 +101,7 @@ export function KnowledgePanel({
     renameSubmitting.current = false
   }
   const beginRename = (tab: KnowledgeTab): void => {
-    if (tab.saving || tab.renaming || tab.moving || tab.deleting) return
+    if (tab.phase !== 'ready' || tab.saving || tab.renaming || tab.moving || tab.deleting) return
     setRenameId(tab.id)
     setRenameValue(renameBase(tab.title))
     setRenameInputFailure(undefined)
@@ -130,7 +134,7 @@ export function KnowledgePanel({
   }
   const closeTab = (event: MouseEvent<HTMLButtonElement>, tab: KnowledgeTab): void => {
     event.stopPropagation()
-    if (dirty(tab) && !window.confirm(t('discardConfirm', { title: tab.title }))) return
+    if (dirty(tab) && !window.confirm(t('discardConfirm', { title: displayTitle(tab, t) }))) return
     close(tab.id)
   }
   const shortcut = (event: KeyboardEvent<HTMLTextAreaElement>, tab: KnowledgeTab): void => {
@@ -145,17 +149,17 @@ export function KnowledgePanel({
         {state.tabs.map(tab => <div key={tab.id} className={css.tab}>
           <button type="button" role="tab" aria-selected={tab.id === state.activeId}
             className={css.tabAction} onClick={() => { cancelRename(); select(tab.id) }}>
-            <span className={css.tabTitle}>{tab.title}</span>
+            <span className={css.tabTitle}>{displayTitle(tab, t)}</span>
             {dirty(tab) && <span className={css.dirty} aria-label={t('unsaved')}>●</span>}
           </button>
-          <button type="button" className={css.close} aria-label={t('closeTab', { title: tab.title })}
+          <button type="button" className={css.close} aria-label={t('closeTab', { title: displayTitle(tab, t) })}
             disabled={tab.moving || tab.deleting}
             onClick={(event) => { closeTab(event, tab) }}><IconCloseOutlineRegular size={13} /></button>
         </div>)}
       </div>}
       {active === undefined ? <section className={css.empty}>
         <h1>{t('emptyTitle')}</h1><p>{t('emptyDescription')}</p>
-      </section> : <section className={css.document} aria-label={active.title}>
+      </section> : <section className={css.document} aria-label={displayTitle(active, t)}>
         {active.phase === 'loading' ? <div className={css.loading}>{t('loading')}</div>
           : active.phase === 'failed' ? <div className={css.failure} role="alert">
             <span>{t('readFailed', { message: active.failure?.message ?? '' })}</span>
@@ -172,21 +176,24 @@ export function KnowledgePanel({
                     if (event.key === 'Escape') { event.preventDefault(); cancelRename() }
                   }} />
                 {renameInputFailure !== undefined && <span className={css.renameError} role="alert">{renameInputFailure}</span>}
-              </span> : <span className={css.path} title={active.absolutePath}
-                onDoubleClick={() => { beginRename(active) }}>{active.path}</span>}
-              <button type="button" className={css.renameAction} disabled={active.saving || active.renaming || active.moving || active.deleting}
-                onClick={() => { beginRename(active) }}>{t('rename')}</button>
-              <button type="button" className={css.deleteAction}
+              </span> : <span className={css.path} title={active.phase === 'draft' ? undefined : active.absolutePath}
+                onDoubleClick={() => { beginRename(active) }}>
+                {active.phase === 'draft' ? displayTitle(active, t) : active.path}
+              </span>}
+              {active.phase === 'ready' && <button type="button" className={css.renameAction}
+                disabled={active.saving || active.renaming || active.moving || active.deleting}
+                onClick={() => { beginRename(active) }}>{t('rename')}</button>}
+              {active.phase === 'ready' && <button type="button" className={css.deleteAction}
                 disabled={active.saving || active.renaming || active.moving || active.deleting || editingName}
-                onClick={() => { beginDelete(active) }}>{t('deleteDocument')}</button>
-              <span className={css.modes} role="group" aria-label={t('mode')}>
+                onClick={() => { beginDelete(active) }}>{t('deleteDocument')}</button>}
+              {active.phase === 'ready' && <span className={css.modes} role="group" aria-label={t('mode')}>
                 {(['edit', 'preview'] as const).map(mode => <button key={mode} type="button"
                   className={`${css.mode} ${active.mode === mode ? css.modeActive : ''}`}
                   disabled={active.renaming || active.moving || active.deleting} aria-pressed={active.mode === mode}
                   onClick={() => { setMode(active.id, mode) }}>
                   {t(mode)}
                 </button>)}
-              </span>
+              </span>}
               <span className={active.saveFailure === undefined && active.renameFailure === undefined
                 && active.moveFailure === undefined && active.deleteFailure === undefined
                 ? css.status : `${css.status} ${css.errorStatus}`}
@@ -196,20 +203,21 @@ export function KnowledgePanel({
                 {active.deleting ? t('deleting') : active.deleteFailure !== undefined ? deleteFailureText(active.deleteFailure, t)
                   : active.moving ? t('moving') : active.moveFailure !== undefined ? moveFailureText(active.moveFailure, t)
                     : active.renaming ? t('renaming') : active.renameFailure !== undefined ? renameFailureText(active.renameFailure, t)
-                      : active.saving ? t('saving') : active.saveFailure?.code === 'workspace-file/stale-version' ? t('stale')
-                        : active.saveFailure !== undefined ? t('writeFailed', { message: active.saveFailure.message })
-                          : dirty(active) ? t('unsaved') : t('saved')}
+                      : active.saving ? t(active.phase === 'draft' ? 'creating' : 'saving')
+                        : active.saveFailure?.code === 'workspace-file/stale-version' ? t('stale')
+                          : active.saveFailure !== undefined ? t('writeFailed', { message: active.saveFailure.message })
+                            : active.phase === 'draft' ? t('draftStatus') : dirty(active) ? t('unsaved') : t('saved')}
               </span>
               <Button className={css.save} variant="primary" size="sm"
                 disabled={!dirty(active) || active.saving || active.renaming || active.moving || active.deleting}
                 onClick={() => { save(active.id) }}>
-                {active.saving ? t('saving') : t('save')}
+                {active.saving ? t(active.phase === 'draft' ? 'creating' : 'saving') : t('save')}
               </Button>
             </div>
             {active.mode === 'edit'
               ? <textarea autoFocus className={css.editor} value={active.text}
                 disabled={active.renaming || active.moving || active.deleting}
-                aria-label={t('editorLabel', { title: active.title })}
+                aria-label={t('editorLabel', { title: displayTitle(active, t) })}
                 spellCheck={false} onKeyDown={(event) => { shortcut(event, active) }}
                 onChange={(event) => { update(active.id, event.target.value) }} />
               : <KnowledgePreview tab={active} t={t} />}

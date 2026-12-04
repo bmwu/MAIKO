@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/api/workspace-files/README.md
 /:
-  en: 5112a0de3dd68a60
-  zh: acf59b0702035d9c
+  en: 3b5bdbd2e011f7d1
+  zh: 0ffd96c2e4efdc58
 /deepseek-ai-dsh-api-workspace-files:
   en: d2885c72d12d9924
   zh: e111f03d02383229
@@ -15,8 +15,8 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-api-workspace-files/use-this-package:
-  en: 0c2c966f169cfecd
-  zh: a5d7fa8a22884948
+  en: 6ed06c742bfdf246
+  zh: 54e5f27bb22dc5a7
 /deepseek-ai-dsh-api-workspace-files/use-this-package/addressing-and-paths:
   en: e2ab7e6bde3248ea
   zh: db6c80b29d9dd770
@@ -30,8 +30,8 @@
   en: b2bb0568a29b4d1e
   zh: bf6fb3ce2b6b040e
 /deepseek-ai-dsh-api-workspace-files/use-this-package/guarded-text-creation:
-  en: 9e89f8770b56e4e5
-  zh: e5642a381c2ce9f8
+  en: c5618da9736ebe73
+  zh: 0570ccab1c46488c
 /deepseek-ai-dsh-api-workspace-files/use-this-package/guarded-text-deletion:
   en: a59ee97725251ab2
   zh: 8bb6f0e296b46ea2

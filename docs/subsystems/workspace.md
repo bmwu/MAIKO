@@ -516,6 +516,18 @@ scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope 
 @Remote async createText( workspaceFileScope: WorkspaceFileScope, path: string, request: WorkspaceFileCreateRequest, signal: AbortSignal, ): Promise<WorkspaceFileCreateResult>
 
 /**
+ * Materialize a first-edit Markdown draft with a Host-generated collision-safe name.
+ * No file exists before this method is called. The destination directory must already
+ * exist inside the Session workspace; concurrent calls use create-if-absent publication
+ * and advance to a numeric suffix rather than replacing one another.
+ * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+ * @param request - existing destination directory and complete first-edit text.
+ * @param signal - caller cancellation, honored before atomic publication.
+ * @returns metadata and the generated workspace-relative Markdown path.
+ */
+@Remote async createUntitledText( workspaceFileScope: WorkspaceFileScope, request: WorkspaceFileCreateUntitledRequest, signal: AbortSignal, ): Promise<WorkspaceFileCreateUntitledResult>
+
+/**
  * Permanently remove one observed regular workspace file.
  * The target must remain inside the Session workspace and carry the version
  * the caller observed. Final links, directories, missing files and stale

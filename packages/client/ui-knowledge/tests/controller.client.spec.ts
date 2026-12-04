@@ -24,6 +24,10 @@ function createValue(path: string, version = 'v1') {
   return { absolutePath: `${ROOT}/${path}`, version, bytes: 0, operation: 'create' as const }
 }
 
+function createUntitledValue(path = 'Untitled 2026-12-04 09-07-05.md', version = 'v1') {
+  return { ...createValue(path, version), relativePath: path }
+}
+
 function deleteValue(path = 'guide.md') {
   return { absolutePath: `${ROOT}/${path}`, operation: 'delete' as const }
 }
@@ -45,6 +49,7 @@ function moveValue(path: string, version = 'v2') {
 function remote(overrides: Partial<KnowledgeFilesRemote> = {}): KnowledgeFilesRemote {
   return {
     createText: vi.fn(async () => ({ ok: true as const, value: createValue('new.md') })),
+    createUntitledText: vi.fn(async () => ({ ok: true as const, value: createUntitledValue() })),
     deleteText: vi.fn(async () => ({ ok: true as const, value: deleteValue() })),
     moveText: vi.fn(async () => ({ ok: true as const, value: moveValue('archive/guide.md') })),
     readBytes: vi.fn(async () => ({ ok: true as const, value: readValue('# Guide\n') })),
@@ -57,6 +62,120 @@ function remote(overrides: Partial<KnowledgeFilesRemote> = {}): KnowledgeFilesRe
 async function settle(): Promise<void> { await Promise.resolve(); await Promise.resolve() }
 
 describe('KnowledgeController', () => {
+  it('opens independent empty Untitled tabs in memory without creating workspace files', () => {
+    const files = remote()
+    const controller = new KnowledgeController(files)
+
+    controller.newDraft({ sessionId: SESSION, cwd: ROOT })
+    controller.newDraft({ sessionId: SESSION, cwd: ROOT })
+
+    expect(files.createUntitledText).not.toHaveBeenCalled()
+    expect(controller.state.getSnapshot()).toMatchObject({
+      tabs: [
+        { path: '', title: 'Untitled', mode: 'edit', phase: 'draft', text: '', savedText: '', saving: false },
+        { path: '', title: 'Untitled', mode: 'edit', phase: 'draft', text: '', savedText: '', saving: false },
+      ],
+    })
+    expect(new Set(controller.state.getSnapshot().tabs.map(tab => tab.id)).size).toBe(2)
+  })
+
+  it('materializes on first nonempty edit and saves text typed while the create request is pending', async () => {
+    const materialized = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['createUntitledText']>>>()
+    const createUntitledText = vi.fn<KnowledgeFilesRemote['createUntitledText']>(() => materialized.promise)
+    const files = remote({ createUntitledText })
+    const controller = new KnowledgeController(files)
+    controller.newDraft({ sessionId: SESSION, cwd: ROOT })
+    const draftId = controller.state.getSnapshot().activeId!
+
+    controller.save(draftId)
+    controller.setMode(draftId, 'preview')
+    expect(createUntitledText).not.toHaveBeenCalled()
+    expect(controller.state.getSnapshot().tabs[0]?.mode).toBe('edit')
+    controller.update(draftId, '# First')
+    controller.update(draftId, '# First\n\nMore')
+    controller.save(draftId)
+    expect(createUntitledText).toHaveBeenCalledExactlyOnceWith(
+      SESSION, { directory: '', text: '# First' }, expect.any(AbortSignal),
+    )
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({ phase: 'draft', saving: true, text: '# First\n\nMore' })
+
+    materialized.resolve({ ok: true, value: createUntitledValue() })
+    await settle()
+    const actualId = knowledgeTabId(SESSION, `${ROOT}/Untitled 2026-12-04 09-07-05.md`)
+    expect(files.writeText).toHaveBeenCalledWith(
+      SESSION, `${ROOT}/Untitled 2026-12-04 09-07-05.md`, { text: '# First\n\nMore', version: 'v1' },
+    )
+    expect(controller.state.getSnapshot()).toMatchObject({
+      activeId: actualId,
+      tabs: [{
+        id: actualId, path: 'Untitled 2026-12-04 09-07-05.md', title: 'Untitled 2026-12-04 09-07-05.md',
+        phase: 'ready', text: '# First\n\nMore', savedText: '# First\n\nMore', version: 'v2', saving: false,
+      }],
+    })
+  })
+
+  it('keeps a failed materialization as a retryable draft and cancels draft requests on close or disposal', async () => {
+    const closedLate = Promise.withResolvers<Awaited<ReturnType<KnowledgeFilesRemote['createUntitledText']>>>()
+    const createUntitledText = vi.fn<KnowledgeFilesRemote['createUntitledText']>()
+      .mockResolvedValueOnce({
+        ok: false,
+        error: new RemoteError('workspace-file/write-failed', 'disk full', { path: 'Untitled.md' }),
+      })
+      .mockRejectedValueOnce(new Error('carrier closed'))
+      .mockImplementationOnce(() => closedLate.promise)
+      .mockImplementation((_session, _request, signal) => new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => { reject(new Error('aborted')) }, { once: true })
+      }))
+    const controller = new KnowledgeController(remote({ createUntitledText }))
+    controller.newDraft({ sessionId: SESSION, cwd: ROOT })
+    let id = controller.state.getSnapshot().activeId!
+    controller.update(id, 'one')
+    await settle()
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({
+      phase: 'draft', saving: false, saveFailure: { code: 'workspace-file/write-failed', message: 'disk full' },
+    })
+    controller.save(id)
+    await settle()
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({
+      phase: 'draft', saving: false, saveFailure: { code: 'unexpected', message: 'carrier closed' },
+    })
+
+    controller.update(id, 'three')
+    const closeSignal = createUntitledText.mock.calls[2]?.[2]
+    controller.close(id)
+    expect(closeSignal?.aborted).toBe(true)
+    expect(controller.state.getSnapshot().tabs).toHaveLength(0)
+    closedLate.resolve({ ok: true, value: createUntitledValue() })
+    await settle()
+    expect(controller.state.getSnapshot().tabs).toHaveLength(0)
+
+    controller.newDraft({ sessionId: SESSION, cwd: ROOT })
+    id = controller.state.getSnapshot().activeId!
+    controller.update(id, 'four')
+    const disposeSignal = createUntitledText.mock.calls[3]?.[2]
+    controller.dispose()
+    expect(disposeSignal?.aborted).toBe(true)
+    await settle()
+  })
+
+  it('materializes an inactive unchanged draft without stealing focus or issuing a delta save', async () => {
+    const files = remote()
+    const controller = new KnowledgeController(files)
+    controller.newDraft({ sessionId: SESSION, cwd: ROOT })
+    const first = controller.state.getSnapshot().activeId!
+    controller.update(first, 'complete first edit')
+    controller.newDraft({ sessionId: SESSION, cwd: ROOT })
+    const second = controller.state.getSnapshot().activeId!
+
+    await settle()
+
+    expect(controller.state.getSnapshot().activeId).toBe(second)
+    expect(controller.state.getSnapshot().tabs[0]).toMatchObject({
+      phase: 'ready', text: 'complete first edit', savedText: 'complete first edit', saving: false,
+    })
+    expect(files.writeText).not.toHaveBeenCalled()
+  })
+
   it('creates a collision-safe Markdown file as a ready edit tab without reading it back', async () => {
     const files = remote()
     const controller = new KnowledgeController(files)
