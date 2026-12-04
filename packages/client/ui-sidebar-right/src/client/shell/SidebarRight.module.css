@@ -102,6 +102,11 @@
   --dsh-dockkit-dock-layer: 40;
   position: fixed;
   left: 0;
+  /* The Workbench tools column now precedes the Conversation column in paint
+     order. Put the fullscreen surface itself on the dock layer so the later
+     Conversation sibling cannot cover it; child pane z-indices alone cannot
+     escape the tools column's Grid painting order. */
+  z-index: 40;
 }
 
 /* Dockkit owns its pane exclusions and marked strip rows. Electron composes
