@@ -157,9 +157,14 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'workspace/unarchiveSession': 'owner-only', // owner unarchives a Session
   'workspace/unpinSession': 'owner-only', // owner unpins a Session
   'workspaceFiles/changes': 'owner-only', // owner Workspace file access
+  'workspaceFiles/createText': 'owner-only', // owner-only creation mutates the source Workspace
+  'workspaceFiles/createUntitledText': 'owner-only', // owner-only draft creation mutates the source Workspace
+  'workspaceFiles/deleteText': 'owner-only', // owner-only deletion mutates the source Workspace
   'workspaceFiles/list': 'owner-only', // owner Workspace file access'
+  'workspaceFiles/moveText': 'owner-only', // owner-only move mutates the source Workspace
   'workspaceFiles/read': 'owner-only', // absolute paths reach files outside the Workspace, so no share offers it
   'workspaceFiles/readBytes': 'owner-only', // absolute paths reach files outside the Workspace, so no share offers it
+  'workspaceFiles/renameText': 'owner-only', // owner-only rename mutates the source Workspace
   'workspaceFiles/search': 'owner-only', // owner Workspace file access
   'workspaceFiles/stat': 'owner-only', // absolute paths reach files outside the Workspace, so no share offers it
   'workspaceFiles/writeText': 'owner-only', // owner-only guarded replacement still mutates the source Workspace

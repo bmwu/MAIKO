@@ -33,6 +33,14 @@ describe('owner-only namespaces', () => {
     const workspaceFiles = Object.entries(VIEWER_ENDPOINT_CLASSES)
       .filter(([endpoint]) => endpoint.startsWith('workspaceFiles/'))
     expect(workspaceFiles).not.toHaveLength(0)
+    expect(Object.fromEntries(workspaceFiles)).toMatchObject({
+      'workspaceFiles/createText': 'owner-only',
+      'workspaceFiles/createUntitledText': 'owner-only',
+      'workspaceFiles/deleteText': 'owner-only',
+      'workspaceFiles/moveText': 'owner-only',
+      'workspaceFiles/renameText': 'owner-only',
+      'workspaceFiles/writeText': 'owner-only',
+    })
     for (const [endpoint, classOf] of workspaceFiles) expect(classOf, endpoint).toBe('owner-only')
   })
 
