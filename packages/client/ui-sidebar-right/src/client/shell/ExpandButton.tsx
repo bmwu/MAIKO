@@ -5,9 +5,8 @@
  * column so that a collapsed Sidebar costs the conversation nothing — no rail,
  * no width, and the transcript's scrollbar stays at the column's edge. The
  * corner seat is its own, past the utilities' edge, so the button never overlaps
- * the More launcher. While the document panel is open, its own strip carries
- * the Conversation display-mode control before Split; this header control only
- * reopens a closed panel. On mobile devices,
+ * the More launcher. While the document panel is open it collapses Conversation;
+ * while the document panel is closed it reopens that panel. On mobile devices,
  * the disabled button stays mounted and hidden while the panel is shown,
  * preserving the title's width during the overlay slide.
  * It shares the panel's per-session store because both seats are session-scoped.
@@ -34,7 +33,7 @@ export type ExpandButtonProps =
   & PropsLocale<'sidebarRight'>
   & InjectFace<{ hooks: { shortcuts: HostObservable<readonly ShortcutCatalogEntry[]> } }>
 
-/** Opens a closed document panel; an open panel owns the display-mode control. */
+/** Opens a closed document panel or collapses Conversation behind an open one. */
 export function ExpandButton({ sessionId, useStore, actions, t, useShortcuts, useMobile }: ExpandButtonProps): ReactNode {
   // A session with no surface yet is collapsed: the panel seat materializes the
   // surface on its own mount, and until then there is nothing expanded.
@@ -42,11 +41,14 @@ export function ExpandButton({ sessionId, useStore, actions, t, useShortcuts, us
   const layout = useStore(state => state.bySession[sessionId]?.layout)
   const expanded = layout?.expanded ?? false
   const mobile = useMobile()
-  if (expanded && !mobile) return null
+  if (expanded && !mobile && layout?.mode === 'fullscreen') return null
+  const collapseConversation = expanded && !mobile
+  const label = collapseConversation ? t('chrome.collapse') : t('chrome.expand')
+  const ariaLabel = collapseConversation ? t('chrome.collapseAria') : t('chrome.expandAria')
   return (
     <Tooltip
-      label={t('chrome.expand')}
-      shortcutKeys={shortcut?.keys}
+      label={label}
+      shortcutKeys={collapseConversation ? undefined : shortcut?.keys}
       side="bottom"
       delayMs={500}
       disabled={expanded && mobile}
@@ -55,10 +57,15 @@ export function ExpandButton({ sessionId, useStore, actions, t, useShortcuts, us
         size="sm"
         className={clsx(css.button, expanded && css.expanded)}
         disabled={expanded && mobile}
-        aria-label={t('chrome.expandAria')}
-        aria-keyshortcuts={shortcut?.aria}
-        data-sidebar-right-expand
-        onClick={() => { actions.setExpanded(sessionId, true) }}
+        aria-label={ariaLabel}
+        aria-keyshortcuts={collapseConversation ? undefined : shortcut?.aria}
+        {...collapseConversation
+          ? { 'data-conversation-column-toggle': 'collapse' }
+          : { 'data-sidebar-right-expand': true }}
+        onClick={() => {
+          if (collapseConversation) actions.setMode(sessionId, 'fullscreen')
+          else actions.setExpanded(sessionId, true)
+        }}
       >
         <IconPanelLeftOutlineRegular className={css.icon} />
       </Button>

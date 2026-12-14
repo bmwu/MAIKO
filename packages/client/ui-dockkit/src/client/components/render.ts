@@ -41,7 +41,7 @@ export interface PaneCallbacks {
   readonly renderTabTitle: TabRenderer | undefined
   /** Selected-tab content before its chips or beside the pane's complete main column. */
   readonly renderTabLeading: ((tab: TabRecord, placement: 'strip' | 'rail') => ReactNode) | undefined
-  /** Selected-tab controls at the strip's trailing edge, before surface chrome and split. */
+  /** Selected-tab controls at the strip's trailing edge, before split and surface chrome. */
   readonly renderTabTrailing: ((tab: TabRecord) => ReactNode) | undefined
   /** Whether the embedder popup is preparing or visible; suppresses tab tooltips. */
   readonly tabMenuOpen?: boolean | undefined
@@ -51,6 +51,6 @@ export interface PaneCallbacks {
   readonly renderTabMenuItems: TabMenuExtras | undefined
   /** The pane whose strip hosts the embedder's surface-wide controls. */
   readonly chromePaneId: PaneId
-  /** Those controls; absent means the strip ends at the kit's own split control. */
+  /** Those controls after split; absent means the strip ends at the kit's own split control. */
   readonly chrome: ReactNode
 }

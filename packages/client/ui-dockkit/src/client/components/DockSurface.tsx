@@ -69,7 +69,7 @@ export interface DockSurfaceProps {
    * of the strip and body, so an embedder can draw one continuous side column.
    */
   readonly renderTabLeading?: (tab: TabRecord, placement: 'strip' | 'rail') => ReactNode
-  /** Controls owned by the selected tab, placed before surface chrome and the split control. */
+  /** Controls owned by the selected tab, placed before the split control and surface chrome. */
   readonly renderTabTrailing?: (tab: TabRecord) => ReactNode
   /** Whether the embedder popup is preparing or visible; suppresses tab tooltips. */
   readonly tabMenuOpen?: boolean | undefined
@@ -78,9 +78,9 @@ export interface DockSurfaceProps {
   /** Extra rows for the kit popup; ignored when getTabTriggerProps is supplied. */
   readonly renderTabMenuItems?: TabMenuExtras
   /**
-   * Surface-wide controls, drawn at the far end of the top-right pane's tab
-   * strip so the surface needs no header of its own. The kit places them; what
-   * they do is the embedder's.
+   * Surface-wide controls, drawn after Split at the far end of the top-right
+   * pane's tab strip so the surface needs no header of its own. The kit places
+   * them; what they do is the embedder's.
    */
   readonly chrome?: ReactNode
   /**

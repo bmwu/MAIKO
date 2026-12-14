@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 /**
- * Mobile devices preserve the header control's identity; desktop headers only
- * show the corner control while the document panel is closed.
+ * Mobile devices preserve the header control's identity; desktop headers own
+ * both opening a closed document panel and collapsing Conversation behind it.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
@@ -75,17 +75,21 @@ describe('ExpandButton', () => {
     fireEvent.click(button)
     expect(instance.getSnapshot().bySession[SESSION]?.layout.expanded).toBe(true)
     expect(control()).toBeNull()
-    expect(view.container.querySelector('[data-conversation-column-toggle]')).toBeNull()
+    expect(view.container.querySelector('[data-conversation-column-toggle="collapse"]')).not.toBeNull()
     act(() => { instance.actions.setExpanded(SESSION, false) })
     expect(control()?.disabled).toBe(false)
   })
 
-  it('leaves Conversation display mode to the open panel strip', () => {
+  it('collapses Conversation from the far-right header control while the document panel is open', () => {
     const { instance, view } = mountButton()
     act(() => { instance.actions.setExpanded(SESSION, true) })
     expect(view.container.querySelector('[data-sidebar-right-expand]')).toBeNull()
-    expect(view.container.querySelector('[data-conversation-column-toggle]')).toBeNull()
+    const collapse = view.container.querySelector<HTMLButtonElement>('[data-conversation-column-toggle="collapse"]')
+    expect(collapse?.getAttribute('aria-label')).toBe('chrome.collapseAria')
     expect(instance.getSnapshot().bySession[SESSION]?.layout.mode).toBe('push')
+    fireEvent.click(collapse!)
+    expect(instance.getSnapshot().bySession[SESSION]?.layout.mode).toBe('fullscreen')
+    expect(view.container.querySelector('[data-conversation-column-toggle]')).toBeNull()
   })
 
   it.each(['push', 'fullscreen'] as const)('retains the disabled control through mobile %s panel opening and closing', (mode) => {

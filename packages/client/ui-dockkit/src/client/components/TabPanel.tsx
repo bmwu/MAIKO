@@ -432,17 +432,6 @@ export function TabStrip({ state, pane, callbacks, offsets }: TabStripProps): Re
           {callbacks.renderTabTrailing(active)}
         </div>
       )}
-      {/* Surface chrome precedes the split control so display-mode controls and
-          selected-tab tools form one trailing cluster before the layout action. */}
-      {pane.id === callbacks.chromePaneId && callbacks.chrome !== undefined && (
-        <div
-          className={css.stripChrome}
-          data-dockkit-strip-chrome
-          onClick={(event) => { event.stopPropagation() }}
-        >
-          {callbacks.chrome}
-        </div>
-      )}
       {!(callbacks.hideSplitWhenBlocked && block !== undefined) && (
         <Tooltip label={block === undefined ? callbacks.labels.splitPane : splitBlockedTitle(callbacks.labels, block)} shortcutKeys={callbacks.labels.splitPaneKeys} side="bottom" delayMs={500} openOnClick={block !== undefined}>
           <span
@@ -468,6 +457,17 @@ export function TabStrip({ state, pane, callbacks, offsets }: TabStripProps): Re
             </button>
           </span>
         </Tooltip>
+      )}
+      {/* Surface chrome follows the pane-local Split action, keeping a
+          surface-wide restore control at the strip's absolute right edge. */}
+      {pane.id === callbacks.chromePaneId && callbacks.chrome !== undefined && (
+        <div
+          className={css.stripChrome}
+          data-dockkit-strip-chrome
+          onClick={(event) => { event.stopPropagation() }}
+        >
+          {callbacks.chrome}
+        </div>
       )}
     </div>
   )

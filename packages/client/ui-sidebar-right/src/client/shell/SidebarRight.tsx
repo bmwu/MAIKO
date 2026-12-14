@@ -319,17 +319,18 @@ function TabTrailingSlot({
   })
 }
 
-/** The document strip owns the Conversation display-mode control. */
+/** While Conversation is hidden, the document strip owns the restore control. */
 function PanelChrome({ fullscreen, t, toggleFullscreen }: Pick<PanelProps, 't' | 'fullscreen' | 'toggleFullscreen'>): ReactNode {
-  const modeLabel = t(fullscreen ? 'chrome.exitFullscreen' : 'chrome.collapse')
+  if (!fullscreen) return null
+  const modeLabel = t('chrome.exitFullscreen')
   return (
     <Tooltip label={modeLabel} side="bottom" delayMs={500}>
       <button
         type="button"
         className={css.iconButton}
         aria-label={modeLabel}
-        data-sidebar-right-mode={fullscreen ? 'push' : 'fullscreen'}
-        data-conversation-column-toggle={fullscreen ? 'expand' : 'collapse'}
+        data-sidebar-right-mode="push"
+        data-conversation-column-toggle="expand"
         onClick={toggleFullscreen}
       >
         <IconPanelLeftOutlineRegular className={css.collapseGlyph} />

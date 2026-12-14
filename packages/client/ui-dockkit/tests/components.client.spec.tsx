@@ -1677,7 +1677,7 @@ describe('surface chrome', () => {
     expect(intents.focusPane).not.toHaveBeenCalled()
   })
 
-  it('renders the embedder\'s controls once, immediately before Split in the top-right pane\'s strip', () => {
+  it('renders the embedder\'s controls once, immediately after Split in the top-right pane\'s strip', () => {
     const controller = seededController()
     controller.setExpanded(true)
     // A row split puts the new pane to the right; a bottom drop under it puts a
@@ -1708,11 +1708,11 @@ describe('surface chrome', () => {
     const pane = hosts[0]?.closest('[data-dockkit-pane]')
     // The upper of the two right-hand panes, not the lower one the drop created.
     expect(pane?.getAttribute('data-dockkit-pane')).toBe(rightPaneId)
-    // Surface controls sit immediately before the pane-local Split action.
+    // Surface controls sit immediately after the pane-local Split action.
     const strip = pane?.querySelector('[data-dockkit-strip]')
     const children = [...(strip?.children ?? [])]
-    expect(children.at(-2)?.hasAttribute('data-dockkit-strip-chrome')).toBe(true)
-    expect(children.at(-1)?.querySelector('[data-dockkit-split-button]')).not.toBeNull()
+    expect(children.at(-2)?.querySelector('[data-dockkit-split-button]')).not.toBeNull()
+    expect(children.at(-1)?.hasAttribute('data-dockkit-strip-chrome')).toBe(true)
   })
 
   it('keeps a click on the chrome from focusing the pane: the embedder\'s controls report their own intents', () => {
@@ -1741,7 +1741,7 @@ describe('surface chrome', () => {
   // Layout itself is the stylesheet's; what the DOM promises is that every
   // chip and drop caret sits inside the strip's one shrinking box, and that the
   // controls after it are the strip's own children, in this order.
-  it('keeps chips, selected-tab tools, surface chrome, and Split in one deterministic order', () => {
+  it('keeps chips, selected-tab tools, Split, and surface chrome in one deterministic order', () => {
     const controller = seededController()
     controller.openContent({ contentId: 'dsh-resource://file/session/s/a.txt', title: 'a.txt', kind: 'file' })
     const snapshot = controller.getSnapshot()
@@ -1765,7 +1765,7 @@ describe('surface chrome', () => {
       if (child.hasAttribute('data-dockkit-strip-chrome')) return 'chrome'
       return 'fill'
     }
-    expect([...(strip?.children ?? [])].map(role)).toEqual(['tabs', 'add', 'fill', 'trailing', 'chrome', 'split'])
+    expect([...(strip?.children ?? [])].map(role)).toEqual(['tabs', 'add', 'fill', 'trailing', 'split', 'chrome'])
     expect(strip?.querySelectorAll('[data-dockkit-strip-tabs] [data-dockkit-tab]')).toHaveLength(2)
     expect(strip?.querySelectorAll(':scope > [data-dockkit-tab]')).toHaveLength(0)
   })
