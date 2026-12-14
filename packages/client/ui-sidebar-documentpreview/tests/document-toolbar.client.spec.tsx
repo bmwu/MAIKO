@@ -37,7 +37,7 @@ describe('document toolbar', () => {
     const renderer: DocumentPreviewDefinition = {
       id: 'renderer', extensions: ['md'], binaryExtensions: ['md'], title: () => 'Renderer', loading: 'renderer',
     }
-    const renderSlot = vi.fn(() => null)
+    const renderSlot = vi.fn<(key: string, owner: unknown, options?: unknown) => null>(() => null)
     const prepareRenderer = vi.fn((...args: Parameters<TextPreviewProps['prepareRenderer']>) => {
       h.face.prepareRenderer(...args)
     })

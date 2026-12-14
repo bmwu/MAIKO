@@ -1632,6 +1632,7 @@ describe('surface chrome', () => {
     render(
       <DockSurface
         state={controller.getSnapshot().state}
+        canSplit
         intents={spyIntents()}
         labels={TEST_LABELS}
         renderTab={() => null}
@@ -1648,6 +1649,7 @@ describe('surface chrome', () => {
     render(
       <DockSurface
         state={controller.getSnapshot().state}
+        canSplit
         intents={spyIntents()}
         labels={TEST_LABELS}
         renderTab={() => null}
@@ -1664,6 +1666,7 @@ describe('surface chrome', () => {
     render(
       <DockSurface
         state={controller.getSnapshot().state}
+        canSplit
         intents={intents}
         labels={TEST_LABELS}
         renderTab={() => null}

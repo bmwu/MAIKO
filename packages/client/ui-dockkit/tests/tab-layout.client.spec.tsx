@@ -24,7 +24,7 @@ function mounted(
     splitBlock: () => undefined, canAddTab: () => true, canCloseTab: () => true,
     dropTarget: undefined, draggingTabId: undefined, labels: TEST_LABELS,
     renderTab: tab => <input data-body={tab.id} defaultValue={tab.title} />,
-    renderTabTitle: undefined, renderTabLeading: undefined, renderTabMenuItems: undefined,
+    renderTabTitle: undefined, renderTabLeading: undefined, renderTabTrailing: undefined, renderTabMenuItems: undefined,
     chromePaneId: getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).id,
     chrome: undefined,
     ...callbackOptions,
