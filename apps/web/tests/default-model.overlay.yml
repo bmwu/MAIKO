@@ -6,3 +6,4 @@
   config:
     provider: origin-gateway
     model: origin-large
+    followLast: true

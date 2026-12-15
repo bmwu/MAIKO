@@ -1,0 +1,204 @@
+/** Web workbench providers. DSH owns the conversation, file tools, approvals and changes. */
+import { randomUUID } from 'node:crypto'
+import { constants } from 'node:fs'
+import { access, readFile, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { delimiter, isAbsolute, join } from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { LlmAdapter, type GenerateOptions, type LlmModelInfo, type ReasoningEffortId, type StreamChunk, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-subprocess'
+import type {} from '@deepseek-ai/dsh-working-directory'
+import { claudeTurn, codexTurn } from './cli-protocol.ts'
+
+const providers = { 'maiko-claude': 'Claude Code', 'maiko-codex': 'Codex' } as const
+const documentTools = new Set(['read', 'write', 'edit', 'str_replace_editor', 'grep', 'glob'])
+const validModel = /^[a-zA-Z0-9][a-zA-Z0-9._:/@+\[\]-]{0,159}$/
+
+function record(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+}
+
+async function metadata(path: string): Promise<Record<string, unknown>> {
+  try {
+    if ((await stat(path)).size > 4 * 1024 * 1024) return {}
+    return record(JSON.parse(await readFile(path, 'utf8')))
+  } catch { return {} }
+}
+
+async function locate(claude: boolean): Promise<string | undefined> {
+  const name = claude ? 'claude' : 'codex'
+  const home = homedir()
+  const directories = [
+    ...(process.env.PATH ?? '').split(delimiter), join(home, '.local/bin'), join(home, '.npm-global/bin'),
+    '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin',
+    '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS',
+    '/Applications/Codex.app/Contents/Resources',
+  ]
+  for (const dir of new Set(directories)) {
+    if (!isAbsolute(dir)) continue
+    const path = join(dir, process.platform === 'win32' ? name + '.exe' : name)
+    try { await access(path, constants.X_OK); return path } catch { /* Continue with the next installation. */ }
+  }
+  return undefined
+}
+
+// No defaultEffort here. Omitting the option preserves the CLI's own user configuration.
+const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max']
+
+async function codexCatalog() {
+  const cache = await metadata(join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'models_cache.json'))
+  const levels = new Map<string, string[]>()
+  if (Array.isArray(cache.models)) for (const row of cache.models) {
+    const { slug, visibility, supported_reasoning_levels: supported } = record(row)
+    if (visibility !== 'list' || typeof slug !== 'string' || !validModel.test(slug)) continue
+    const values = new Set<string>()
+    if (Array.isArray(supported)) for (const level of supported) {
+      const id = record(level).effort
+      if (typeof id === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(id)) values.add(id)
+    }
+    levels.set(slug, [...values])
+  }
+  // Auto can resolve to a different model after a CLI configuration change.
+  const [first, ...others] = levels.values()
+  levels.set('default', (first ?? []).filter(id => others.every(list => list.includes(id))))
+  return levels
+}
+
+async function models(provider: string, extra: string, codex: () => Promise<Map<string, string[]>>): Promise<LlmModelInfo[]> {
+  const claude = provider === 'maiko-claude'
+  if (!await locate(claude)) return []
+  const names = new Map<string, string>([['default', 'Auto']])
+  const add = (id: unknown) => {
+    if (typeof id === 'string' && validModel.test(id) && !names.has(id)) names.set(id, id)
+  }
+  if (claude) {
+    const settings = await metadata(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json'))
+    const env = record(settings.env)
+    for (const key of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL']) add(env[key])
+    add(settings.model)
+  } else {
+    for (const id of (await codex()).keys()) add(id)
+  }
+  for (const id of extra.split(/[,，\s]+/)) add(id)
+  return Array.from(names, ([id, name]) => ({ id, name, provider, inputModalities: ['text'] }))
+}
+
+/** A copied or forked DSH conversation must never continue its parent's live CLI thread. */
+function requestInput(options: GenerateOptions<string>, cwd: string, tag: string) {
+  const { messages, provider, sessionId } = options
+  const last = messages.findLastIndex(message => message.role === 'assistant')
+  const previous = messages[last]
+  const state = previous?.role === 'assistant' && previous.source.provider === provider
+    ? record(record(previous.source.replayState).response) : {}
+  const resume = sessionId && !options.purpose && state.sessionId === sessionId && state.cwd === cwd
+    && typeof state.nativeId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(state.nativeId) ? state.nativeId : undefined
+  const tools = (options.tools ?? []).filter(tool => documentTools.has(tool.name))
+  const parts: string[] = []
+  if (options.system) parts.push(options.system)
+  for (const message of messages.slice(resume ? last + 1 : 0)) {
+    const text = message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
+    if (text.trim()) parts.push(message.role + ': ' + text)
+  }
+  if (!parts.length) throw new Error('No text to send to this CLI')
+  // Only an exact, single tagged request is admitted as a DSH tool call. All validation,
+  // execution, authorization and file snapshots stay in the normal Agent loop.
+  const instructions = tools.length
+    ? 'For document access use only these workbench tools: ' + JSON.stringify(tools.map(({ name, parameters }) => ({ name, parameters })))
+      + '\nTo request one, reply ONLY with ' + tag + '{"name":"read","arguments":{...}} using this turn’s tag. Otherwise reply normally.'
+    : ''
+  return { resume, tools, prompt: [instructions, ...parts].filter(Boolean).join('\n\n') }
+}
+
+/** Register a CLI route only in the desktop/Web Session owner, never in the base SDK. */
+class WorkbenchAdapter extends LlmAdapter {
+  private codexLevels?: Promise<Map<string, string[]>>
+
+  constructor(private readonly ctx: Context) { super() }
+
+  override providerInfo(provider: string) {
+    return { id: provider, name: providers[provider as keyof typeof providers] }
+  }
+
+  private settings(provider: string) {
+    const settings = record(this.ctx.get('settings')?.describe({ redactSecrets: true }).find(item => String(item.ns) === 'ui-settings-models')?.value)
+    const claude = provider === 'maiko-claude'
+    const extra = settings[claude ? 'claudeModels' : 'codexModels']
+    return { enabled: settings[claude ? 'claudeEnabled' : 'codexEnabled'] !== false, extra: typeof extra === 'string' ? extra : '' }
+  }
+
+  override async listModels(provider: string): Promise<LlmModelInfo[]> {
+    const settings = this.settings(provider)
+    return settings.enabled ? models(provider, settings.extra, () => this.codexLevels = codexCatalog()) : []
+  }
+
+  override async resolveModel(provider: string, model: string) {
+    if (!validModel.test(model)) throw new Error('Invalid CLI model ID')
+    const levels = provider === 'maiko-claude' ? claudeEfforts : (await (this.codexLevels ??= codexCatalog())).get(model)
+    const efforts = levels?.map(id => ({
+      id: brandString<ReasoningEffortId>(id), name: id === 'xhigh' ? 'XHigh' : id.charAt(0).toUpperCase() + id.slice(1),
+    }))
+    return { provider, id: model, name: model, inputModalities: ['text'] as const,
+      ...efforts?.length ? { reasoning: { efforts } } : {} }
+  }
+
+  override async *stream(options: GenerateOptions<string>): AsyncGenerator<StreamChunk> {
+    const { provider, sessionId, model } = options
+    if (!this.settings(provider).enabled) throw new Error('AI 工具已停用，请在模型设置中重新启用。')
+    const claude = provider === 'maiko-claude'
+    const executable = await locate(claude)
+    if (!executable) throw new Error('本机未找到 ' + this.providerInfo(provider).name)
+    const session = sessionId && this.ctx.sessions.get(sessionId)
+    const cwd = session ? this.ctx.get('workingDirectory')?.get(session) ?? session.header.cwd : undefined
+    if (!cwd && !options.purpose) throw new Error('CLI 需要本地工作区。')
+    const directory = cwd ?? homedir()
+    const tag = 'MAIKO_TOOL_' + randomUUID() + ' '
+    const input = requestInput(options, directory, tag)
+    const run = claude ? claudeTurn : codexTurn
+    const signal = options.signal ?? new AbortController().signal
+    let text = ''
+    let visible = false
+    for await (const event of run({
+      spawn: spec => this.ctx.subprocess.spawn(spec), executable, cwd: directory, model, signal,
+      effort: options.reasoningEffort, ephemeral: !!options.purpose, prompt: input.prompt, ...input.resume ? { resume: input.resume } : {},
+    })) {
+      if ('text' in event) {
+        text += event.text
+        if (!visible && (tag.startsWith(text) || text.startsWith(tag))) continue
+        if (!visible) yield { type: 'block-start', index: 0, blockType: 'text' }
+        yield { type: 'text-delta', index: 0, text: visible ? event.text : text }
+        visible = true
+        continue
+      }
+      signal.throwIfAborted()
+      if (!text.trim()) throw new Error('CLI 没有返回可显示的内容。')
+      const tool = text.startsWith(tag)
+      if (tool) {
+        let call: Record<string, unknown>
+        try { call = record(JSON.parse(text.slice(tag.length))) } catch { throw new Error('Invalid workbench tool request') }
+        const name = call.name
+        if (typeof name !== 'string' || !input.tools.some(item => item.name === name)
+          || !call.arguments || typeof call.arguments !== 'object' || Array.isArray(call.arguments)) throw new Error('Invalid workbench tool request')
+        const id = brandString<ToolCallId>(randomUUID())
+        const args = JSON.stringify(call.arguments)
+        yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+        yield { type: 'tool-call-delta', index: 0, name, id, argumentsDelta: args }
+        yield { type: 'block-end', index: 0, block: { type: 'tool-call', name, id, arguments: args } }
+      } else {
+        if (!visible) yield { type: 'block-start', index: 0, blockType: 'text' }
+        yield { type: 'block-end', index: 0, block: { type: 'text', text } }
+      }
+      if (event.usage) yield { type: 'usage', usage: event.usage }
+      yield { type: 'finish', reason: { kind: tool ? 'tool-calls' : 'stop' },
+        ...sessionId && !options.purpose ? { replayState: { response: { nativeId: event.nativeId, sessionId, cwd: directory } } } : {} }
+    }
+  }
+}
+
+/**
+ * Attach the two native workbench routes to the current Host generation.
+ * @param ctx - Session owner with an active managed subprocess service.
+ */
+export function installWorkbenchCli(ctx: Context): void {
+  ctx.llm.registerAdapter(Object.keys(providers), new WorkbenchAdapter(ctx))
+}

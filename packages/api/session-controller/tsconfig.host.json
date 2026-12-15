@@ -14,6 +14,8 @@
     "src/assistant-stream.ts",
     "src/catalog.ts",
     "src/commands.ts",
+    "src/cli-chat.ts",
+    "src/cli-protocol.ts",
     "src/control.ts",
     "src/file-references.ts",
     "src/history.ts",
@@ -107,6 +109,9 @@
     },
     {
       "path": "../../subagent/subagent"
+    },
+    {
+      "path": "../../subprocess/subprocess"
     },
     {
       "path": "../../util/time"

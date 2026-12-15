@@ -68,6 +68,8 @@ export interface Config {
 ```ts config-catalog
 /** Default model selection supplied by plugin configuration. */
 export interface Config {
+  /** New chats follow explicit picker changes only when requested. */
+  followLast?: Volatile<boolean>
   /** Registered provider route. */
   provider: Volatile<string>
   /** Provider-owned model id. */
@@ -276,11 +278,13 @@ export interface Config {
 ## `@deepseek-ai/dsh-api-session-controller`
 
 - `inject`: `agentDefaultModel` · `agents` · `attachments` · `fileUploads` · `fs` · `llm` · `remoteAccess` · `sessions` · `sessionProjections` · `sessionQuery` · `typert` · `typertGateway` · `workspaceRegistry`
-- `source`: [`packages/api/session-controller/src/index.ts:83`](../packages/api/session-controller/src/index.ts)
+- `source`: [`packages/api/session-controller/src/index.ts:84`](../packages/api/session-controller/src/index.ts)
 
 ```ts config-catalog
 /** Session Controller deployment policy. */
 export interface Config {
+  /** Mount local Claude Code and Codex routes for the Web and desktop workbench. */
+  readonly workbenchCli?: boolean
   /** Override platform desktop-opener detection. */
   readonly nativeOpen?: boolean
   /** Positive integral milliseconds of list work before yielding between complete rows. */
@@ -848,6 +852,14 @@ export type Config = ModelsConfig
 export interface ModelsConfig {
   /** Offer the browser API-key step automatically when no native shell owns credential onboarding. */
   credentialOnboarding: Volatile<boolean>
+  /** Make the locally installed Claude Code available in the workbench. */
+  claudeEnabled?: Volatile<boolean>
+  /** Make the locally installed Codex CLI available in the workbench. */
+  codexEnabled?: Volatile<boolean>
+  /** Extra Claude Code model IDs separated by commas or spaces. */
+  claudeModels?: Volatile<string>
+  /** Extra Codex model IDs separated by commas or spaces. */
+  codexModels?: Volatile<string>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-settings-models -->

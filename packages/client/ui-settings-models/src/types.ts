@@ -5,4 +5,12 @@ import type { Volatile } from '@deepseek-ai/cordis'
 export interface ModelsConfig {
   /** Offer the browser API-key step automatically when no native shell owns credential onboarding. */
   credentialOnboarding: Volatile<boolean>
+  /** Make the locally installed Claude Code available in the workbench. */
+  claudeEnabled?: Volatile<boolean>
+  /** Make the locally installed Codex CLI available in the workbench. */
+  codexEnabled?: Volatile<boolean>
+  /** Extra Claude Code model IDs separated by commas or spaces. */
+  claudeModels?: Volatile<string>
+  /** Extra Codex model IDs separated by commas or spaces. */
+  codexModels?: Volatile<string>
 }

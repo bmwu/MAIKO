@@ -592,6 +592,58 @@ describe('Web session model selection', () => {
     expect(currentSelection(ctx, first.sessionId)).toEqual(selection)
   })
 
+  it('registers both local routes when the workbench has a managed subprocess service', async () => {
+    const { ctx } = await harness()
+    onTestFinished(() => ctx.fiber.dispose())
+    expect(ctx.llm.listProviders().map(row => row.id)).not.toContain('maiko-claude')
+    ctx.provide('subprocess', { spawn: vi.fn() } as never)
+    await createSessionTestController(ctx, {
+      defaultModelSelection: () => ({ provider: 'maiko-claude', model: 'default' }), cwd: '/tmp', workbenchCli: true,
+    })
+    await vi.waitFor(() => {
+      expect(ctx.llm.listProviders().map(row => row.id)).toEqual(expect.arrayContaining(['maiko-claude', 'maiko-codex']))
+    })
+  })
+
+  it('retains the configured CLI when DeepSeek login initializes the default', async () => {
+    const { ctx } = await harness()
+    onTestFinished(() => ctx.fiber.dispose())
+    const save = vi.fn()
+    const controller = await createSessionTestController(ctx, {
+      defaultModelSelection: () => ({ provider: 'maiko-codex', model: 'default' }), saveDefaultModelSelection: save, cwd: '/tmp',
+    })
+    await controller.initializeDefaultModel()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('leaves a fixed new-chat default untouched while a DSH conversation changes models', async () => {
+    const { ctx, sessionId } = await harness({ provider: 'deepseek-official', model: 'deepseek-chat' })
+    onTestFinished(() => ctx.fiber.dispose())
+    const save = vi.fn()
+    const remote = await createSessionTestRemote(ctx, {
+      defaultModelSelection: () => ({ provider: 'maiko-claude', model: 'default' }),
+      saveDefaultModelSelection: save, cwd: '/tmp',
+    })
+    Object.defineProperty(ctx.agentDefaultModel, 'fixed', { value: true })
+    expectValue(await remote.selectModel({ sessionId, provider: 'deepseek-official', model: 'deepseek-reasoner' }))
+    expect(currentSelection(ctx, sessionId)).toMatchObject({ model: 'deepseek-reasoner' })
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it.each([['maiko-claude', 'maiko-codex'], ['maiko-codex', 'deepseek-official'], ['deepseek-official', 'maiko-claude']])(
+    'keeps the original %s session when a stale picker submits another tool (%s)', async (provider, target) => {
+      const { ctx, sessionId } = await harness({ provider, model: 'default' })
+      onTestFinished(() => ctx.fiber.dispose())
+      const remote = await createSessionTestRemote(ctx, {
+        defaultModelSelection: () => ({ provider: 'maiko-claude', model: 'default' }), cwd: '/tmp',
+      })
+      expect(await remote.selectModel({ sessionId, provider: target, model: 'default' })).toMatchObject({
+        ok: false, error: { code: 'session/model-unavailable', message: '切换 AI 工具请新建会话。当前会话保留原工具和上下文。' },
+      })
+      expect(currentSelection(ctx, sessionId)).toEqual({ provider, model: 'default' })
+    },
+  )
+
   it('keeps a session on its logged selection when the Agent default differs', async () => {
     const { ctx, sessionId } = await harness({
       provider: 'deepseek-official',

@@ -106,6 +106,7 @@ const NAMESPACES = [
 ]
 
 function api(overrides: {
+  catalogFailure?: boolean
   accountAvailable?: boolean
   providers?: () => Promise<RpcResponse<{ providers: typeof DIRECTORY }>>
   describeSettings?: () => Promise<RemoteAnswer<{ writable: boolean; hasDocument: boolean; namespaces: SettingsNamespaceView[] }>>
@@ -131,7 +132,7 @@ function api(overrides: {
       : remoteFail(response.result.error.message)
   }
   const face = {
-    session: { modelCatalog: async () => remoteOk({ groups: overrides.accountAvailable
+    session: { modelCatalog: async () => overrides.catalogFailure ? remoteFail('offline') : remoteOk({ groups: overrides.accountAvailable
       ? [{ id: 'deepseek-account', models: [{ id: 'deepseek-flash' }] }] : [] }) },
     llm: {
       listProviders: () => mapProviderBatch(rows => rows
@@ -164,6 +165,35 @@ function api(overrides: {
 }
 
 describe('ModelsSettingsStore', () => {
+  it('keeps CLI tools out of the API-key provider list and loads defaults without a DeepSeek login', async () => {
+    const providers = ['maiko-claude', 'maiko-codex'].map(provider => ({
+      provider, displayName: provider, active: true, settingsNs: '', settingsPath: [],
+    }))
+    const { ctx, mirror, seenRefs } = api({
+      providers: () => Promise.resolve(ok({ providers })),
+      describeSettings: () => Promise.resolve(remoteOk({
+        writable: true, hasDocument: true, namespaces: [{ ...NAMESPACES[0]!, ns: 'agent-default-model' }],
+      })),
+    })
+    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror)
+    await store.load()
+    expect(store.store.getSnapshot()).toMatchObject({ rows: [], catalog: { groups: [] } })
+    expect(seenRefs).toEqual([])
+  })
+
+  it('retains the provider editor when the default-model catalog is offline', async () => {
+    const { ctx, mirror } = api({
+      catalogFailure: true,
+      describeSettings: () => Promise.resolve(remoteOk({
+        writable: true, hasDocument: true, namespaces: [{ ...NAMESPACES[0]!, ns: 'agent-default-model' }],
+      })),
+    })
+    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror)
+    await store.load()
+    expect(store.store.getSnapshot().catalog).toBeUndefined()
+    expect(store.store.getSnapshot().rows.length).toBeGreaterThan(0)
+  })
+
   it('describes native variables without exposing secret values and respects the 64-reference limit', async () => {
     const providers = Array.from({ length: 65 }, (_, index) => ({
       provider: `fixture-${index}`, displayName: 'fixture', settingsNs: 'llm-pi-ai', settingsPath: ['providers', `fixture-${index}`], active: false,

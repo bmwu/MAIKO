@@ -280,6 +280,26 @@ describe('ui-model-selection dual entry', () => {
       : { placeholder: 'Search models…', empty: 'No models available.', noResults: 'No matching models.' })
   })
 
+  it('shows all tools before sending, then keeps separate Claude and Codex menus for their own histories', async () => {
+    const b = await bench()
+    try {
+      const claude = { ...GROUPS[1]!, id: 'maiko-claude', name: 'Claude Code' }
+      const codex = { ...GROUPS[1]!, id: 'maiko-codex', name: 'Codex' }
+      b.setGroups([...GROUPS, claude, codex])
+      b.remote.emit('llm/adapters-updated', [])
+      for (const group of [claude, codex, GROUPS[0]!]) {
+        b.mint(group.id)
+        const id = sid(group.id)
+        const directory = b.ctx.modelDirectories.directoryFor(id)
+        expect((await directory.load()).groups).toHaveLength(GROUPS.length + 2)
+        const selected = { provider: group.id, model: group.models[0]!.id }
+        b.setProjected(id, { lastUsed: selected, next: selected })
+        await vi.waitFor(() => { expect(directory.store.getSnapshot().groups).toEqual(group === GROUPS[0] ? GROUPS : [group]) })
+      }
+      expect(b.ctx.modelDirectories.directoryFor(sid(claude.id)).store.getSnapshot().groups).toEqual([claude])
+    } finally { await b.ctx.fiber.dispose() }
+  })
+
   it('orders popup provider groups account-first while retaining third-party catalog order', async () => {
     const b = await bench()
     try {

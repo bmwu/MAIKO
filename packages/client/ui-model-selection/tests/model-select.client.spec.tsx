@@ -146,6 +146,16 @@ describe('ModelSelect label slot', () => {
     expect(screen.getAllByRole('menuitemradio').map(row => row.textContent)).toEqual(['Same model', 'Same model'])
   })
 
+  it.each([['maiko-claude', 'Claude Code'], ['maiko-codex', 'Codex']])('identifies %s when both CLIs offer Auto', (provider, name) => {
+    const directory = createSnapshotStore(state({
+      current: { provider, model: 'default' },
+      groups: [{ id: provider, name, models: [{ id: 'default', name: 'Auto' }] }],
+    }))
+    render(<ModelSelect {...responsiveHooks()} locked={false} available directory={directory} load={vi.fn()}
+      resolveText={resolveText} select={vi.fn()} t={t} renderSlot={vi.fn(() => null)} />)
+    expect(screen.getByRole('button', { name: '选择模型，当前 ' + name + ' · Auto' }).textContent).toBe(name + ' · Auto')
+  })
+
   it('does not decorate loading or missing selections with a stale provider', () => {
     const directory = createSnapshotStore(state({ groups: [], status: 'loading' }))
     const renderSlot = vi.fn(() => null)

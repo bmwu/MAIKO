@@ -159,7 +159,7 @@ export class SessionCommandController {
   }
 
   /**
-   * Validate and record one Session model selection; save the default in the background.
+   * Record the Session selection and optionally update the default for later chats.
    * @param request - Session identity and requested model selection.
    * @returns the normalized selection recorded for the Session, without waiting for default persistence.
    */
@@ -167,6 +167,13 @@ export class SessionCommandController {
     const agent = await this.resolveAgent(request.sessionId)
     return this.agents.serializeImageAdmission(agent, async () => {
       try {
+        const previous = agent.session.requestHeader()?.config.provider
+        const tool = (id: string) => id === 'maiko-claude' || id === 'maiko-codex' ? id : 'dsh'
+        if (previous && tool(previous) !== tool(request.provider)) {
+          throw new RemoteError('session/model-unavailable', '切换 AI 工具请新建会话。当前会话保留原工具和上下文。', {
+            provider: request.provider, model: request.model,
+          })
+        }
         await this.requireModel(request)
         const selected: AgentModelSelection = {
           provider: request.provider,
@@ -177,7 +184,7 @@ export class SessionCommandController {
         }
         await this.ctx.llm.resolveCallConfig(selected)
         agent.model.select(selected)
-        void this.ctx.agentDefaultModel.saveSelection(selected).catch((error: unknown) => {
+        if (!this.ctx.agentDefaultModel.fixed) void this.ctx.agentDefaultModel.saveSelection(selected).catch((error: unknown) => {
           this.ctx.logger.warn(
             `session-controller: model selection changed for the Session but the default was not saved: ${String(error)}`,
           )

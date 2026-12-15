@@ -1,11 +1,21 @@
 /** Copy dictionaries for the Models settings section. */
 
+const chat = {
+  defaultEffort: 'Default reasoning effort', useToolDefault: 'Tool default',
+  defaults: 'New chats', defaultTool: 'Default AI tool', defaultModel: 'Default model',
+  followLast: 'Use the last tool and model I select for new chats', localTools: 'Local tools',
+  cliHint: 'Claude Code follows your user settings, including CC Switch. Codex uses its local sign-in. Auto follows the CLI model.',
+  extraModels: 'Extra model IDs, separated by commas', available: 'Detected', missing: 'Not detected', disabled: 'Disabled',
+  unavailable: 'Unavailable', refreshTools: 'Detect again', invalidModel: 'Check the model IDs.', saved: 'Saved',
+}
+
 /** English strings (the key-set source of truth for this pair). */
 export const en = {
+  ...chat,
   nav: 'Models',
   deepSeekAccount: 'DeepSeek Account',
-  title: 'Models',
-  intro: 'Enter your API keys to use models from the following providers.',
+  title: 'AI tools & models',
+  intro: 'Choose defaults for new chats. Existing chats keep their own selections.',
   edit: 'Edit',
   editProvider: 'Edit {provider}',
   remove: 'Delete',
@@ -181,10 +191,16 @@ export type ModelsKey = keyof typeof en
 
 /** Chinese strings (same keys as {@link en}). */
 export const zh: { [Key in keyof typeof en]: string } = {
+  defaultEffort: '默认推理等级', useToolDefault: '跟随工具默认值',
+  defaults: '新会话', defaultTool: '默认 AI 工具', defaultModel: '默认模型',
+  followLast: '新会话沿用上次手动选择的工具和模型', localTools: '本机工具',
+  cliHint: 'Claude Code 跟随本机用户配置，可用 CC Switch 切换账号。Codex 使用本机登录。Auto 跟随工具的默认模型。',
+  extraModels: '补充模型 ID，多个用逗号分隔', available: '已检测到', missing: '未检测到', disabled: '已停用',
+  unavailable: '不可用', refreshTools: '重新检测', invalidModel: '请检查模型 ID 格式。', saved: '已保存',
   nav: '模型',
   deepSeekAccount: 'DeepSeek 账号',
-  title: '模型',
-  intro: '填入各提供商的 API 密钥即可使用其模型。',
+  title: 'AI 工具与模型',
+  intro: '设置新会话的工具和模型。已有会话保留各自的选择。',
   edit: '编辑',
   editProvider: '编辑 {provider}',
   remove: '删除',
@@ -357,6 +373,7 @@ export const zh: { [Key in keyof typeof en]: string } = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  ...chat,
   'nav': 'モデル',
   'deepSeekAccount': 'DeepSeekアカウント',
   'title': 'モデル',
@@ -533,6 +550,7 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  ...chat,
   nav: 'Modelos',
   deepSeekAccount: 'Cuenta DeepSeek',
   title: 'Modelos',
@@ -709,6 +727,7 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  ...chat,
   nav: 'Modèles',
   deepSeekAccount: 'Compte DeepSeek',
   title: 'Modèles',
@@ -885,6 +904,7 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  ...chat,
   nav: 'Modelle',
   deepSeekAccount: 'DeepSeek-Konto',
   title: 'Modelle',
@@ -1061,6 +1081,7 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  ...chat,
   nav: 'Модели',
   deepSeekAccount: 'DeepSeek Аккаунт',
   title: 'Модели',
@@ -1237,6 +1258,7 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  ...chat,
   nav: 'Modelos',
   deepSeekAccount: 'DeepSeek Conta',
   title: 'Modelos',

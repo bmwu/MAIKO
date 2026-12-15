@@ -9,6 +9,10 @@ export type Config = ModelsConfig
 /** Credential-onboarding choice synced to the browser. */
 export const Config = z.object({
   credentialOnboarding: z.boolean().default(true).volatile(),
+  claudeEnabled: z.boolean().default(true).volatile(),
+  codexEnabled: z.boolean().default(true).volatile(),
+  claudeModels: z.string().default('').volatile(),
+  codexModels: z.string().default('').volatile(),
 })
 
 /**

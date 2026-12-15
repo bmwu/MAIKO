@@ -168,6 +168,10 @@ export class ModelDirectory {
       ? catalog.value?.default
       : undefined
     const intended = projected?.next ?? defaultSelection
+    const bound = projected?.lastUsed?.provider
+    const tool = (id: string) => id === 'maiko-claude' || id === 'maiko-codex' ? id : 'dsh'
+    const all = catalog.value?.groups ?? []
+    const groups = bound ? all.filter(group => tool(group.id) === tool(bound)) : all
     const reasoning = intended === undefined ? undefined : this.catalog.reasoningFor(intended)
     const effort = intended?.reasoningEffort ?? reasoning?.defaultEffort
     const retainedEffort = effort === undefined ? undefined
@@ -177,7 +181,7 @@ export class ModelDirectory {
         current: catalog.value === null ? null : this.store.getSnapshot().current,
         ...retainedEffort === undefined ? {} : { retainedEffort },
         routable: null,
-        groups: catalog.value?.groups ?? [],
+        groups,
         failures: catalog.value?.failures ?? [],
         status: catalog.status === 'error' ? 'error' : 'loading',
         pending: this.store.getSnapshot().pending,
@@ -186,13 +190,13 @@ export class ModelDirectory {
       return
     }
     const selection = projected.next ?? defaultSelection
-    const routable = selection !== undefined && catalog.value.groups.some(group => group.id === selection.provider
+    const routable = selection !== undefined && groups.some(group => group.id === selection.provider
       && group.models.some(model => model.id === selection.model))
     this.store.set({
       current: selection ?? null,
       ...retainedEffort === undefined ? {} : { retainedEffort },
       routable,
-      groups: catalog.value.groups,
+      groups,
       failures: catalog.value.failures,
       status: this.store.getSnapshot().status === 'selecting'
         ? 'selecting'

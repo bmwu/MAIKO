@@ -21,6 +21,7 @@ import {
   ApiSessionAgentController,
   type ApiSessionAgentResult,
 } from './agent.ts'
+import { installWorkbenchCli } from './cli-chat.ts'
 import { SessionCommandController, hasPromptContent } from './commands.ts'
 import { resolveSessionResource } from './session-resource.ts'
 import { SessionControlController } from './control.ts'
@@ -81,6 +82,8 @@ declare module '@deepseek-ai/cordis' {
 
 /** Session Controller deployment policy. */
 export interface Config {
+  /** Mount local Claude Code and Codex routes for the Web and desktop workbench. */
+  readonly workbenchCli?: boolean
   /** Override platform desktop-opener detection. */
   readonly nativeOpen?: boolean
   /** Positive integral milliseconds of list work before yielding between complete rows. */
@@ -123,6 +126,7 @@ export class SessionController extends TypertRemoteService {
   ]
 
   static Config: z<Config, ResolvedConfig> = z.object({
+    workbenchCli: z.boolean(),
     nativeOpen: z.boolean(),
     listWorkSliceMs: z.natural().min(1).default(16),
   })
@@ -151,6 +155,7 @@ export class SessionController extends TypertRemoteService {
   constructor(ctx: Context, config: Config, internals: SessionControllerInternals = {}) {
     super(ctx, 'sessionController', { namespace: 'session' })
     this.listWorkSliceMs = SessionController.Config(config).listWorkSliceMs
+    if (config.workbenchCli) ctx.inject(['llm', 'sessions', 'subprocess'], installWorkbenchCli)
     this.fileApplications = internals.fileApplications ?? nativeFileApplications
     this.openFileApplication = internals.openFileApplication ?? openNativeFileApplication
     this.openPath = internals.openPath ?? openNativeAssociatedPath
@@ -299,6 +304,7 @@ export class SessionController extends TypertRemoteService {
   @Remote
   async initializeDefaultModel(): Promise<void> {
     const provider = 'deepseek-account'
+    if (this.ctx.agentDefaultModel.currentSelection().provider.startsWith('maiko-')) return
     if (await hasProviderApiKey(this.ctx)) return
     const catalog = await buildModelCatalog(this.ctx)
     const models = catalog.groups.find(group => group.id === provider)?.models ?? []

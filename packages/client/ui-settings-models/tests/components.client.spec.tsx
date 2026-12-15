@@ -436,6 +436,20 @@ const TEAM_TARGET = { provider: 'team-gateway', displayName: 'Team Gateway' }
 const BUNDLE_TARGET = { provider: 'bundle-gateway', displayName: 'Bundle Gateway' }
 
 describe('ModelsSection', () => {
+  it('routes local-tool detection through the Models page reload', async () => {
+    const { controller } = await mountSection()
+    const reload = vi.spyOn(controller, 'load').mockResolvedValue(undefined)
+    const next = new Map(controller.store.getSnapshot().namespaces)
+    const ns = 'ui-settings-models'
+    next.set(ns, { ns, revision: 1, autoGenerate: false, value: {}, schema: {}, applies: 'live', secrets: [] })
+    act(() => { controller.store.update((snapshot) => {
+      snapshot.catalog = { default: { provider: 'maiko-claude', model: 'default' }, groups: [], failures: [], routableProviders: [] }
+      snapshot.namespaces = next
+    }) })
+    fireEvent.click(screen.getByText(en.refreshTools))
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
   it('lays out a pi-ai provider row as a pi-ai route with the config it runs with, and offers no removal', async () => {
     const { controller, mutate } = await mountFace(await withProviderRows())
     const rows = new Map(controller.store.getSnapshot().rows.map(row => [row.entry.provider, row]))

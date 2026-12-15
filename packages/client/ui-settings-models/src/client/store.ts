@@ -9,7 +9,7 @@
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {
-  CredentialInfo, LlmConfigurableProvider, LlmNativeAuth, LlmProviderInfo, SettingsNamespaceView,
+  CredentialInfo, ModelCatalog, LlmConfigurableProvider, LlmNativeAuth, LlmProviderInfo, SettingsNamespaceView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -144,6 +144,8 @@ export interface ModelsSettingsState {
   writable: boolean
   /** Every configurable provider joined with its configured/credential state. */
   rows: readonly ProviderRow[]
+  /** Available models and the deployment default for new chats. */
+  catalog?: ModelCatalog | undefined
   /** Namespace views by ns, for the editor's schema/layers/secrets. */
   namespaces: ReadonlyMap<string, SettingsNamespaceView>
 }
@@ -280,7 +282,7 @@ export class ModelsSettingsStore {
       this.failLoad(mirrored.error)
       return
     }
-    const providers = joinProviderDirectory(registered.value, declared.value)
+    const providers = joinProviderDirectory(registered.value.filter(row => row.id !== 'maiko-claude' && row.id !== 'maiko-codex'), declared.value)
     const writable = mirrored.view.writable
     const views: readonly SettingsNamespaceView[] = mirrored.view.namespaces
     const namespaces = new Map(views.map(view => [view.ns, view]))
@@ -301,8 +303,10 @@ export class ModelsSettingsStore {
         credential: undefined,
       }
     })
-    if (rows.some(row => row.entry.provider === 'deepseek-account')) {
+    let chatCatalog: ModelCatalog | undefined
+    if (namespaces.has('agent-default-model') || rows.some(row => row.entry.provider === 'deepseek-account')) {
       const catalog = await this.ctx.remote.session.modelCatalog()
+      if (catalog.ok) chatCatalog = catalog.value
       for (const row of rows) {
         if (row.entry.provider === 'deepseek-account') row.accountAvailable = catalog.ok
           && catalog.value.groups.some(group => group.id === 'deepseek-account' && group.models.length > 0)
@@ -345,6 +349,7 @@ export class ModelsSettingsStore {
         }
       })
       s.namespaces = namespaces
+      s.catalog = chatCatalog
     })
   }
 

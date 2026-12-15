@@ -23,6 +23,8 @@ declare module '@deepseek-ai/cordis' {
 
 /** Default model selection supplied by plugin configuration. */
 export interface Config {
+  /** New chats follow explicit picker changes only when requested. */
+  followLast?: Volatile<boolean>
   /** Registered provider route. */
   provider: Volatile<string>
   /** Provider-owned model id. */
@@ -50,6 +52,7 @@ export class AgentDefaultModelConfig extends Service {
   private saves: Promise<void> = Promise.resolve()
 
   static Config = z.object({
+    followLast: z.boolean().default(false).volatile(),
     provider: z.string().required().volatile(),
     model: z.string().required().volatile(),
     reasoningEffort: z.string().volatile(),
@@ -59,6 +62,11 @@ export class AgentDefaultModelConfig extends Service {
     super(ownerContext, 'agentDefaultModel')
 
     ownerContext.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ownerContext.fiber)) })
+  }
+
+  /** A fixed default survives temporary model switches in an existing chat. */
+  get fixed(): boolean {
+    return this.config.followLast?.get() === false
   }
 
   /**
@@ -86,6 +94,7 @@ export class AgentDefaultModelConfig extends Service {
     const editor = this.ctx.get('configEditor')
     if (editor === undefined) return
     const config = {
+      ...this.config.followLast?.get() ? { followLast: true } : {},
       provider: next.provider, model: next.model,
       ...next.reasoningEffort === undefined ? {} : { reasoningEffort: String(next.reasoningEffort) },
     }
