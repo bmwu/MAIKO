@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-14-maiko-workbench-markdown-editing.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-14-maiko-workbench-markdown-editing.md
+/agent-note-workbench-markdown-editing-follows-obsidian-and-hylo-interaction:
+  en: 4b78d1304b122b03
+  zh: 7fd74e18c34cd377
+/agent-note-workbench-markdown-editing-follows-obsidian-and-hylo-interaction/problem:
+  en: b8a6a882a72020ef
+  zh: 4fe3af832e738de5
+/agent-note-workbench-markdown-editing-follows-obsidian-and-hylo-interaction/source-findings:
+  en: e00e992e1c050ed5
+  zh: 718137dbeb6b9be3
+/agent-note-workbench-markdown-editing-follows-obsidian-and-hylo-interaction/decision:
+  en: c4cbb6dc49762b1a
+  zh: 2af862e92a3b14cb
+/agent-note-workbench-markdown-editing-follows-obsidian-and-hylo-interaction/alternatives-considered:
+  en: e71df6c438cad7af
+  zh: 0d270701b9159a9d
+/agent-note-workbench-markdown-editing-follows-obsidian-and-hylo-interaction/verification:
+  en: 9a115776c8896a8b
+  zh: 9e44be0bc608dc89
+/agent-note-workbench-markdown-editing-follows-obsidian-and-hylo-interaction/consequences:
+  en: 033ea9686f84bb13
+  zh: a9df0e0314b3ca68
