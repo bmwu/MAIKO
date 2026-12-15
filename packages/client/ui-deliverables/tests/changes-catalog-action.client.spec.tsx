@@ -70,9 +70,10 @@ describe('ChangesCatalogAction', () => {
     }
   })
 
-  it('loads the latest announcement and shows a dismissible loading popover', async () => {
+  it('loads every announcement and shows a dismissible loading popover', async () => {
     const f = fixture([{ turn: 2, seq: 8 }, { turn: 4, seq: 19 }])
     render(<ChangesCatalogAction {...f.props} />)
+    expect(f.loadChangesSummary).toHaveBeenCalledWith(SESSION, 8)
     expect(f.loadChangesSummary).toHaveBeenCalledWith(SESSION, 19)
     const trigger = screen.getByRole('button', { name: en['changes.catalog'] })
     fireEvent.click(trigger)
@@ -96,9 +97,44 @@ describe('ChangesCatalogAction', () => {
     expect(trigger.textContent).toBe('Changes2')
     fireEvent.click(trigger)
     const dialog = screen.getByRole('dialog', { name: en['changes.catalog'] })
-    expect(within(dialog).getByText('docs/plan.md')).toBeDefined()
+    expect(within(dialog).getByText('plan.md')).toBeDefined()
+    expect(within(dialog).queryByText('docs/plan.md')).toBeNull()
     fireEvent.click(within(dialog).getByRole('button', { name: 'View changes to docs/notes.md' }))
     expect(f.openChangesReview).toHaveBeenCalledWith({ sessionId: SESSION, seq: 19, turn: 4 }, 1)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('shows only filenames while keeping same-named documents in different directories independently reviewable', () => {
+    const files = ['docs/方案.md', 'archive/方案.md'].map(path => ({ path, display: path, added: 1, deleted: 0 }))
+    const f = fixture([{ turn: 4, seq: 19 }], { [changesSummaryUrl(SESSION, 19)]: { ...summary, files } })
+    render(<ChangesCatalogAction {...f.props} />)
+    const trigger = screen.getByRole('button', { name: 'Edited 2 files' })
+    for (const [index, file] of files.entries()) {
+      fireEvent.click(trigger)
+      const dialog = within(screen.getByRole('dialog'))
+      expect(dialog.getAllByText('方案.md')).toHaveLength(2)
+      const row = dialog.getByRole('button', { description: '/workspace/' + file.path })
+      expect(row.textContent).not.toContain('/')
+      fireEvent.click(row)
+      expect(f.openChangesReview).toHaveBeenLastCalledWith({ sessionId: SESSION, seq: 19, turn: 4 }, index)
+    }
+  })
+
+  it('counts unique paths, keeps each turn’s diff and ignores an expired summary', () => {
+    const f = fixture([{ turn: 1, seq: 1 }, { turn: 2, seq: 8 }, { turn: 4, seq: 19 }], {
+      [changesSummaryUrl(SESSION, 1)]: 'missing',
+      [changesSummaryUrl(SESSION, 8)]: { ...summary, turn: 2 },
+      [changesSummaryUrl(SESSION, 19)]: { ...summary, total: 1, files: [summary.files[1]!] },
+    })
+    render(<ChangesCatalogAction {...f.props} />)
+    const trigger = screen.getByRole('button', { name: 'Edited 2 files' })
+    fireEvent.click(trigger)
+    const rows = screen.getAllByRole('button', { name: 'View changes to docs/notes.md' })
+    expect(rows).toHaveLength(2)
+    fireEvent.click(rows[1]!)
+    expect(f.openChangesReview).toHaveBeenCalledWith({ sessionId: SESSION, seq: 8, turn: 2 }, 1)
+    fireEvent.click(trigger)
+    fireEvent.keyDown(trigger, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 

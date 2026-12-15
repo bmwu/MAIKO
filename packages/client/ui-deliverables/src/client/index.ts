@@ -26,7 +26,7 @@ import { PresentedOpenController } from './present-open.ts'
 import { PresentRow } from './PresentRow.tsx'
 import { DeliverablesTail, type DeliverablesInjected } from './Deliverables.tsx'
 import { ChangesCatalogAction, type ChangesCatalogInjected } from './ChangesCatalogAction.tsx'
-import { ReviewTab, type ReviewInjected } from './ReviewTab.tsx'
+import { ReviewLeading, ReviewTab, type ReviewInjected } from './ReviewTab.tsx'
 import { CHANGES_REVIEW_ID, changesReviewDefinition } from './review-definition.ts'
 import { createReviewStore } from './review-store.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type DeliverablesKey } from './locales.ts'
@@ -110,9 +110,17 @@ export function apply(ctx: ClientContext): void {
   ))
   const t = ctx.locale.bind(NS)
   ctx.effect(() => ctx.sidebarRightTabs.register(changesReviewDefinition(t)), 'ui-deliverables: changes-review type')
+  const reviewStore = createReviewStore()
+  ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.leading', () => ctx.slots.register(
+    {
+      name: 'sidebar.right.pane.tab.leading', key: CHANGES_REVIEW_ID, store: reviewStore,
+      inject: () => ({ hooks: { changesSummary: summaries.state } }),
+    },
+    ReviewLeading,
+  )), 'ui-deliverables: changes-review file tree')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register(
     {
-      name: 'sidebar.right.pane.tab', key: CHANGES_REVIEW_ID, locale: NS, store: createReviewStore(),
+      name: 'sidebar.right.pane.tab', key: CHANGES_REVIEW_ID, locale: NS, store: reviewStore,
       children: { 'deliverables.review.file.actions': { kind: 'list', scope: 'session' } },
       inject: (): ReviewInjected => ({
         hooks: { changesSummary: summaries.state, changesDiff: diffs.state, presentedOpen: opener.state, presentedHost: opener.host },

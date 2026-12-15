@@ -4,13 +4,14 @@
  * side, wrapped or scrolling, and controls to open the file itself.
  */
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   IconChevronDownOutlineRegular, IconCompareSplitOutlineRegular, IconInspectOutlineRegular,
   IconNowrapFillRegular, IconWrapFillRegular, Menu, PathLabel, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
+import type { InjectFace, PropsRenderFactories, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import { fileAddressFor, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceChangedFile } from '@deepseek-ai/dsh-workspace-changes/types'
@@ -61,23 +62,50 @@ function Counts({ file, t }: { file: WorkspaceChangedFile } & PropsLocale<typeof
   </>
 }
 
-/**
- * The review type's body, registered under `sidebar.right.pane.tab` as `changes-review`.
- * @param props - composed slot props.
- * @returns the selected file's comparison behind the file selector, or the state that stands in for it.
- */
-export function ReviewTab({
-  useTabInfo, sessionId, useSessions, useStore, actions, useChangesSummary, useChangesDiff, usePresentedOpen, usePresentedHost,
-  loadChangesSummary, loadChangesDiff, reloadPresentedHost, openChanged, t, renderSlot,
-}: ReviewTabProps): ReactNode {
+type ReviewFileProps = Pick<ReviewTabProps, 'sessionId' | 'useTabInfo' | 'useChangesSummary' | 'useStore' | 'useSessions'>
+
+/** Resolve the same file for the diff, the navigator highlight and the full-file action. */
+function useReviewFile({ sessionId, useTabInfo, useChangesSummary, useStore, useSessions }: ReviewFileProps) {
   const { tab } = useTabInfo()
-  const { navigation, signal } = tab
   const coordinates = useMemo(() => parseChangesReviewAddress(tab.contentId), [tab.contentId])
   if (coordinates === undefined) throw new Error(`ui-deliverables: not a review address "${tab.contentId}"`)
-  const { seq } = coordinates
   const cwd = useSessions(sessions => selectSessionDirectory(sessions, sessionId))
-  const summary = useChangesSummary(value => value[changesSummaryUrl(sessionId, seq)])
+  const summary = useChangesSummary(value => value[changesSummaryUrl(sessionId, coordinates.seq)])
   const state = useStore(store => store.byTab[tab.id])
+  const files = typeof summary === 'object' ? summary.files : []
+  // A second click can navigate an existing review before its effect commits the new index.
+  const requested = state?.navigated === tab.navigation.revision
+    ? state.index : navigatedIndex(tab.navigation.params) ?? state?.index ?? 0
+  const index = files[requested] === undefined ? 0 : requested
+  const file = files[index]
+  const address = file === undefined || typeof summary !== 'object' ? undefined
+    : fileAddressFor(sessionId, cwd, resolveWorkspacePath(summary.cwd, file.path))
+  return { tab, coordinates, summary, state, files, file, index, address }
+}
+
+/** Keep the pane's workspace tree mounted beside the selected comparison. */
+export function ReviewLeading(props: PropsRuntime<'sidebar.right.pane.tab.leading'> & PropsRenderFactories
+  & PropsStore<ReturnType<typeof createReviewStore>> & Pick<ReviewFileProps, 'useChangesSummary'>): ReactNode {
+  const { placement, useTabInfo, renderFactorySlot } = props
+  const { tab, address } = useReviewFile(props)
+  const onOpen = useCallback((target: string) => { tab.actions.openResource(target) }, [tab.actions])
+  return placement === 'strip'
+    ? renderFactorySlot('sidebar.files.navigator.toggle', { useTabInfo })
+    : renderFactorySlot('sidebar.files.navigator', { useTabInfo, page: false, shell: true, onOpen,
+      ...address === undefined ? {} : { currentAddress: address } })
+}
+
+/**
+ * The review type's body, registered under `sidebar.right.pane.tab` as `changes-review`.
+ * @param props - the shared review state and file actions.
+ * @returns the selected file's comparison behind the file selector, or the state that stands in for it.
+ */
+export function ReviewTab(props: ReviewTabProps): ReactNode {
+  const { sessionId, actions, useChangesDiff, usePresentedOpen, usePresentedHost,
+    loadChangesSummary, loadChangesDiff, reloadPresentedHost, openChanged, t, renderSlot } = props
+  const { tab, coordinates, summary, state, files, file, index, address } = useReviewFile(props)
+  const { navigation, signal } = tab
+  const { seq } = coordinates
   const host = usePresentedHost(value => value)
   // Every navigation to this tab applies its file index once; the first one seeds the tab's choices.
   useEffect(() => {
@@ -95,12 +123,6 @@ export function ReviewTab({
   useEffect(() => {
     if (host === null) void reloadPresentedHost()
   }, [host, reloadPresentedHost])
-  const files = typeof summary === 'object' ? summary.files : []
-  // Listed paths are relative to the directory the turn started in, which the Session may have left since.
-  const turnCwd = typeof summary === 'object' ? summary.cwd : undefined
-  // A navigated index the summary does not list falls back to the first file.
-  const index = state !== undefined && files[state.index] !== undefined ? state.index : 0
-  const file = files[index]
   const diffState = useChangesDiff(value => file === undefined ? undefined : value[changesDiffUrl(sessionId, seq, index)])
   useEffect(() => {
     if (file !== undefined && diffState === undefined) void loadChangesDiff(sessionId, seq, index)
@@ -143,9 +165,9 @@ export function ReviewTab({
               {wrap ? <IconNowrapFillRegular /> : <IconWrapFillRegular />}
             </button>
           </Tooltip>
-          {file !== undefined && <Tooltip label={t('review.openFile')} side="bottom" delayMs={500}>
+          {file !== undefined && address !== undefined && <Tooltip label={t('review.openFile')} side="bottom" delayMs={500}>
             <button type="button" className={css.tool} aria-label={t('review.openFileAria', { name: file.display })} data-review-tool="open-file"
-              onClick={() => { tab.actions.openResource(fileAddressFor(sessionId, cwd, resolveWorkspacePath(turnCwd, file.path))) }}>
+              onClick={() => { tab.actions.openResource(address) }}>
               <IconInspectOutlineRegular />
             </button>
           </Tooltip>}

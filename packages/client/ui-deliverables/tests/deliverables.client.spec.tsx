@@ -656,6 +656,14 @@ describe('ChangedFiles card', () => {
     return { props, openFile, view }
   }
 
+  it.each([1, 2])('opens Markdown directly from a %i-file chat card using the recorded working directory', (total) => {
+    const files = [changedFile('notes/report.MD', 1, 0), changedFile('script.ts', 3, 0)].slice(0, total)
+    const { view, openFile, props } = renderCard(undefined, en, undefined, servedStore({ ...served, files, total }))
+    fireEvent.click(view.getByRole('button', { name: 'Open notes/report.MD in sidebar' }))
+    expect(openFile).toHaveBeenCalledExactlyOnceWith('/workspace/notes/report.MD')
+    expect(props.openChangesReview).not.toHaveBeenCalled()
+  })
+
   it.each([en, zh])('shows one edited filename without a list and opens its review', (locale) => {
     const single = servedStore({ turn: 1, cwd: '/workspace', files: [changedFile('src/example.scss', 3, 1)], total: 1, added: 3, deleted: 1 })
     const { props, view } = renderCard(new PresentedOpenController(), locale, { changes, presented: [] }, single)
@@ -928,6 +936,7 @@ describe('plugin registration', () => {
         'conversation.session.header.utilities': { kind: 'list', scope: 'session' },
         'tool.call.toolview': { kind: 'keyed', scope: 'session' },
         'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
+        'sidebar.right.pane.tab.leading': { kind: 'keyed', scope: 'session' },
       },
     } as never, () => null)
     const registerTab = vi.fn(() => () => { registered = undefined })
@@ -961,6 +970,10 @@ describe('plugin registration', () => {
     expect(registered).toMatchObject({ kind: 'changes-review', patterns: ['dsh-resource://changes-review/**'] })
     const [tabEntry] = ctx.slots.entries('sidebar.right.pane.tab')
     expect(tabEntry?.options.key).toBe('@deepseek-ai/dsh-client-ui-deliverables')
+    const [leading] = ctx.slots.entries('sidebar.right.pane.tab.leading')
+    expect(leading?.options.key).toBe(tabEntry?.options.key)
+    const treeFace = leading!.inject!(brandString<SessionId>('child-session') as never) as Pick<ChangesCatalogInjected, 'hooks'>
+    expect(treeFace.hooks.changesSummary).toBeDefined()
 
     // The prose face is live while the plugin is: a produced turn yields a
     // resolver whose matches open through the owner-supplied opener.

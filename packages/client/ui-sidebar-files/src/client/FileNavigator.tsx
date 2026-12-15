@@ -38,6 +38,8 @@ export interface FileNavigatorInput {
   readonly page: boolean
   /** Draw as the pane's full-height structural rail instead of an inset card. */
   readonly shell?: boolean
+  /** File currently inspected by a composite tab, such as a turn review. */
+  readonly currentAddress?: string
   /** Ask the containing plugin to open a file. @param address - the file's resource address. */
   readonly onOpen: (address: string) => void
 }
@@ -171,13 +173,14 @@ function SearchFailure({ failure, onRetry, t }: {
  * @returns the navigator, or nothing while hidden or without a workspace.
  */
 export function FileNavigator({
-  useTabInfo, page, shell = false, onOpen, sessionId, useSessions, useStore, actions, useRowWidth, useCanOpen, useSearchPreferences,
-  attach, placeBeside, hold, toggle, scrolled, bodyDrawn, currentDrawn, navigatorDrawn,
+  useTabInfo, page, shell = false, currentAddress, onOpen, sessionId, useSessions, useStore, actions, useRowWidth, useCanOpen,
+  useSearchPreferences, attach, placeBeside, hold, toggle, scrolled, bodyDrawn, currentDrawn, navigatorDrawn,
   setQuery, toggleSearch, retrySearch, setSearchPreferences, searchDrawn, t, renderFactorySlot, useContextMenu,
 }: FactoryComponentPropsOf<'sidebar.files.navigator'>): ReactNode {
   const { tab, panel } = useTabInfo()
   const { getTriggerProps } = useContextMenu()
   const paneId = panel.id
+  const fileAddress = currentAddress ?? tab.contentId
   // The tree is rooted at the directory the Session works in; the face searches again when it changes.
   const cwd = useSessions(sessions => selectSessionDirectory(sessions, sessionId))
   const state = useStore(store => store.byPane[paneId])
@@ -213,8 +216,8 @@ export function FileNavigator({
   // the face restores that view's scroll offset once its rows are drawn.
   const resultsShown = search !== undefined
   const bodyRef = useCallback(
-    (body: HTMLDivElement | null) => { bodyDrawn(paneId, tab.contentId, body) },
-    [bodyDrawn, paneId, tab.contentId, resultsShown],
+    (body: HTMLDivElement | null) => { bodyDrawn(paneId, fileAddress, body) },
+    [bodyDrawn, paneId, fileAddress, resultsShown],
   )
   const inputRef = useCallback((element: HTMLInputElement | null) => {
     input.current = element
@@ -230,7 +233,7 @@ export function FileNavigator({
   useEffect(() => page || cwd === undefined ? undefined : placeBeside(tab.id), [page, cwd, placeBeside, tab.id])
   useEffect(() => cwd === undefined || !open ? undefined : hold(paneId, cwd), [cwd, open, paneId, hold])
 
-  const relativePath = tree === undefined ? undefined : relativeFileOf(tab.contentId, sessionId, tree.root)
+  const relativePath = tree === undefined ? undefined : relativeFileOf(fileAddress, sessionId, tree.root)
   const location = useMemo(
     () => tree === undefined || relativePath === undefined ? undefined : locateFile(tree, relativePath),
     [tree, relativePath],

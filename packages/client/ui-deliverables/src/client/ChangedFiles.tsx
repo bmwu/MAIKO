@@ -34,37 +34,49 @@ function Counts({ added, deleted, t }: { added: number; deleted: number } & Prop
  * @param props - the recorded summary, the review opener, and localized copy.
  * @returns the card.
  */
-export function ChangedFiles({ changes, openReview, t, sessionId, useChangesDiff, loadChangesDiff }: {
+export function ChangedFiles({ changes, openReview, openFile, catalogTurn, t, sessionId, useChangesDiff, loadChangesDiff }: {
   /** The served summary with the sequence of the event that announced it; paths resolve against its `cwd`. */
   changes: Pick<ChangesSummary, 'cwd' | 'files' | 'total' | 'added' | 'deleted'> & { seq: number }
+  /** Only chat cards open Markdown directly. Catalog rows always review their recorded turn. */
+  openFile?: (path: string) => void
+  /** In the Session popover, show each file by name under its turn. */
+  catalogTurn?: number
   /** Open the turn's review on the file at an original summary index. */
   openReview: (index: number) => void
 } & PropsLocale<typeof NS> & PreviewProps) {
   const cardRef = useRef<HTMLDivElement>(null)
   const pathDescriptionId = useId()
   const [expanded, setExpanded] = useState(false)
-  const singleFile = changes.total === 1 ? changes.files[0] : undefined
-  const foldable = changes.files.length > COLLAPSED_ROWS
+  const fileAction = (file: ChangesSummary['files'][number], index: number) =>
+    openFile !== undefined && /\.(?:md|markdown)$/i.test(file.path) && !file.binary
+      ? { 'aria-label': t('presented.previewButton', { name: file.display }),
+        onClick: () => { openFile(resolveWorkspacePath(changes.cwd, file.path)) } }
+      : { 'aria-label': t('changes.viewDiff', { name: file.display }), onClick: () => { openReview(index) } }
+  const singleFile = catalogTurn === undefined && changes.total === 1 ? changes.files[0] : undefined
+  const foldable = catalogTurn === undefined && changes.files.length > COLLAPSED_ROWS
   const rows = foldable && !expanded ? changes.files.slice(0, COLLAPSED_ROWS) : changes.files
-  const header = <button type="button" className={css.header}
-    aria-label={singleFile === undefined ? t('changes.openReview') : t('changes.viewDiff', { name: singleFile.display })}
-    aria-describedby={singleFile === undefined ? undefined : pathDescriptionId}
-    onClick={() => { openReview(0) }}>
-    <span className={css.tile}>
-      {singleFile === undefined ? <FileTypeIcon kind="code" size={20} /> : <FileTypeIcon path={singleFile.path} size={20} />}
-    </span>
-    <span className={css.titles}>
-      <span className={css.title}>{singleFile === undefined
-        ? t('changes.title', { count: String(changes.total) })
-        : t('changes.singleTitle', { name: basename(singleFile.path) })}</span>
-      <span className={css.stat}>
-        <span className={css.statCounts}>{singleFile?.binary === true ? t('changes.binary')
-          : singleFile?.oversized === true ? t('changes.oversized')
-            : <Counts t={t} added={changes.added} deleted={changes.deleted} />}</span>
-        <span className={css.previewHint}>{t('presented.preview')}</span>
+  const header = catalogTurn !== undefined
+    ? <div className={css.turn}>{t('review.title', { turn: String(catalogTurn) })}</div>
+    : <button type="button" className={css.header}
+      aria-describedby={singleFile === undefined ? undefined : pathDescriptionId}
+      {...singleFile === undefined
+        ? { 'aria-label': t('changes.openReview'), onClick: () => { openReview(0) } }
+        : fileAction(singleFile, 0)}>
+      <span className={css.tile}>
+        {singleFile === undefined ? <FileTypeIcon kind="code" size={20} /> : <FileTypeIcon path={singleFile.path} size={20} />}
       </span>
-    </span>
-  </button>
+      <span className={css.titles}>
+        <span className={css.title}>{singleFile === undefined
+          ? t('changes.title', { count: String(changes.total) })
+          : t('changes.singleTitle', { name: basename(singleFile.path) })}</span>
+        <span className={css.stat}>
+          <span className={css.statCounts}>{singleFile?.binary === true ? t('changes.binary')
+            : singleFile?.oversized === true ? t('changes.oversized')
+              : <Counts t={t} added={changes.added} deleted={changes.deleted} />}</span>
+          <span className={css.previewHint}>{t('presented.preview')}</span>
+        </span>
+      </span>
+    </button>
   return <div ref={cardRef} className={css.card} data-changed-files data-single={singleFile !== undefined || undefined}>
     {singleFile === undefined ? header : <>
       <HoverCard variant="preview" widthAnchorRef={cardRef} openDelayMs={500} anchor={header}
@@ -81,10 +93,9 @@ export function ChangedFiles({ changes, openReview, t, sessionId, useChangesDiff
               display={resolveWorkspacePath(changes.cwd, file.path)}
               useChangesDiff={useChangesDiff} loadChangesDiff={loadChangesDiff} t={t} />}
             anchor={<button type="button" className={css.row}
-              aria-label={t('changes.viewDiff', { name: file.display })}
-              aria-describedby={`${pathDescriptionId}-${index}`}
-              onClick={() => { openReview(index) }}>
-              <span className={css.path}>{file.display}</span>
+              {...fileAction(file, index)}
+              aria-describedby={`${pathDescriptionId}-${index}`}>
+              <span className={css.path}>{catalogTurn === undefined ? file.display : basename(file.path)}</span>
               <span className={css.counts}>
                 {file.binary === true ? t('changes.binary')
                   : file.oversized === true ? t('changes.oversized')

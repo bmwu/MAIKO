@@ -35,8 +35,11 @@
 .popover {
   position: fixed;
   position-area: none;
-  top: max(16px, calc(anchor(bottom) + 5px));
-  right: max(16px, calc(100vw - anchor(right)));
+  /* In a right inset, anchor(right) already measures from the viewport's right edge. */
+  top: 48px;
+  right: 16px;
+  top: max(16px, calc(anchor(bottom, 43px) + 5px));
+  right: clamp(16px, anchor(right, 16px), calc(100vw - 376px));
   z-index: 100;
   box-sizing: border-box;
   width: 360px;
@@ -55,6 +58,7 @@
 }
 
 .popover > [data-changed-files] { margin-top: 0; }
+.popover > [data-changed-files] + [data-changed-files] { margin-top: 8px; }
 
 .status {
   padding: 16px;

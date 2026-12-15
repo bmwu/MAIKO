@@ -18,7 +18,7 @@ import { ChangesDiffStore } from '../src/client/changes-diff.ts'
 import { ChangesSummaryStore } from '../src/client/changes-summary.ts'
 import { PresentedOpenController } from '../src/client/present-open.ts'
 import {
-  ReviewTab, type ReviewInjected, type ReviewTabProps,
+  ReviewLeading, ReviewTab, type ReviewInjected, type ReviewTabProps,
 } from '../src/client/ReviewTab.tsx'
 import { hunkRows, MAX_RENDERED_LINES, renderedHunks, splitRows } from '../src/client/FileDiff.tsx'
 import { changesReviewDefinition } from '../src/client/review-definition.ts'
@@ -189,10 +189,31 @@ describe('ReviewTab', () => {
     } as ReviewTabProps
     const view = render(<ReviewTab {...runtime} />)
     return {
-      view, injected, tabActions, store, aborter, summaries, diffs, controller,
+      view, injected, tabActions, store, aborter, summaries, diffs, controller, runtime,
       rerender: () => { view.rerender(<ReviewTab {...runtime} />) },
     }
   }
+
+  it('keeps the review navigator and full-file action on the same path when selecting a different file', () => {
+    const { runtime, tabActions, summaries, store } = mount({ params: { index: 2 } })
+    const renderFactorySlot = vi.fn(() => null)
+    const props = { ...runtime, renderFactorySlot } as unknown as Parameters<typeof ReviewLeading>[0]
+    const strip = render(<ReviewLeading {...props} placement="strip" />)
+    expect(renderFactorySlot).toHaveBeenLastCalledWith('sidebar.files.navigator.toggle', { useTabInfo: runtime.useTabInfo })
+    strip.unmount()
+    render(<ReviewLeading {...props} placement="rail" />)
+    const lastInput = () => (renderFactorySlot.mock.lastCall as unknown as [string, {
+      currentAddress?: string
+      onOpen: (address: string) => void
+    }])[1]
+    expect(lastInput().currentAddress).toBeUndefined()
+    act(() => { summaries.state.set({ [SUMMARY_URL]: summary }) })
+    expect(lastInput().currentAddress).toBe(fileAddressFor(SESSION, '/work/app', 'notes.txt'))
+    act(() => { store.actions.selected(TAB, 0) })
+    expect(lastInput().currentAddress).toBe(fileAddressFor(SESSION, '/work/app', 'src/app/main.ts'))
+    lastInput().onOpen('other-address')
+    expect(tabActions.openResource).toHaveBeenCalledWith('other-address')
+  })
 
   it('reads the summary, opens on the navigated file, and switches files through the selector', () => {
     const summaries = new ChangesSummaryStore()

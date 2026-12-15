@@ -46,6 +46,9 @@
       "path": "../ui-primitives"
     },
     {
+      "path": "../ui-sidebar-files"
+    },
+    {
       "path": "../ui-sidebar-right"
     },
     {
