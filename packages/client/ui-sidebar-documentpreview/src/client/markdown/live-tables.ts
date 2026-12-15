@@ -7,7 +7,7 @@ import { Prec, StateField, type EditorState, type Range } from '@codemirror/stat
 import { Decoration, EditorView, keymap, WidgetType, type DecorationSet } from '@codemirror/view'
 import type { MarkdownPreviewKey } from './locales.ts'
 import {
-  applyTableAction, colAfterAction, parseTable, rowAfterAction, serializeTable, splitRow,
+  applyTableAction, colAfterAction, isDelimiterRow, parseTable, rowAfterAction, serializeTable, splitRow,
   stepCell, stepCellVertical, tableActionEnabled, type TableModel,
 } from './table-model.ts'
 
@@ -58,7 +58,49 @@ export function cellChange(line: string, col: number, value: string) {
   return { ...span, insert }
 }
 
-const cellParser = parser.configure(GFM)
+const markdownParser = parser.configure(GFM)
+
+/** Adapted from SoloMD cm-live-blocks.ts #500 and markdown.ts T08-9.
+ * The GFM parser may group two adjacent tables or trailing prose into one node.
+ * Keep offsets in original source units so edits still target the correct grid. */
+function tableParts(source: string) {
+  const lines = source.split('\n')
+  const parts: { from: number; to: number }[] = []
+  let offset = 0
+  let start = 0
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string
+    if (i >= 2) {
+      if (!line.includes('|')) break
+      if (!isDelimiterRow(line) && i + 1 < lines.length && isDelimiterRow(lines[i + 1] as string)) {
+        parts.push({ from: start, to: offset - 1 })
+        start = offset
+      }
+    }
+    offset += line.length + 1
+  }
+  parts.push({ from: start, to: offset - 1 })
+  return parts
+}
+
+/** Insert display-only breaks in the reading renderer. Never change the saved document. */
+export function separateReadingTables(markdown: string) {
+  if (!markdown.includes('|')) return markdown
+  const text = markdown.replace(/\r\n?/g, '\n')
+  let result = ''
+  let cursor = 0
+  markdownParser.parse(text).iterate({ enter(node) {
+    if (node.name !== 'Table') return
+    const source = text.slice(node.from, node.to)
+    for (const part of tableParts(source)) {
+      if (part.to === source.length) continue
+      const after = node.from + part.to + 1
+      result += text.slice(cursor, after) + '\n'
+      cursor = after
+    }
+  } })
+  return result + text.slice(cursor)
+}
 const inlineTags = new Map([
   ['StrongEmphasis', 'strong'], ['Emphasis', 'em'], ['Strikethrough', 's'], ['InlineCode', 'code'],
 ])
@@ -75,7 +117,7 @@ function showCell(cell: HTMLTableCellElement, value: string) {
   let offset = 2
   cell.replaceChildren()
   let parent: HTMLElement = cell
-  cellParser.parse(source).iterate({
+  markdownParser.parse(source).iterate({
     enter(node) {
       const tag = inlineTags.get(node.name)
       if (!tag) return
@@ -349,9 +391,13 @@ export function liveTables(t: Label) {
       if (node.name === 'FencedCode') return false
       if (node.name !== 'Table') return
       const source = state.doc.sliceString(node.from, node.to)
-      const model = editableTable(source)
-      if (model) ranges.push(Decoration.replace({ block: true,
-        widget: new GridWidget(node.from, source, model, t) }).range(node.from, node.to))
+      for (const part of tableParts(source)) {
+        const block = source.slice(part.from, part.to)
+        const model = editableTable(block)
+        const from = node.from + part.from
+        if (model) ranges.push(Decoration.replace({ block: true,
+          widget: new GridWidget(from, block, model, t) }).range(from, node.from + part.to))
+      }
       return false
     } })
     return Decoration.set(ranges)

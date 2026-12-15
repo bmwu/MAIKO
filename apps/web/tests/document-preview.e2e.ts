@@ -1767,6 +1767,41 @@ else process.exit(1);
     expect(tripwire.pageErrors).toEqual([])
   })
 
+  it('keeps adjacent tables separate, scrolls wide cells inside a narrow page and edits only the second table', async () => {
+    onTestFailed(() => saveFailureShot(page, `screenshots/0908-document-preview/wide-grid-${process.pid}`))
+    const row = (values: string[]) => '| ' + values.join(' | ') + ' |'
+    const labels = Array.from({ length: 12 }, (_, index) => '项目' + String(index + 1))
+    const markdown = [
+      '| 周报 | 状态 |', '| --- | --- |', '| **第一行** | 完成 |',
+      row(labels), row(labels.map(() => '---')), row(labels.map(label => label + '未完成')),
+      '紧随表格的正文。',
+    ].join('\r\n')
+    const { column, preview, path } = await openMarkdownSample('wide-grid.md', markdown)
+    await preview.locator('.maiko-lp-table-frame').nth(1).waitFor()
+    const choose = async (selector: string, name: string) => {
+      await column.locator(selector).click()
+      await page.getByRole('menuitem', { name, exact: true }).click()
+    }
+    await choose('[data-markdown-layout-menu]', 'Narrow')
+    const editor = preview.locator('.cm-content')
+    const grid = editor.locator('.maiko-lp-table-scroll').nth(1)
+    expect(await grid.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true)
+    expect(await editor.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+    await editor.getByRole('cell', { name: '项目12未完成' }).click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.insertText('已校对')
+    await choose('[data-document-edit-toggle]', 'Reading view')
+    const reading = preview.locator('[data-document-markdown]')
+    await reading.getByRole('cell', { name: '已校对' }).waitFor()
+    expect(await reading.getByRole('table').count()).toBe(2)
+    expect(await reading.locator('td strong').innerText()).toBe('第一行')
+    expect(await reading.locator('p').innerText()).toBe('紧随表格的正文。')
+    expect(await reading.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+    await expect.poll(() => readFile(path, 'utf8')).toBe(markdown.replace('项目12未完成', '已校对'))
+    await choose('[data-markdown-layout-menu]', 'Centered')
+    expect(tripwire.pageErrors).toEqual([])
+  })
+
   it('keeps Markdown page widths consistent across modes and aligns headings, prose, lists, tables and code when switching views', async () => {
     onTestFailed(() => saveFailureShot(page, `screenshots/0908-document-preview/layout-${process.pid}`))
     const markdown = ['# 周报', '', '本周工作进展。', '', '## 工作安排', '', '- 整理文档', '- 校对数据', '',

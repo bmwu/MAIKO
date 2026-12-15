@@ -2,6 +2,7 @@
 /** Markdown preview uses one accumulated document across page arrivals and EOF. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { forceParsing } from '@codemirror/language'
 import { EditorView } from '@codemirror/view'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { MarkdownBody, type MarkdownBodyProps } from '../src/client/markdown/MarkdownBody.tsx'
@@ -249,6 +250,42 @@ describe('MarkdownBody', () => {
     fireEvent.paste(cm.contentDOM, { clipboardData: { getData: () => 'ordinary', files: [] } })
     fireEvent.paste(cm.contentDOM, { clipboardData: { getData: (type: string) => type === 'text/plain' ? 'a\tb\nx\ty' : '' } })
     expect(cm.contentDOM.querySelector('table')).not.toBeNull()
+  })
+
+  it('SoloMD #500 splits adjacent grids and leaves following prose outside them in both views without rewriting CRLF', () => {
+    const text = [
+      'A | B | C', '--- | :---: | ---', '无首尾管道 | 2 | 3', '',
+      '| 空表 | 只有表头 |', '| :--- | ---: |', '',
+      '| 变体A | 变体B | 变体C |', '| :-- | --: | :-: |', '| 1 | 2 | 3 |', '',
+      '| 表一 | 列 |', '| --- | --- |', '| A | 1 |', '| 表二 | 列 |', '| --- | --- |', '| B | 2 |',
+      '这里是紧随表格的正文。',
+    ].join('\r\n')
+    const { view, editor, fixture } = weekly(text)
+    for (const mode of ['edit', 'read'] as const) {
+      view.rerender(<MarkdownBody {...fixture} editor={{ ...editor, mode }} />)
+      const tables = view.getAllByRole('table')
+      expect(tables.map(table => table.querySelector('th')?.textContent), mode).toEqual(['A', '空表', '变体A', '表一', '表二'])
+      expect(tables[1]!.querySelectorAll('td')).toHaveLength(0)
+      const host = view.container.querySelector(mode === 'edit' ? '.cm-content' : '[data-document-markdown]')!
+      expect(host.querySelector('p:last-child, .cm-line:last-child')?.textContent).toBe('这里是紧随表格的正文。')
+    }
+    expect(editor.update).not.toHaveBeenCalled()
+  })
+
+  it('SoloMD #457 and #500 keep table and image examples inside a long code fence inert', () => {
+    const table = '| A | B |\n| --- | --- |\n| **示例** | 2 |'
+    const fence = ['~~~md', 'x'.repeat(4200), table, '![示例](a.png)', '~~~'].join('\n')
+    const { view, cm } = weekly(table + '\n\n' + fence)
+    act(() => { expect(forceParsing(cm, cm.state.doc.length, 1000)).toBe(true) })
+    const grids: number[] = []
+    for (const set of cm.state.facet(EditorView.atomicRanges)) {
+      set(cm).between(0, cm.state.doc.length, (from, to) => {
+        if (to - from >= table.length) grids.push(from)
+      })
+    }
+    expect(grids).toEqual([0])
+    expect(view.container.querySelector('[data-markdown-live-widget="image"]')).toBeNull()
+    expect(view.getByRole('cell', { name: '示例' }).querySelector('strong')).not.toBeNull()
   })
 
   it('ignores late input from a removed grid and does not rewrite an already aligned column', () => {

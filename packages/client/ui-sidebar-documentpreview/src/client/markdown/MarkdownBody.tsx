@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { MarkdownDelegateProvider, MarkdownText, type FileDragActions, type MarkdownLabels, useMarkdownDelegate } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DocumentPreviewProps } from '../document/contract.ts'
+import { separateReadingTables } from './live-tables.ts'
 import { splitFrontmatter } from './frontmatter.ts'
 import type { FrontmatterFieldsProps } from './frontmatter-fields.tsx'
 import { markdownImageUrl } from './path-images.ts'
@@ -66,9 +67,10 @@ export function MarkdownBody({
   }), [copyLabel, copiedLabel, footnotes, codeLabel, wrapLabel, unwrapLabel])
   const text = editor?.phase === 'ready' ? editor.text : content.kind === 'text' ? content.text : ''
   const split = useMemo(() => splitFrontmatter(text), [text])
-  if (content.kind !== 'text') return null
   const ready = editor?.phase === 'ready'
   const editing = ready && editor.mode !== 'read'
+  const readingText = useMemo(() => editing ? '' : separateReadingTables(split?.body ?? text), [editing, split, text])
+  if (content.kind !== 'text') return null
   return (
     <>
       {ready && (
@@ -89,7 +91,7 @@ export function MarkdownBody({
         <div className={css.document} data-document-markdown data-markdown-layout={layout}>
           {split === undefined ? null : <FrontmatterBox source={split.source} />}
           <MarkdownDelegateProvider {...delegate} fileImages={fileImages}>
-            <MarkdownText text={split?.body ?? text} streaming={!content.eof} labels={labels} pathImages={pathImages} />
+            <MarkdownText text={readingText} streaming={!content.eof} labels={labels} pathImages={pathImages} />
           </MarkdownDelegateProvider>
         </div>
       )}
