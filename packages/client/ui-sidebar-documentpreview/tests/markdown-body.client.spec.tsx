@@ -52,6 +52,41 @@ describe('MarkdownBody', () => {
     return { view, cm, editor, fixture }
   }
 
+  it.each(['\n', '\r\n'])('opens on the body with properties folded, without saving until typing (%j)', (eol) => {
+    const prefix = ['---', 'title: Demo', '---', ''].join(eol)
+    const { view, cm, editor } = weekly(prefix + '正文')
+    const card = () => view.container.querySelector('[data-markdown-live-widget="properties"]')
+    expect(card()?.textContent).toBe('titleDemo')
+    expect(cm.state.selection.main.head).toBe(cm.state.doc.line(4).from)
+    expect(editor.update).not.toHaveBeenCalled()
+    act(() => { cm.dispatch(cm.state.replaceSelection('新')) })
+    expect(editor.update).toHaveBeenCalledExactlyOnceWith(prefix + '新正文')
+    fireEvent.mouseDown(card()!)
+    expect(card()).toBeNull()
+    expect(cm.contentDOM.textContent).toContain('title: Demo')
+    act(() => { cm.dispatch({ selection: { anchor: cm.state.doc.length } }) })
+    expect(card()?.textContent).toBe('titleDemo')
+    expect(editor.update).toHaveBeenCalledOnce()
+  })
+
+  it.each(['正文', '\n正文'])('keeps metadata-only files intact and separates the first input %j exactly once', (input) => {
+    const text = '---\ntitle: Demo\n---'
+    const { view, cm, editor } = weekly(text)
+    expect(view.container.querySelector('[data-markdown-live-widget="properties"]')).not.toBeNull()
+    expect(editor.update).not.toHaveBeenCalled()
+    act(() => { cm.dispatch({ ...cm.state.replaceSelection(input), userEvent: 'input.type' }) })
+    expect(editor.update).toHaveBeenCalledExactlyOnceWith(text + '\n正文')
+    expect(cm.state.selection.main.head).toBe(cm.state.doc.length)
+  })
+
+  it('starts after a hidden heading marker and leaves plain or unfinished documents at the beginning', () => {
+    const { cm, editor } = weekly('\uFEFF---\ntitle: Demo\n...\n# 标题')
+    act(() => { cm.dispatch(cm.state.replaceSelection('新')) })
+    expect(editor.update).toHaveBeenCalledWith('\uFEFF---\ntitle: Demo\n...\n# 新标题')
+    expect(weekly('普通正文').cm.state.selection.main.head).toBe(0)
+    expect(weekly('---\ntitle: incomplete').cm.state.selection.main.head).toBe(0)
+  })
+
   it('formats the selected text as one transaction and keeps the selection bar out of code and IME', () => {
     const { view, cm, editor } = weekly('周报\n\n~~~css\np {}\n~~~\n\n~~~html\n<div>\n~~~')
     act(() => { cm.dispatch({ selection: { anchor: 0, head: 2 } }) })

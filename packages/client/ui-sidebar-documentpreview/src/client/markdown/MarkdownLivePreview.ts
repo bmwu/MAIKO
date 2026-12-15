@@ -2,7 +2,7 @@
 import type { MarkdownPreviewKey } from './locales.ts'
 import { liveTables } from './live-tables.ts'
 import { syntaxTree } from '@codemirror/language'
-import { EditorState, StateField, type Range, type Extension } from '@codemirror/state'
+import { EditorState, StateField, type Range, type Extension, type Text } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
 import type { DecorationSet, ViewUpdate } from '@codemirror/view'
 import type { SyntaxNode, SyntaxNodeRef } from '@lezer/common'
@@ -203,16 +203,37 @@ class CheckboxWidget extends EditableWidget {
   }
 }
 
-function frontmatterRange(state: EditorState): { from: number; to: number; source: string } | undefined {
-  if (state.doc.lines < 2 || state.doc.line(1).text.trim() !== '---') return undefined
-  for (let number = 2; number <= state.doc.lines; number++) {
-    const line = state.doc.line(number)
+function frontmatterRange(doc: Text): { from: number; to: number; source: string } | undefined {
+  if (doc.lines < 2 || doc.line(1).text.trim() !== '---') return undefined
+  for (let number = 2; number <= doc.lines; number++) {
+    const line = doc.line(number)
     if (line.text.trim() === '---' || line.text.trim() === '...') {
-      return { from: 0, to: line.to, source: state.doc.sliceString(0, line.to) }
+      return { from: 0, to: line.to, source: doc.sliceString(0, line.to) }
     }
   }
   return undefined
 }
+
+/** Start live editing in the body, past any hidden heading prefix. Use CodeMirror offsets even for CRLF files. */
+export function initialMarkdownCaret(doc: Text): number {
+  const block = frontmatterRange(doc)
+  if (block === undefined) return 0
+  if (block.to === doc.length) return doc.length
+  const body = doc.lineAt(block.to + 1)
+  const heading = /^#{1,6}[ \t]/.exec(body.text)
+  return body.from + (heading?.[0].length ?? 0)
+}
+
+/** A properties-only file may end directly at the closing delimiter. Separate the first
+ * body input from it in the same undo step, without writing anything just by opening. */
+const startBody = EditorState.transactionFilter.of((tr) => {
+  const { doc, selection } = tr.startState
+  const end = doc.length
+  if (!tr.isUserEvent('input') || !selection.main.empty || selection.main.head !== end
+    || tr.newDoc.length <= end || tr.newDoc.sliceString(end, end + 1) === '\n'
+    || frontmatterRange(doc)?.to !== end || tr.changes.touchesRange(0, end - 1)) return tr
+  return [tr, { changes: { from: end, insert: '\n' }, sequential: true }]
+})
 
 /** Replace a multiline source block without plugin-owned decorations crossing line breaks. */
 function replaceBlockLines(
@@ -305,8 +326,9 @@ export function markdownLivePreview(options: MarkdownLivePreviewOptions): Extens
       const state = view.state
       const output: Range<Decoration>[] = []
       let references: Map<string, string> | undefined
-      const frontmatter = frontmatterRange(state)
-      const frontmatterHidden = frontmatter !== undefined && !caretTouches(state, frontmatter.from, frontmatter.to)
+      const frontmatter = frontmatterRange(state.doc)
+      const frontmatterHidden = frontmatter !== undefined
+        && !caretTouches(state, frontmatter.from, Math.min(frontmatter.to, state.doc.length - 1))
       if (frontmatterHidden) {
         replaceBlockLines(
           state, frontmatter.from, frontmatter.to,
@@ -439,7 +461,7 @@ export function markdownLivePreview(options: MarkdownLivePreviewOptions): Extens
       return true
     },
   })
-  return [fenceField, fenceCaret, codePointer, plugin, livePreviewTheme, liveTables(options.t)]
+  return [fenceField, fenceCaret, startBody, codePointer, plugin, livePreviewTheme, liveTables(options.t)]
 }
 
 /** MAIKO shell tokens applied to the rendered-in-place Markdown surface. */

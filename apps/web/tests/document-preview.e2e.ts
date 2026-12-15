@@ -1564,7 +1564,7 @@ else process.exit(1);
     await assertFixtureInventory(SNAPSHOT_DIR, ['document.expected.md', 'applications.expected.md', 'applications-no-default.expected.md', 'paging.patch.yml'])
   })
 
-  it('edits a weekly report as a grid and code, persists CRLF and reopens the saved document', async () => {
+  it('edits a weekly report as a grid and code, persists CRLF and reopens with folded YAML properties', async () => {
     onTestFailed(() => saveFailureShot(page, `screenshots/0908-document-preview/solomd-${process.pid}`))
     if (await page.getByText('LIGHTHOUSE', { exact: true }).count() === 0) {
       const settled = scaffold.whenTurnSettled()
@@ -1577,7 +1577,7 @@ else process.exit(1);
     const cwd = scaffold.ctx.agents.list()[0]?.session.header.cwd
     if (cwd === undefined) throw new Error('Session has no workspace cwd')
     const path = join(cwd, 'weekly.md')
-    const markdown = ['# 周报', '', '| 任务 | 状态 |', '| :--- | ---: |', '| A\\|B  |  进行中  |',
+    const markdown = ['---', 'title: Weekly', '---', '# 周报', '', '| 任务 | 状态 |', '| :--- | ---: |', '| A\\|B  |  进行中  |',
       '', '~~~~ts', 'const score = 1', '~~~~', ''].join('\r\n')
     await writeFile(path, markdown)
     const column = page.locator('[data-rightbar-col]')
@@ -1590,6 +1590,15 @@ else process.exit(1);
     const preview = column.locator('[data-textpreview-url]')
     await openPreviewFile(column, filesTab, preview, 'weekly.md')
     const editor = preview.locator('[data-document-markdown-editor] .cm-editor')
+    const properties = editor.locator('[data-markdown-live-widget="properties"]')
+    await properties.waitFor()
+    expect(await properties.locator('dd').innerText()).toBe('Weekly')
+    expect(await readFile(path, 'utf8')).toBe(markdown)
+    await properties.click()
+    await properties.waitFor({ state: 'hidden' })
+    expect(await editor.innerText()).toContain('title: Weekly')
+    await editor.getByText('周报', { exact: true }).click()
+    await properties.waitFor()
     const cell = editor.getByRole('cell', { name: '进行中' })
     await cell.click()
     await expect.poll(() => cell.evaluate(element => document.activeElement === element)).toBe(true)
@@ -1618,6 +1627,7 @@ else process.exit(1);
     await expect.poll(() => readFile(path, 'utf8')).toBe(expected)
     await openPreviewFile(column, filesTab, preview, 'weekly.md')
     await editor.getByRole('cell', { name: '已完成' }).waitFor()
+    await properties.waitFor()
     expect(await editor.locator('td strong').innerText()).toBe('已完成')
     expect(await editor.innerText()).not.toContain('~~~~')
     expect(await code.innerText()).toContain('score = 2')

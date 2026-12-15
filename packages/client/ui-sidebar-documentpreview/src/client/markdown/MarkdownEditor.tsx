@@ -8,10 +8,10 @@ import { htmlLanguage } from '@codemirror/lang-html'
 import { cssLanguage } from '@codemirror/lang-css'
 import { markdown } from '@codemirror/lang-markdown'
 import { bracketMatching, defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
-import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/state'
+import { Annotation, Compartment, EditorState, Text, Transaction } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { GFM } from '@lezer/markdown'
-import { markdownLivePreview } from './MarkdownLivePreview.ts'
+import { initialMarkdownCaret, markdownLivePreview } from './MarkdownLivePreview.ts'
 import { editingTools } from './editing-tools.ts'
 import type { MarkdownPreviewKey } from './locales.ts'
 import css from './MarkdownBody.module.css'
@@ -112,10 +112,12 @@ export function MarkdownEditor({
     const parent = host.current
     /* v8 ignore next -- React attaches the rendered host ref before running its layout effect. */
     if (parent === null) return
+    const doc = Text.of(initialValue.current.split(/\r\n?|\n/))
     const created = new EditorView({
       parent,
       state: EditorState.create({
-        doc: initialValue.current,
+        doc,
+        selection: { anchor: source ? 0 : initialMarkdownCaret(doc) },
         extensions: [
           markdown({ extensions: [GFM], codeLanguages: (info) => {
             switch (info.trim().split(/\s+/)[0]?.toLowerCase()) {
