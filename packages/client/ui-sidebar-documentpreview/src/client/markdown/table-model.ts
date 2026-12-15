@@ -308,7 +308,7 @@ export function applyTableAction(
     case 'row-above':
       return insertRow(model, at)
     case 'row-below':
-      return insertRow(model, row < 0 ? 0 : at + 1)
+      return insertRow(model, at + 1)
     case 'row-delete':
       // The header is not a row the user can delete: there is no reasonable
       // answer to "which one", so the button is off there rather than guessing.

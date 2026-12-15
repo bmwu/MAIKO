@@ -322,6 +322,20 @@ describe('MarkdownBody', () => {
     expect(editor.update).toHaveBeenCalledTimes(2)
   })
 
+  it('inserts directly beneath the header and focuses the new cell, preserving the first data row on typing', () => {
+    const { view, cm } = weekly('| 任务 | 状态 |\n| --- | --- |\n| **原任务** | 待办 |')
+    act(() => { view.getByRole('columnheader', { name: '任务' }).focus() })
+    fireEvent.click(view.getByLabelText('下方插入行'))
+    const cells = view.getAllByRole('cell')
+    expect(document.activeElement).toBe(cells[0])
+    expect(cells[0]!.textContent).toBe('')
+    cells[0]!.textContent = '新任务'
+    fireEvent.input(cells[0]!)
+    expect(cells[2]!.querySelector('strong')?.textContent).toBe('原任务')
+    expect(cm.state.doc.line(3).text).toContain('新任务')
+    expect(cm.state.doc.line(4).text).toContain('**原任务**')
+  })
+
   it('supports header, cell cancellation, table boundaries, row append, alignment and column actions', () => {
     const { view, cm, editor } = weekly('| A | B |\n| --- | --- |\n| x | y |')
     const a = view.getByText('A')

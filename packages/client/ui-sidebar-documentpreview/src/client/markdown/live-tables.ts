@@ -173,7 +173,10 @@ class Grid {
 
   private run(action: typeof tools[number][0]) {
     const { model, from, source } = this.widget
-    const next = applyTableAction(model, action, this.row, this.col)
+    // SoloMD's model addresses the first body row when the header is active.
+    // Insert before that row so the new cell and rowAfterAction both land at 0.
+    const target = this.row < 0 && action === 'row-below' ? 'row-above' : action
+    const next = applyTableAction(model, target, this.row, this.col)
     const delimiter = source.split('\n')[1] as string
     const indent = delimiter.slice(0, delimiter.length - delimiter.trimStart().length)
     const insert = serializeTable(next).replaceAll('\n', '\n' + indent)
