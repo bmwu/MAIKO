@@ -113,6 +113,10 @@
   padding-right: 0;
 }
 
+.editor :global(.maiko-lp-table-frame) strong {
+  font-weight: 600;
+}
+
 /* Leading YAML frontmatter: a bordered metadata box above the body, never heading text. */
 .frontmatter {
   margin: 0 0 16px;

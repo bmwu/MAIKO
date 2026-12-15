@@ -1,4 +1,7 @@
 /** Adapted from SoloMD 55e996f (MIT). See LICENSE.SoloMD. */
+import type { SyntaxNode } from '@lezer/common'
+import { GFM, parser } from '@lezer/markdown'
+import { formatSelection } from './format-selection.ts'
 import { syntaxTree } from '@codemirror/language'
 import { Prec, StateField, type EditorState, type Range } from '@codemirror/state'
 import { Decoration, EditorView, keymap, WidgetType, type DecorationSet } from '@codemirror/view'
@@ -55,6 +58,44 @@ export function cellChange(line: string, col: number, value: string) {
   return { ...span, insert }
 }
 
+const cellParser = parser.configure(GFM)
+const inlineTags = new Map([
+  ['StrongEmphasis', 'strong'], ['Emphasis', 'em'], ['Strikethrough', 's'], ['InlineCode', 'code'],
+])
+
+/** Like SoloMD, only the focused cell exposes Markdown. Keep raw HTML as text
+ * and let Lezer distinguish real emphasis from escapes and code literals. */
+function showCell(cell: HTMLTableCellElement, value: string) {
+  if (!/[*_`~]/.test(value)) {
+    cell.textContent = value
+    return
+  }
+  // A cell is inline even if its first characters would start a block.
+  const source = 'x ' + value
+  let offset = 2
+  cell.replaceChildren()
+  let parent: HTMLElement = cell
+  cellParser.parse(source).iterate({
+    enter(node) {
+      const tag = inlineTags.get(node.name)
+      if (!tag) return
+      parent.append(source.slice(offset, node.from))
+      const child = document.createElement(tag)
+      parent.append(child)
+      parent = child
+      // Lezer surrounds each supported inline node with opening and closing marks.
+      offset = (node.node.firstChild as SyntaxNode).to
+    },
+    leave(node) {
+      if (!inlineTags.has(node.name)) return
+      parent.append(source.slice(offset, (node.node.lastChild as SyntaxNode).from))
+      offset = node.to
+      parent = parent.parentElement as HTMLElement
+    },
+  })
+  parent.append(source.slice(offset))
+}
+
 const controllers = new WeakMap<HTMLElement, Grid>()
 class Grid {
   private row = -1
@@ -78,6 +119,14 @@ class Grid {
     scroll.append(this.table)
     this.frame.append(this.bar, scroll)
     controllers.set(this.frame, this)
+    const bold = document.createElement('button')
+    bold.type = 'button'
+    bold.title = widget.t('edit.bold')
+    bold.setAttribute('aria-label', bold.title)
+    bold.textContent = 'B'
+    bold.onmousedown = (event) => { event.preventDefault() }
+    bold.onclick = () => { this.toggleBold() }
+    this.bar.append(bold)
     for (const [action, glyph] of tools) {
       const button = document.createElement('button')
       button.type = 'button'
@@ -106,7 +155,11 @@ class Grid {
       for (const row of Array.from(this.table.rows)) {
         for (const cell of Array.from(row.cells)) {
           const value = this.value(row.rowIndex - 1, cell.cellIndex)
-          if (cell.textContent.trim() !== value || document.activeElement !== cell) cell.textContent = value
+          if (document.activeElement === cell) {
+            if (cell.textContent.trim() !== value) cell.textContent = value
+          } else if (value !== this.value(row.rowIndex - 1, cell.cellIndex, old.model)) {
+            showCell(cell, value)
+          }
           cell.style.textAlign = next.model.aligns[cell.cellIndex] ?? 'left'
         }
       }
@@ -114,8 +167,7 @@ class Grid {
     return true
   }
 
-  private value(row: number, col: number) {
-    const model = this.widget.model
+  private value(row: number, col: number, model = this.widget.model) {
     return (row < 0 ? model.header : model.rows[row])?.[col] ?? ''
   }
 
@@ -157,6 +209,25 @@ class Grid {
     if (caretOnly) selection?.collapseToEnd()
   }
 
+  private toggleBold() {
+    const cell = document.activeElement
+    const selection = document.getSelection()
+    if (this.composing || !selection?.rangeCount || selection.isCollapsed || !(cell instanceof HTMLTableCellElement)) return
+    const range = selection.getRangeAt(0)
+    if (!this.table.contains(cell) || !cell.contains(range.commonAncestorContainer)) return
+    const before = range.cloneRange()
+    before.selectNodeContents(cell)
+    before.setEnd(range.startContainer, range.startOffset)
+    const from = before.toString().length
+    const text = cell.textContent
+    const to = from + range.toString().length
+    const edit = formatSelection(text, from, to, 'bold')
+    const value = text.slice(0, edit.from) + edit.insert + text.slice(edit.to)
+    cell.textContent = value
+    this.write(value)
+    if (cell.firstChild) selection.setBaseAndExtent(cell.firstChild, edit.selFrom, cell.firstChild, edit.selTo)
+  }
+
   private write(value: string) {
     const { from, source } = this.widget
     const doc = this.view.state.doc
@@ -177,7 +248,7 @@ class Grid {
         tr.append(cell)
         cell.contentEditable = 'plaintext-only'
         cell.tabIndex = 0
-        cell.textContent = value
+        showCell(cell, value)
         cell.style.textAlign = model.aligns[col] ?? 'left'
         // Keep pointer and keyboard selection inside the nested editing host.
         cell.onmousedown = (event) => { event.stopPropagation() }
@@ -186,6 +257,7 @@ class Grid {
           this.row = index - 1
           this.col = col
           this.baseline = this.value(this.row, col)
+          if (cell.childElementCount) cell.textContent = this.baseline
           for (const [button, action] of this.actions) {
             button.disabled = !tableActionEnabled(this.widget.model, action, this.row, col)
           }
@@ -195,7 +267,7 @@ class Grid {
         cell.oninput = () => { if (!this.composing) this.write(cell.textContent) }
         cell.onblur = () => {
           this.composing = false
-          cell.textContent = this.value(index - 1, col)
+          showCell(cell, this.value(index - 1, col))
         }
         cell.onpaste = (event) => {
           event.stopPropagation()
@@ -218,6 +290,11 @@ class Grid {
           if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === 'a') {
             event.preventDefault()
             document.getSelection()?.selectAllChildren(cell)
+            return
+          }
+          if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === 'b') {
+            event.preventDefault()
+            this.toggleBold()
             return
           }
           const vertical = key === 'ArrowUp' || key === 'ArrowDown'
