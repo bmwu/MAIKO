@@ -210,17 +210,18 @@ export function SidebarRoot({
   // fade, so a pointer that returns before the fade starts sees no change.
   const column = useRef<HTMLDivElement>(null)
   const sidebarFocus = useRef<Element | null>(null)
+  const darwinDesktop = isDarwinDesktop()
   useModalLayer(column, drawer && !collapsed, toggleSidebar)
   useLayoutEffect(() => {
     if (!collapsed) return
     const controlled = sidebarFocus.current?.getAttribute('aria-controls')?.split(/\s+/) ?? []
     const ownsMenuFocus = controlled.some(id => document.getElementById(id)?.contains(document.activeElement))
     if (sidebarFocus.current !== document.activeElement && !ownsMenuFocus) return
-    const opener = drawer
+    const opener = drawer || darwinDesktop
       ? column.current?.ownerDocument.querySelector<HTMLElement>('[data-sidebar-opener]')
       : column.current?.querySelector<HTMLElement>('[data-sidebar-toggle]')
     if (opener != null && !isBehindModal(opener)) focusWithoutRing(opener, { preventScroll: true })
-  }, [drawer, collapsed])
+  }, [drawer, collapsed, darwinDesktop])
   const [pointerInside, setPointerInside] = useState(false)
   // Inside is decided by the column's BOX, not by DOM containment, for every
   // pointer move that reaches the column. ui-settings renders its
@@ -235,11 +236,12 @@ export function SidebarRoot({
       && event.clientY >= rect.top && event.clientY < rect.bottom)
   }
 
-  const darwinDesktop = isDarwinDesktop()
-  // The navigation rail persists in both column states. Its mark swaps to the
-  // panel icon on hover, so one stable control opens or closes the context pane.
+  // macOS keeps the brand in the rail and the toggle beside the native window controls.
+  const mark = <span className={css.railMark} aria-hidden="true">
+    {renderSlot('sidebar.brand.mark', { size: 24 }, { fallback: <FishLogo size={24} /> })}
+  </span>
   const toggle = (
-    <Tooltip label={toggleLabel} shortcutKeys={shortcut?.keys} delayMs={500} side={captionTooltipSide} portal={drawer}>
+    <Tooltip label={toggleLabel} shortcutKeys={shortcut?.keys} delayMs={500} side={darwinDesktop ? 'bottom' : captionTooltipSide} portal={drawer}>
       <button
         data-sidebar-toggle
         data-modal-autofocus={drawer || undefined}
@@ -249,12 +251,8 @@ export function SidebarRoot({
         aria-keyshortcuts={shortcut?.aria}
         onClick={() => { toggleSidebar() }}
       >
-        {!windowsTitlebar && (
-          <span className={css.railMark} aria-hidden="true">
-            {renderSlot('sidebar.brand.mark', { size: 24 }, { fallback: <FishLogo size={24} /> })}
-          </span>
-        )}
-        <IconPanelLeftOutlineRegular className={css.panelIcon} size={windowsTitlebar ? 16 : 18} />
+        {!windowsTitlebar && !darwinDesktop && mark}
+        <IconPanelLeftOutlineRegular className={css.panelIcon} size={windowsTitlebar || darwinDesktop ? 16 : 18} />
         {renderSlot('sidebar.toggle.badge', {})}
       </button>
     </Tooltip>
@@ -306,10 +304,10 @@ export function SidebarRoot({
       onPointerMove={trackPointer}
       onPointerLeave={() => { setPointerInside(false) }}
     >
-      {darwinDesktop && <div className={css.topStrip} data-window-drag />}
+      {darwinDesktop && <div className={css.topStrip} data-window-drag>{!collapsed && toggle}</div>}
       {canStartSession && windowsTitlebar && !wide && newSessionRow(false)}
       <div className={css.navigationRail}>
-        <div className={css.logoRow} data-window-drag>{toggle}</div>
+        <div className={css.logoRow} data-window-drag>{darwinDesktop ? mark : toggle}</div>
         <nav className={css.panelList} aria-label={t('panels.label')}>
           <WorkbenchRow
             label={t('panels.workbench')}

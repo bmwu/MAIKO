@@ -125,11 +125,11 @@ describe('SidebarRoot.module.css', () => {
     expect(declarations('.newSessionRow')?.get('margin')).toBe('0 calc(var(--dsh-sidebar-paint-inset) + 1px) 6px')
     expect(declarations('.newSession')?.get('margin')).toBe('0')
     expect(declarations('.newSessionContent')?.get('justify-content')).toBe('center')
-    expect(declarations(":global(html[data-platform='darwin']:not([data-fullscreen])) .root:not(.collapsed) > .topStrip > .toggle")?.get('transform')).toBe('translateX(4px)')
+    expect(declarations('.topStrip')?.get('padding')).toBe('11px 0 0 var(--dsh-frame-leading-start, 88px)')
     expect(css).not.toContain(':not(.fading)')
     expect(declarations(':global([data-windows-titlebar]) .root:not(.collapsed) .newSessionRow')?.get('margin-top')).toBe('6px')
     expect(declarations(':global([data-windows-titlebar]) .root:not(.collapsed) .newSessionRow')?.has('margin-left')).toBe(false)
-    expect(declarations('.topStrip')?.get('height')).toBe('52px')
+    expect(declarations('.topStrip')?.get('height')).toBe('48px')
     expect(declarations('.root.collapsed')?.get('padding')).toBe('18px 10px 6px')
   })
 

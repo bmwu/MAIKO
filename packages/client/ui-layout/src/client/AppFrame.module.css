@@ -111,6 +111,7 @@
    overlays portalled to document.body inherit it too. */
 :global(html[data-platform='darwin']) {
   --dsh-frame-top-clearance: 48px;
+  --dsh-frame-leading-start: 88px;
 }
 
 /* In-frame Windows content already clears the caption through .frame padding. */
@@ -224,8 +225,8 @@
   --dsh-frame-leading-clearance: 84px;
 }
 
-:global([data-platform='darwin'][data-fullscreen]) .leadingSeat {
-  left: 12px;
+:global(html[data-platform='darwin'][data-fullscreen]) {
+  --dsh-frame-leading-start: 12px;
 }
 
 /* The frame declares no window drag of its own: every chrome row owns the drag
@@ -243,7 +244,7 @@
 .leadingSeat {
   position: absolute;
   top: 11px;
-  left: 88px;
+  left: var(--dsh-frame-leading-start, 88px);
   z-index: 15;
   display: flex;
   align-items: center;
@@ -370,15 +371,11 @@
 }
 
 :global([data-platform='darwin']) .frame[data-sidebar-drawer] .leadingSeat {
-  left: 88px;
+  left: var(--dsh-frame-leading-start);
 }
 
 :global([data-platform='darwin'][data-fullscreen]) .frame[data-sidebar-drawer] {
   --dsh-frame-leading-clearance: 84px;
-}
-
-:global([data-platform='darwin'][data-fullscreen]) .frame[data-sidebar-drawer] .leadingSeat {
-  left: 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {

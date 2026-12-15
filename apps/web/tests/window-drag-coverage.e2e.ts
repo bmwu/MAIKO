@@ -14,6 +14,7 @@
 // its authored height, and refuses a `data-window-drag` mark anywhere else. A
 // probe whose expectation is not yet met carries `gap` and fails loudly, so a
 // recorded gap shrinks here first and the manifest follows.
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Browser, Locator, Page } from 'playwright'
@@ -174,7 +175,7 @@ describe('web e2e: macOS window drag coverage', () => {
     scaffold = await launchWebScaffold({
       profile: { packages: [{ dir: join(FIXTURE_PLUGINS, 'fixture-live-client') }] },
     })
-    browser = await chromium.launch()
+    browser = await chromium.launch(process.env.DSH_TEST_SYSTEM_CHROME === '1' ? { channel: 'chrome' } : {})
   }, 180_000)
 
   afterAll(async () => {
@@ -248,6 +249,50 @@ describe('web e2e: macOS window drag coverage', () => {
     await page.locator(`[data-sidebar-right-session="${session.id}"]:not([data-sidebar-right-panel]):not([hidden])`)
       .waitFor({ state: 'attached' })
   }
+
+  it('keeps the macOS sidebar toggle fixed and clears the first document strip and tree search', async () => {
+    const { page, tripwire } = await desktopPage()
+    try {
+      await connectTranscriptWorkspace(page, 'mac-sidebar-tree')
+      await writeFile(join(scaffold.workspaceCwd, 'mac-sidebar-tree', 'layout.md'), '# Workbench')
+      const column = page.locator('[data-rightbar-col]')
+      const expand = page.locator('[data-sidebar-right-expand]')
+      if (await expand.isVisible()) await expand.click()
+      const files = column.locator('[data-dockkit-tab]').filter({ has: page.getByText('Files', { exact: true }) })
+      if (await files.count() === 0) await column.locator('[data-sidebar-right-guide-entry="files"]').click()
+      await files.click()
+      await column.locator('[data-files-reload]').click()
+      await column.locator('[data-files-entry="file"]').getByRole('button', { name: 'layout.md', exact: true }).click()
+      await column.locator('[data-textpreview-url]').waitFor()
+      const toggle = page.locator('[data-sidebar-toggle]')
+      const opener = page.locator('[data-sidebar-opener]')
+      const tree = column.locator('[data-files-navigator-toggle]:visible')
+      const search = column.locator('[data-files-navigator-shell] [data-files-search]')
+      const entry = column.locator('[data-files-navigator-shell] [data-files-entry]').first()
+      if (await tree.getAttribute('aria-expanded') !== 'true') await tree.click()
+      for (const fullscreen of [false, true]) {
+        await page.evaluate(full => document.documentElement.toggleAttribute('data-fullscreen', full), fullscreen)
+        await search.waitFor()
+        const before = await toggle.boundingBox()
+        expect(before).toMatchObject({ x: fullscreen ? 12 : 88, y: 11, width: 28, height: 28 })
+        await toggle.click()
+        await opener.waitFor()
+        expect(await opener.boundingBox()).toEqual(before)
+        await search.waitFor({ state: 'hidden' })
+        await expect.poll(async () => (await entry.boundingBox())?.x).toBeLessThan(40)
+        expect((await entry.boundingBox())!.y).toBeGreaterThanOrEqual(39)
+        await tree.click()
+        const controls = (await page.locator('[data-shell-leading]').boundingBox())!
+        await expect.poll(async () => (await tree.boundingBox())?.x).toBeGreaterThanOrEqual(controls.x + controls.width)
+        await tree.click()
+        await opener.click()
+        await search.waitFor()
+        await expect.poll(async () => (await toggle.boundingBox())?.x).toBe(before!.x)
+        await expect.poll(async () => (await search.boundingBox())?.x).toBeGreaterThan(180)
+      }
+      expect(tripwire.pageErrors).toEqual([])
+    } finally { await page.close() }
+  }, 60_000)
 
   it('keeps the header draggable when transcript controls scroll above their clip', async () => {
     const { page, tripwire } = await desktopPage()

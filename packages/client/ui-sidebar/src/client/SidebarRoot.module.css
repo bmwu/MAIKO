@@ -203,40 +203,16 @@
   from { opacity: 0; }
 }
 
-/* macOS hiddenInset titlebar: the strip spans the column's top edge (negative
-   margins cancel the root padding) so it clears the traffic lights at
-   (16, 18). The strip marks itself `data-window-drag` in markup (SidebarRoot), so
-   its own run is the column's draggable geometry and no frame band has to match
-   the strip's height; the toggle inside subtracts via the base.css rule. */
+/* Align the macOS toggle with the frame's collapsed opener, including in native fullscreen. */
 .topStrip {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  height: 52px;
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  height: 48px;
   box-sizing: border-box;
-  margin: -6px calc(-1 * var(--dsh-sidebar-inline-padding)) 0;
-  /* The 2px foot centres the 28px toggle at y 25, level with the collapsed
-     seat (ui-layout .leadingSeat, top 11) and the conversation title row, so
-     collapse/expand never shifts it vertically. */
-  padding: 0 12px 2px;
-}
-
-:global(html[data-platform='darwin']:not([data-fullscreen])) .root:not(.collapsed) > .topStrip > .toggle {
-  transform: translateX(4px);
-}
-
-/* Window fullscreen hides the traffic lights (html[data-fullscreen], desktop
-   preload): the toggle takes their spot at the strip's left edge. */
-:global([data-fullscreen]) .topStrip {
-  justify-content: flex-start;
-}
-
-/* The strip's full 52px foot leaves the wordmark too low; the content column
-   tucks 12px back under it, still clear of the toggle (28px control centered
-   in the strip ends at y 40). */
-.topStrip + .logoRow {
-  margin-top: -12px;
+  padding: 11px 0 0 var(--dsh-frame-leading-start, 88px);
+  display: flex;
+  align-items: flex-start;
 }
 
 /* Logo row: 8px vertical and leading padding, with no trailing padding or
@@ -984,25 +960,14 @@
   opacity: 1;
 }
 
-/* hiddenInset traffic lights occupy the first strip; both persistent columns
-   start below it and retain their shared top axis. */
-:global(html[data-platform='darwin']:not([data-fullscreen])) .topStrip {
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: 2;
-  height: 48px;
-  margin: 0;
-  padding: 0;
-  pointer-events: none;
-}
-
-:global(html[data-platform='darwin']:not([data-fullscreen])) .navigationRail,
-:global(html[data-platform='darwin']:not([data-fullscreen])) .contextPane {
+/* Leave the titlebar clear in both macOS window modes. */
+:global(html[data-platform='darwin']) .navigationRail,
+:global(html[data-platform='darwin']) .contextPane {
   padding-top: 52px;
 }
 
-:global(html[data-platform='darwin'][data-fullscreen]) .topStrip {
-  display: none;
+:global(html[data-platform='darwin']) .navigationRail .logoRow {
+  justify-content: center;
 }
 
 @media (prefers-reduced-motion: reduce) {

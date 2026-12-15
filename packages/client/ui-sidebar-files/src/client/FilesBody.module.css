@@ -320,6 +320,13 @@
   padding: 8px 8px 4px;
 }
 
+/* The collapsed macOS sidebar places the window controls over the first tree's
+   search row. Preserve that row's height so the first file stays below them. */
+:global(html[data-platform='darwin'] [data-sidebar-collapsed] [data-dockkit-host='dock'][data-dockkit-column='0'])
+  .navigator.shell :is(.searchBar, :global([data-files-search-settings])) {
+  visibility: hidden;
+}
+
 .searchField {
   display: flex;
   gap: 2px;

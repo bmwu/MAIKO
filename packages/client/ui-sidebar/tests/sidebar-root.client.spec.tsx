@@ -405,16 +405,25 @@ describe('SidebarRoot shell', () => {
   })
 })
 
-it('keeps the macOS sidebar toggle in the persistent navigation rail', () => {
+it('puts the macOS collapse control in the window strip and keeps a separate rail brand', () => {
   document.documentElement.dataset.platform = 'darwin'
   const shell = mountShell()
-  fireEvent.click(screen.getByRole('button', { name: en['toggle.collapse'] }))
+  const toggle = screen.getByRole('button', { name: en['toggle.collapse'] })
+  expect(toggle.closest('[data-window-drag]')).not.toBeNull()
+  expect(toggle.contains(screen.getByTestId('custom-brand-mark'))).toBe(false)
+  fireEvent.click(toggle)
   expect(shell.toggleSidebar).toHaveBeenCalledOnce()
   // Only the project/session pane owns the New Session action.
   expect(screen.getAllByRole('button', { name: 'New session' })).toHaveLength(1)
   expect(screen.getByTestId('custom-brand-mark')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'New session' }))
   expect(shell.trackEntryClick).toHaveBeenCalledExactlyOnceWith({ menu_name: 'new_session', position: 'sidebar' })
+})
+
+it('leaves the macOS collapsed toggle to the frame opener', () => {
+  document.documentElement.dataset.platform = 'darwin'
+  mountShell({ collapsed: true })
+  expect(document.querySelector('[data-sidebar-toggle]')).toBeNull()
 })
 
 it('wires the shell.leading controls to the shared sidebar actions', () => {
