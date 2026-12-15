@@ -57,6 +57,24 @@ tab 使用 `fileAddressFor` 构造的 Session 地址，携带绝对路径；打�
 
 [此版 SoloMD](https://github.com/zhitongblog/solomd/tree/55e996f5c980724e69eaa6eff1c76c490795cab7/app/src/lib) 的表格解析、结构操作和导航移植到 `table-model.ts`，粘贴转换移植到 `table-paste.ts`，行内格式命令移植到 `format-selection.ts`。详见 [MIT 许可](LICENSE.SoloMD)。工作台单格编辑只替换原文中的对应范围，结构变化时才重新排版整表。SoloMD 表格、粘贴和 Markdown 正文测试覆盖这些操作。
 
+**SoloMD 行为核对**
+
+下表对应上面的固定版本。原版测试位于 `app/src/lib`，工作台组件测试位于本包的 `tests`，浏览器场景位于 `apps/web/tests/document-preview.e2e.ts`。
+
+| 原版源码和用例 | 工作台的实现与取舍 | 回归检查 |
+| --- | --- | --- |
+| `markdown-table.test.ts`、`table-toolbar.test.ts` | `table-model.ts` 沿用原版解析、序列化、行列操作和对齐逻辑。原版从表头向下插行时，插入位置可能与焦点错开。`live-tables.ts` 将该操作映射为在首条数据前插入，焦点落在新行。 | `solomd-table.client.spec.ts` 对照模型。`markdown-body.client.spec.tsx` 验证插入后输入不会覆盖原首行。 |
+| `table-cell-edit.test.ts`、`cm-live-blocks.ts` #155 | 复用单元格导航，工作台负责在正文与表格边界交接焦点，以及处理中文输入法和 Esc 撤销。 | `markdown-navigation.client.spec.ts`、正文组件测试和浏览器逐行移动场景。 |
+| `bindDomTableCellEditor`、`md-format.test.ts` | 只在当前格显示源码。其他格由 `showCell` 按 Lezer 语法树显示粗体、斜体、删除线和行内代码。选中文字后，工具栏 **B** 或 ⌘B / Ctrl+B 调用移植的格式命令。 | `solomd-format.client.spec.ts`、正文组件测试和浏览器周报场景，验证转义竖线、自动保存、CRLF 和重新打开。 |
+| `table-paste.test.ts` | `table-paste.ts` 沿用 HTML 表格和制表符文本转换。代码块内跳过转换。 | `solomd-paste.client.spec.ts` 和正文组件测试。 |
+| `cm-live-blocks.ts` #457、#500 与 `markdown.ts` T08-9 | `live-tables.ts` 分开相邻表格和后续正文，跳过代码围栏内的示例。阅读视图只为显示补空行。 | 正文组件测试覆盖长代码块。浏览器在窄幅下修改第二张表第 12 列，逐字核对保存后的文件。 |
+| `md-image-url.test.ts` #506、`cm-live-blocks.ts` 的 `ImageWidget` | `MarkdownLivePreview.ts` 移植引用名规范化和路径反转义，使用 GFM 节点定位图片。工作区本地图片走 DSH 文件服务，编辑和阅读共用 `ImageLightbox`。 | 正文组件测试覆盖列表、引用、嵌套方括号、尖括号或百分号编码的空格路径。浏览器验证点击放大和 Esc 关闭后文件不变。 |
+| `Editor.vue`、`Preview.vue`、`cm-live-blocks.ts` #780 | `MarkdownBody.module.css` 使用 DSH 的字号和间距。宽表在表内横向滚动。 | `markdown-layout-styles.client.spec.ts` 和浏览器场景核对三档宽度及编辑与阅读的排版。 |
+
+从 MAIKO 仓库根目录执行 `pnpm exec tsx packages/client/ui-sidebar-documentpreview/tests/compare-solomd.mjs ../solomd`。脚本检查原版提交和源码工作区，再给两边相同的表格、导航、格式和粘贴输入，逐项比较返回值。原版全套测试另在完整安装依赖的 SoloMD `app` 目录执行 `bash scripts/run-tests.sh`。两者均不验证 DSH 界面，界面需运行上述组件和浏览器场景。
+
+**尚未对齐**。多格框选、Wiki 图片嵌入和编辑时的远程图片预览未纳入本次移植。光标进入图片语法内部时，工作台显示源码，未沿用 SoloMD #561 在独立图片源码下方保留图片的行为。
+
 <a id="how-it-reads"></a>
 ## 怎么读
 

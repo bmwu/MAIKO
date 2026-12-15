@@ -57,6 +57,24 @@ After 800 ms without input, the owner calls `workspaceFiles.writeText` with the 
 
 The [SoloMD snapshot](https://github.com/zhitongblog/solomd/tree/55e996f5c980724e69eaa6eff1c76c490795cab7/app/src/lib) supplies table parsing, operations and navigation in `table-model.ts`, clipboard conversion in `table-paste.ts`, and inline formatting in `format-selection.ts`. See [the MIT notice](LICENSE.SoloMD). The workbench adapter writes single-cell changes against original spans and reserializes structural changes only. The SoloMD table, paste and Markdown body tests cover these paths.
 
+**SoloMD behavior checks**
+
+The table refers to the pinned snapshot above. Upstream tests live in `app/src/lib`, component tests in this package's `tests`, and browser scenarios in `apps/web/tests/document-preview.e2e.ts`.
+
+| Upstream sources and scenarios | Workbench implementation and decisions | Regression checks |
+| --- | --- | --- |
+| `markdown-table.test.ts`, `table-toolbar.test.ts` | `table-model.ts` retains upstream parsing, serialization, row and column operations, and alignment. Inserting below the header upstream can put focus on a different row. `live-tables.ts` maps that operation to insertion before the first data row and focuses the new row. | `solomd-table.client.spec.ts` checks the model. `markdown-body.client.spec.tsx` verifies that typing after insertion preserves the original first row. |
+| `table-cell-edit.test.ts`, `cm-live-blocks.ts` #155 | The workbench reuses cell navigation, transfers focus between prose and the grid, handles Chinese IME input and cancels edits on Escape. | `markdown-navigation.client.spec.ts`, body component tests and the browser visual-line scenario. |
+| `bindDomTableCellEditor`, `md-format.test.ts` | Only the focused cell reveals source. In other cells, `showCell` renders bold, italic, strikethrough and inline code from Lezer nodes. Toolbar **B** and Cmd+B / Ctrl+B apply the ported command to selected text. | `solomd-format.client.spec.ts`, body component tests and the weekly report browser scenario cover escaped pipes, autosave, CRLF and reopening. |
+| `table-paste.test.ts` | `table-paste.ts` retains HTML table and tab-separated text conversion. Code blocks skip conversion. | `solomd-paste.client.spec.ts` and body component tests. |
+| `cm-live-blocks.ts` #457, #500 and `markdown.ts` T08-9 | `live-tables.ts` separates adjacent tables from each other and from trailing prose and skips fenced examples. Read inserts blank lines for display only. | Body component tests cover long fences. The browser edits column 12 of the second table on a narrow page and verifies the exact saved text. |
+| `md-image-url.test.ts` #506, `ImageWidget` in `cm-live-blocks.ts` | `MarkdownLivePreview.ts` ports reference normalization and path unescaping and uses GFM nodes to locate images. Local workspace images use the DSH file service and share `ImageLightbox` across Edit and Read. | Body component tests cover lists, references, nested brackets and spaces in angle-bracketed or percent-encoded paths. The browser opens and dismisses the image with Escape and verifies the file is unchanged. |
+| `Editor.vue`, `Preview.vue`, `cm-live-blocks.ts` #780 | `MarkdownBody.module.css` uses DSH typography and spacing. Wide tables scroll inside their frames. | `markdown-layout-styles.client.spec.ts` and browser scenarios check three widths and typography across Edit and Read. |
+
+Run `pnpm exec tsx packages/client/ui-sidebar-documentpreview/tests/compare-solomd.mjs ../solomd` from the MAIKO repository root. The script checks the upstream revision and source tree, then compares return values for identical table, navigation, formatting and paste inputs. Run the separate upstream suite with `bash scripts/run-tests.sh` from SoloMD's fully installed `app` directory. DSH UI verification requires the component and browser scenarios above.
+
+**Remaining differences** include multi-cell drag selection, wiki image embeds and remote image previews in Edit. Moving the caret inside image syntax reveals source. The workbench omits the extra image below standalone source in SoloMD #561.
+
 <a id="how-it-reads"></a>
 ## How it reads
 
