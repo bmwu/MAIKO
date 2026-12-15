@@ -177,8 +177,8 @@ describe('Knowledge catalog route', () => {
     } as never)
     const fiber = ctx.plugin(KnowledgeHost)
     await fiber.await()
-    expect([...routes.keys()]).toEqual(['api/knowledge.catalog', 'api/knowledge.image'])
-    const route = routes.get('api/knowledge.catalog')!
+    expect([...routes.keys()]).toEqual(['/api/knowledge.catalog', '/api/knowledge.image'])
+    const route = routes.get('/api/knowledge.catalog')!
     const response = await route.fetch(new Request('http://localhost/api/knowledge.catalog?sessionId=owner'))
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
@@ -186,7 +186,7 @@ describe('Knowledge catalog route', () => {
     expect((await route.fetch(new Request('http://localhost/api/knowledge.catalog'))).status).toBe(400)
     expect((await route.fetch(new Request('http://localhost/api/knowledge.catalog?sessionId=other'))).status).toBe(404)
 
-    const imageRoute = routes.get('api/knowledge.image')!
+    const imageRoute = routes.get('/api/knowledge.image')!
     const unversioned = await imageRoute.fetch(new Request(
       'http://localhost/api/knowledge.image?sessionId=owner&path=assets%2Fa.png',
     ))

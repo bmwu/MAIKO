@@ -5,11 +5,11 @@ import { isKnowledgeCatalogSnapshot, knowledgeCatalogUrl, knowledgeImageUrl } fr
 
 describe('Knowledge catalog wire contract', () => {
   it('addresses the selected Session and accepts only complete bounded snapshots', () => {
-    expect(knowledgeCatalogUrl('space / 一' as SessionId)).toBe('api/knowledge.catalog?sessionId=space%20%2F%20%E4%B8%80')
+    expect(knowledgeCatalogUrl('space / 一' as SessionId)).toBe('/api/knowledge.catalog?sessionId=space%20%2F%20%E4%B8%80')
     expect(knowledgeImageUrl('space / 一' as SessionId, '图 片/a&b.png', 'v/1')).toBe(
-      'api/knowledge.image?sessionId=space+%2F+%E4%B8%80&path=%E5%9B%BE+%E7%89%87%2Fa%26b.png&v=v%2F1',
+      '/api/knowledge.image?sessionId=space+%2F+%E4%B8%80&path=%E5%9B%BE+%E7%89%87%2Fa%26b.png&v=v%2F1',
     )
-    expect(knowledgeImageUrl('session' as SessionId, 'a.png')).toBe('api/knowledge.image?sessionId=session&path=a.png')
+    expect(knowledgeImageUrl('session' as SessionId, 'a.png')).toBe('/api/knowledge.image?sessionId=session&path=a.png')
     const valid = {
       tags: [{ tag: 'agent', count: 2, paths: ['a.md', 'b.md'] }],
       images: [{ path: 'media/a.png', name: 'a.png', bytes: 12, version: 'v1', linkedDocuments: ['a.md'] }],

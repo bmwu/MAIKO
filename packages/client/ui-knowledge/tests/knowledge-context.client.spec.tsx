@@ -102,6 +102,137 @@ describe('KnowledgeContext', () => {
     await waitFor(() => { expect(files.list).toHaveBeenCalledWith(SESSION, ROOT, expect.any(AbortSignal)) })
   })
 
+  it('searches the selected workspace for Markdown names and opens a result in the shared tab editor', async () => {
+    const search = vi.fn<NonNullable<KnowledgeTreeRemote['search']>>().mockResolvedValue({
+      ok: true,
+      value: {
+        matches: [
+          { path: 'Guide.md', type: 'file' },
+          { path: 'notes', type: 'directory' },
+          { path: 'notes/guide.markdown', type: 'file' },
+          { path: 'notes/guide.txt', type: 'file' },
+        ],
+        truncated: true,
+        incomplete: false,
+      },
+    })
+    const h = mount({
+      list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+        ok: true, value: { path: '', entries: [], truncated: false },
+      }),
+      search,
+    })
+
+    const input = screen.getByRole<HTMLInputElement>('searchbox', { name: '搜索 Markdown 文档' })
+    fireEvent.change(input, { target: { value: '  guide  ' } })
+    expect(screen.getByText('正在搜索…')).toBeTruthy()
+    await waitFor(() => { expect(screen.getByRole('list', { name: '2 个搜索结果' })).toBeTruthy() })
+    expect(search).toHaveBeenCalledWith(SESSION, {
+      query: 'guide', excludedPaths: ['node_modules', 'vendor', 'dist', 'build', 'coverage'],
+      includeHidden: false, respectGitignore: false,
+    }, expect.any(AbortSignal))
+    expect(screen.getByText('匹配结果超过显示上限，请输入更具体的名称。')).toBeTruthy()
+    const nested = screen.getByRole('button', { name: 'guide.markdownnotes' })
+    fireEvent.mouseEnter(nested)
+    expect(nested.getAttribute('aria-current')).toBe('true')
+    fireEvent.click(nested)
+    expect(h.open).toHaveBeenCalledWith({ sessionId: SESSION, cwd: ROOT, path: 'notes/guide.markdown' })
+    expect(input.value).toBe('')
+  })
+
+  it('aborts a superseded search and supports keyboard result selection, clearing and partial-search notices', async () => {
+    const second = Promise.withResolvers<Awaited<ReturnType<NonNullable<KnowledgeTreeRemote['search']>>>>()
+    const late = Promise.withResolvers<Awaited<ReturnType<NonNullable<KnowledgeTreeRemote['search']>>>>()
+    const search = vi.fn<NonNullable<KnowledgeTreeRemote['search']>>()
+      .mockImplementationOnce((_session, _request, signal) => new Promise((_resolve, reject) => {
+        if (signal === undefined) throw new Error('search signal missing')
+        signal.addEventListener('abort', () => { reject(new Error('superseded')) }, { once: true })
+      }))
+      .mockImplementationOnce(() => second.promise)
+      .mockImplementationOnce(() => late.promise)
+      .mockResolvedValue({ ok: true, value: { matches: [{ path: 'again.md', type: 'file' }], truncated: false, incomplete: false } })
+    const h = mount({
+      list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+        ok: true, value: { path: '', entries: [], truncated: false },
+      }),
+      search,
+    })
+    const input = screen.getByRole<HTMLInputElement>('searchbox', { name: '搜索 Markdown 文档' })
+
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    fireEvent.change(input, { target: { value: 'g' } })
+    await waitFor(() => { expect(search).toHaveBeenCalledTimes(1) })
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    const firstSignal = search.mock.calls[0]![2]
+    if (firstSignal === undefined) throw new Error('search signal missing')
+    fireEvent.change(input, { target: { value: 'guide' } })
+    await waitFor(() => { expect(search).toHaveBeenCalledTimes(2) })
+    expect(firstSignal.aborted).toBe(true)
+    second.resolve({
+      ok: true,
+      value: {
+        matches: [{ path: 'a.md', type: 'file' }, { path: 'nested/b.md', type: 'file' }],
+        truncated: false,
+        incomplete: true,
+      },
+    })
+    await waitFor(() => { expect(screen.getByText('只搜索了部分工作区，请输入更具体的名称或稍后重试。')).toBeTruthy() })
+    expect(screen.getByRole('button', { name: 'a.md/' }).getAttribute('aria-current')).toBe('true')
+    fireEvent.keyDown(input, { key: 'ArrowDown', isComposing: true })
+    expect(screen.getByRole('button', { name: 'a.md/' }).getAttribute('aria-current')).toBe('true')
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    expect(screen.getByRole('button', { name: 'b.mdnested' }).getAttribute('aria-current')).toBe('true')
+    fireEvent.keyDown(input, { key: 'ArrowUp' })
+    fireEvent.keyDown(input, { key: 'ArrowUp' })
+    expect(screen.getByRole('button', { name: 'a.md/' }).getAttribute('aria-current')).toBe('true')
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(h.open).toHaveBeenCalledWith({ sessionId: SESSION, cwd: ROOT, path: 'nested/b.md' })
+
+    fireEvent.change(input, { target: { value: 'late' } })
+    await waitFor(() => { expect(search).toHaveBeenCalledTimes(3) })
+    fireEvent.change(input, { target: { value: 'again' } })
+    await waitFor(() => { expect(search).toHaveBeenCalledTimes(4) })
+    late.resolve({ ok: true, value: { matches: [{ path: 'stale.md', type: 'file' }], truncated: false, incomplete: false } })
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'again.md/' })).toBeTruthy() })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(input.value).toBe('')
+    fireEvent.change(input, { target: { value: 'again' } })
+    await waitFor(() => { expect(screen.getByRole('button', { name: '清除搜索' })).toBeTruthy() })
+    fireEvent.click(screen.getByRole('button', { name: '清除搜索' }))
+    expect(input.value).toBe('')
+  })
+
+  it('keeps unavailable, refused and unexpected search failures retryable before showing an empty result', async () => {
+    const list = vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
+      ok: true, value: { path: '', entries: [], truncated: false },
+    })
+    const unavailable = mount({ list })
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'missing' } })
+    expect((await screen.findByRole('alert')).textContent).toContain('当前 Host 不提供工作区搜索。')
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    unavailable.view.unmount()
+
+    const search = vi.fn<NonNullable<KnowledgeTreeRemote['search']>>()
+      .mockResolvedValueOnce({ ok: false, error: new RemoteError('workspace-file/search-failed', 'index offline', {}) })
+      .mockRejectedValueOnce(new Error('transport down'))
+      .mockRejectedValueOnce('carrier down')
+      .mockResolvedValueOnce({ ok: true, value: { matches: [], truncated: false, incomplete: false } })
+    mount({ list, search })
+    const input = screen.getByRole('searchbox')
+    fireEvent.change(input, { target: { value: 'absent' } })
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('index offline') })
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('transport down') })
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('carrier down') })
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => { expect(screen.getByText('没有找到与“absent”匹配的 Markdown 文档。')).toBeTruthy() })
+    fireEvent.change(input, { target: { value: '   ' } })
+    expect(search).toHaveBeenCalledTimes(4)
+  })
+
   it('opens an in-memory Untitled tab from the primary plus action and keeps path creation secondary', () => {
     const files = { list: vi.fn<KnowledgeTreeRemote['list']>().mockResolvedValue({
       ok: true, value: { path: '', entries: [], truncated: false },
@@ -488,7 +619,7 @@ describe('KnowledgeContext', () => {
     })
     fireEvent.click(screen.getByRole('tab', { name: '标签' }))
     await waitFor(() => { expect(screen.getByRole('button', { name: '#agent2' })).toBeTruthy() })
-    expect(fetcher.mock.calls[0]?.[0]).toBe('api/knowledge.catalog?sessionId=tree-session')
+    expect(fetcher.mock.calls[0]?.[0]).toBe('/api/knowledge.catalog?sessionId=tree-session')
     expect(fetcher.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal)
     expect(fetcher.mock.calls[0]?.[1]?.headers).toEqual({ accept: 'application/json' })
     expect(screen.getByText('已索引 3 篇文档，另有 1 篇因大小或读取限制未纳入。')).toBeTruthy()
@@ -530,7 +661,7 @@ describe('KnowledgeContext', () => {
     expect(screen.getByText('另有 1 张图片因数量、大小或读取限制未纳入。')).toBeTruthy()
     for (const size of ['—', '512 B', '20 KB', '2.0 MB', '20 MB']) expect(screen.getByText(size)).toBeTruthy()
     const thumb = screen.getByRole('button', { name: '查看图片 photo.png' }).querySelector('img')
-    expect(thumb?.getAttribute('src')).toBe('api/knowledge.image?sessionId=tree-session&path=assets%2Fphoto.png&v=v+1')
+    expect(thumb?.getAttribute('src')).toBe('/api/knowledge.image?sessionId=tree-session&path=assets%2Fphoto.png&v=v+1')
 
     fireEvent.click(screen.getByRole('button', { name: '查看图片 photo.png' }))
     const dialog = screen.getByRole('dialog', { name: '图片详情 photo.png' })

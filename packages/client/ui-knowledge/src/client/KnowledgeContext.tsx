@@ -4,7 +4,7 @@ import type { WorkspaceDirectoryEntry, WorkspaceDirectoryListing } from '@deepse
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent, ReactNode, SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconCloseOutlineRegular, IconSearchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   DirectoryNode,
   type DirectoryLevel, type WatchWorkspaceDirectory,
@@ -35,8 +35,14 @@ type CatalogRecord =
   | { readonly sessionId: SessionId; readonly generation: number; readonly phase: 'ready'; readonly value: KnowledgeCatalogSnapshot }
   | { readonly sessionId: SessionId; readonly generation: number; readonly phase: 'failed'; readonly failure: string }
 
+type SearchRecord =
+  | { readonly query: string; readonly phase: 'loading' }
+  | { readonly query: string; readonly phase: 'ready'; readonly paths: readonly string[]; readonly truncated: boolean; readonly incomplete: boolean }
+  | { readonly query: string; readonly phase: 'failed'; readonly failure: string }
+
 /** Remote slice used by the tree. */
 export type KnowledgeTreeRemote = Pick<ClientRemote['workspaceFiles'], 'list'>
+  & Partial<Pick<ClientRemote['workspaceFiles'], 'search'>>
 
 /** Tree business input injected by the plugin. */
 export interface KnowledgeContextInjected extends KnowledgeInjected {
@@ -72,6 +78,10 @@ export function KnowledgeContext({
   const catalogRef = useRef<CatalogRecord | null>(null)
   catalogRef.current = catalog ?? null
   const [catalogGeneration, setCatalogGeneration] = useState(0)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchGeneration, setSearchGeneration] = useState(0)
+  const [search, setSearch] = useState<SearchRecord>()
+  const [searchActive, setSearchActive] = useState(0)
   const [selectedTag, setSelectedTag] = useState<string>()
   const [selectedImagePath, setSelectedImagePath] = useState<string>()
   const [createVisible, setCreateVisible] = useState(false)
@@ -96,6 +106,9 @@ export function KnowledgeContext({
     setDirectories({})
     setExpanded([])
     setCatalog(undefined)
+    setSearchQuery('')
+    setSearch(undefined)
+    setSearchActive(0)
     setSelectedTag(undefined)
     setSelectedImagePath(undefined)
     setCreateVisible(false)
@@ -174,6 +187,41 @@ export function KnowledgeContext({
       void root.close()
     }
   }, [cwd, files, restore, sessionId, watch])
+
+  const normalizedSearchQuery = searchQuery.trim()
+  useEffect(() => {
+    if (normalizedSearchQuery === '' || sessionId === undefined) { setSearch(undefined); return }
+    if (files.search === undefined) {
+      setSearch({ query: normalizedSearchQuery, phase: 'failed', failure: t('searchUnavailable') })
+      return
+    }
+    const controller = new AbortController()
+    const query = normalizedSearchQuery
+    setSearch({ query, phase: 'loading' })
+    setSearchActive(0)
+    void files.search(sessionId, {
+      query,
+      excludedPaths: ['node_modules', 'vendor', 'dist', 'build', 'coverage'],
+      includeHidden: false,
+      respectGitignore: false,
+    }, controller.signal).then((answer) => {
+      if (controller.signal.aborted) return
+      if (!answer.ok) {
+        setSearch({ query, phase: 'failed', failure: answer.error.message })
+        return
+      }
+      setSearch({
+        query, phase: 'ready',
+        paths: answer.value.matches.filter(match => match.type === 'file' && isMarkdownPath(match.path)).map(match => match.path),
+        truncated: answer.value.truncated, incomplete: answer.value.incomplete,
+      })
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) {
+        setSearch({ query, phase: 'failed', failure: error instanceof Error ? error.message : String(error) })
+      }
+    })
+    return () => { controller.abort() }
+  }, [files, normalizedSearchQuery, searchGeneration, sessionId, t])
 
   useEffect(() => {
     if (section === 'tree' || sessionId === undefined || cwd === undefined) return
@@ -305,6 +353,29 @@ export function KnowledgeContext({
   if (!wide) return null
   let body: ReactNode
   if (sessionId === undefined || cwd === undefined) body = <p className={css.notice}>{t('noWorkspace')}</p>
+  else if (normalizedSearchQuery !== '') {
+    const settled = search?.query === normalizedSearchQuery ? search : undefined
+    if (settled === undefined || settled.phase === 'loading') body = <p className={css.notice}>{t('searching')}</p>
+    else if (settled.phase === 'failed') body = <div className={css.failure} role="alert">
+      <span>{t('searchFailed', { message: settled.failure })}</span>
+      <Button className={css.retry} size="sm" variant="outline"
+        onClick={() => { setSearchGeneration(value => value + 1) }}>{t('retry')}</Button>
+    </div>
+    else body = <ul className={css.searchResults} aria-label={t('searchResults', { count: settled.paths.length })}>
+      {(settled.truncated || settled.incomplete) && <p className={css.catalogNotice}>
+        {t(settled.incomplete ? 'searchIncomplete' : 'searchTruncated')}
+      </p>}
+      {settled.paths.length === 0 ? <p className={css.notice}>{t('emptySearch', { query: settled.query })}</p>
+        : settled.paths.map((path, index) => <li key={path} className={css.searchResultItem}>
+          <button id={`knowledge-search-result-${index}`} type="button" aria-current={index === searchActive ? 'true' : undefined}
+            className={`${css.searchResult} ${index === searchActive ? css.searchResultActive : ''}`}
+            onMouseEnter={() => { setSearchActive(index) }}
+            onClick={() => { open({ sessionId, cwd, path }); setSearchQuery('') }}>
+            <span>{path.split('/').at(-1)}</span><small>{path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '/'}</small>
+          </button>
+        </li>)}
+    </ul>
+  }
   else if (section !== 'tree') {
     if (catalog === undefined || catalog.sessionId !== sessionId || catalog.phase === 'loading') {
       body = <p className={css.notice}>{t(section === 'tags' ? 'loadingTags' : 'loadingImages')}</p>
@@ -426,6 +497,28 @@ export function KnowledgeContext({
 
   return <>
     <section className={css.root} aria-label={t('treeTitle')}>
+      {sessionId !== undefined && cwd !== undefined && <label className={css.searchField}>
+        <IconSearchOutlineRegular size={14} />
+        <input type="search" value={searchQuery} placeholder={t('searchPlaceholder')} aria-label={t('searchPlaceholder')}
+          aria-activedescendant={normalizedSearchQuery !== '' && search?.phase === 'ready' && search.paths.length > 0
+            ? `knowledge-search-result-${Math.min(searchActive, search.paths.length - 1)}` : undefined}
+          onChange={(event) => { setSearchQuery(event.target.value) }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return
+            const paths = search?.query === normalizedSearchQuery && search.phase === 'ready' ? search.paths : []
+            if (event.key === 'ArrowDown' && paths.length > 0) {
+              event.preventDefault(); setSearchActive(index => Math.min(index + 1, paths.length - 1))
+            } else if (event.key === 'ArrowUp' && paths.length > 0) {
+              event.preventDefault(); setSearchActive(index => Math.max(index - 1, 0))
+            } else if (event.key === 'Enter' && paths[searchActive] !== undefined) {
+              event.preventDefault(); open({ sessionId, cwd, path: paths[searchActive] }); setSearchQuery('')
+            } else if (event.key === 'Escape' && searchQuery !== '') {
+              event.preventDefault(); setSearchQuery('')
+            }
+          }} />
+        {searchQuery !== '' && <button type="button" className={css.searchClear} aria-label={t('clearSearch')}
+          onClick={() => { setSearchQuery('') }}><IconCloseOutlineRegular size={13} /></button>}
+      </label>}
       <header className={css.header}>
         <span className={css.sectionTabs} role="tablist" aria-label={t('knowledgeViews')}>
           {(['tree', 'tags', 'images'] as const).map(view => <button key={view} type="button" role="tab"

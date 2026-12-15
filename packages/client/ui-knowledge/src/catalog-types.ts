@@ -2,10 +2,10 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
 /** Authenticated Host route that derives Knowledge metadata from one Session workspace. */
-export const KNOWLEDGE_CATALOG_PATH = 'api/knowledge.catalog'
+export const KNOWLEDGE_CATALOG_PATH = '/api/knowledge.catalog'
 
 /** Authenticated Host route that serves one bounded Workspace image. */
-export const KNOWLEDGE_IMAGE_PATH = 'api/knowledge.image'
+export const KNOWLEDGE_IMAGE_PATH = '/api/knowledge.image'
 
 /** One normalized tag and the Markdown documents that carry it. */
 export interface KnowledgeTagEntry {

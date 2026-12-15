@@ -11,11 +11,12 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
-import { act, fireEvent } from '@testing-library/react'
+import { act, fireEvent, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
 import { createInProcessModules } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/modules.ts'
+import type { SidebarSectionHookContext, SidebarSectionInjected } from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { WebBootGraph } from '@deepseek-ai/dsh-client-modules/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import * as KnowledgePlugin from '../src/client/index.ts'
@@ -25,6 +26,12 @@ import { knowledgePersistence } from '../src/client/persistence.ts'
 const PACKAGE = '@deepseek-ai/dsh-client-ui-knowledge'
 const SESSION = 'loader-knowledge' as SessionId
 const encoder = new TextEncoder()
+const SECTION_INJECT: SidebarSectionInjected = {
+  hooks: { sectionScroller: (_standard, { useSectionScroller }) => useSectionScroller },
+}
+const SECTION_HOOK_CONTEXT: SidebarSectionHookContext = {
+  useSectionScroller: () => ({ bindScrollerRef: () => undefined }),
+}
 let runtime: SlotTestRuntime | undefined
 let root: string | undefined
 
@@ -60,7 +67,7 @@ describe('real Loader composition', () => {
       }
     }>()
     const workspaceFiles = {
-      list: vi.fn(),
+      list: vi.fn(async () => ({ ok: true as const, value: { path: '', entries: [], truncated: false } })),
       createText: vi.fn(),
       createUntitledText: vi.fn(() => materialized.promise),
       deleteText: vi.fn(),
@@ -73,6 +80,9 @@ describe('real Loader composition', () => {
         } }
       }),
       renameText: vi.fn(),
+      search: vi.fn(async () => ({ ok: true as const, value: {
+        matches: [{ path: 'notes/searched.md', type: 'file' as const }], truncated: false, incomplete: false,
+      } })),
       writeText: vi.fn(async (_session: SessionId, absolutePath: string) => ({ ok: true as const, value: {
         absolutePath, version: 'v2', bytes: 10, operation: 'update' as const,
       } })),
@@ -82,7 +92,15 @@ describe('real Loader composition', () => {
     locale.setLocale('zh')
     runtime.ctx.provide('locale', locale)
     runtime.slots.installLocale(locale)
-    await runtime.declare({ main: { kind: 'keyed', scope: 'root' } })
+    await runtime.declare({
+      main: { kind: 'keyed', scope: 'root' },
+      'sidebar.panel.context': { kind: 'keyed', scope: 'root', inject: SECTION_INJECT },
+    })
+    const selectedSession = await runtime.sessions.add({ id: SESSION, summary: { cwd: '/work/wiki' } })
+    const mainRetention = runtime.sessions.retainFor(runtime.ctx, selectedSession, {
+      source: 'mainView', facets: { conversation: true },
+    })
+    await mainRetention.ready
 
     root = await mkdtemp(join(tmpdir(), 'maiko-knowledge-loader-'))
     const configPath = join(root, 'cordis.yml')
@@ -149,6 +167,20 @@ describe('real Loader composition', () => {
       { text: '# First edit\n\nTyped while creating', version: 'draft-v1' },
     )
     expect(await view.view.findByRole('textbox', { name: '编辑 Untitled 2026-12-04 09-07-05.md' })).toBeTruthy()
+
+    const context = runtime.renderSlot('sidebar.panel.context', {
+      wide: true, expandSidebar: () => undefined,
+    }, { entryKey: 'knowledge', hookContext: SECTION_HOOK_CONTEXT })
+    const search = await context.view.findByRole<HTMLInputElement>('searchbox', { name: '搜索 Markdown 文档' })
+    fireEvent.change(search, { target: { value: 'searched' } })
+    const result = await context.view.findByRole('button', { name: 'searched.mdnotes' })
+    expect(workspaceFiles.search).toHaveBeenCalledWith(SESSION, {
+      query: 'searched', excludedPaths: ['node_modules', 'vendor', 'dist', 'build', 'coverage'],
+      includeHidden: false, respectGitignore: false,
+    }, expect.any(AbortSignal))
+    fireEvent.click(result)
+    await waitFor(() => { expect(view.view.getByRole('textbox', { name: '编辑 searched.md' })).toBeTruthy() })
+    expect(workspaceFiles.readBytes).toHaveBeenCalledWith(SESSION, '/work/wiki/notes/searched.md', {}, expect.any(AbortSignal))
 
     const pluginEntry = [...runtime.ctx.loader.entries()].find(item => item.options.name === PACKAGE)!
     await pluginEntry.fiber!.dispose()
