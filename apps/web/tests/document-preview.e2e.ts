@@ -1713,7 +1713,7 @@ else process.exit(1);
     expect(tripwire.pageErrors).toEqual([])
   })
 
-  it('keeps Markdown page widths consistent in edit, source and reading views', async () => {
+  it('keeps Markdown page widths consistent across modes and aligns headings, prose, lists, tables and code when switching views', async () => {
     onTestFailed(() => saveFailureShot(page, `screenshots/0908-document-preview/layout-${process.pid}`))
     if (await page.getByText('LIGHTHOUSE', { exact: true }).count() === 0) {
       const settled = scaffold.whenTurnSettled()
@@ -1743,6 +1743,23 @@ else process.exit(1);
       await column.locator(control).click()
       await page.getByRole('menuitem', { name: label, exact: true }).click()
     }
+    // Compare rendered glyphs, since the live editor keeps Markdown separators as caret stops.
+    const measure = (canvas: Locator) => canvas.evaluate((el) => {
+      const origin = el.getBoundingClientRect()
+      const nodes = el.querySelectorAll([
+        '.maiko-lp-heading', 'h1', 'h2', '.cm-line:not([class*="maiko-lp-"], :has(> br:only-child))',
+        'p', '.maiko-lp-list', 'li', 'th', 'td', '[data-code-line]', 'pre code',
+      ].join(', '))
+      return Array.from(nodes, (node) => {
+        const css = getComputedStyle(node)
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        const rect = range.getBoundingClientRect()
+        return { text: node.textContent?.trim(), size: css.fontSize, line: css.lineHeight,
+          x: Math.round(rect.x - origin.x), y: Math.round(rect.y - origin.y) }
+      })
+    })
+    let editing: Awaited<ReturnType<typeof measure>> = []
     try {
       await page.setViewportSize({ width: 2300, height: 1050 })
       await preview.locator('.maiko-lp-table-frame').waitFor()
@@ -1756,6 +1773,26 @@ else process.exit(1);
           const box = (await canvas.boundingBox())!
           expect(Math.abs(box.width - Math.min(pane.width * ratio, cap))).toBeLessThan(1)
           expect(Math.abs(box.x + box.width / 2 - pane.x - pane.width / 2)).toBeLessThan(1)
+        }
+        if (mode === 'Source') continue
+        const positions = await measure(canvas)
+        await successShot(page, mode === 'Edit' ? 'layout-Edit' : 'layout-Reading')
+        if (mode === 'Edit') {
+          editing = positions
+          expect(editing).toHaveLength(11)
+          const grid = canvas.locator('table')
+          const before = await grid.boundingBox()
+          await grid.getByRole('cell', { name: '进行中' }).click()
+          await canvas.locator('.maiko-lp-table-frame .maiko-lp-tools').waitFor()
+          expect(await grid.boundingBox()).toEqual(before)
+        } else {
+          expect(positions).toHaveLength(editing.length)
+          for (const [index, point] of positions.entries()) {
+            const previous = editing[index]!
+            expect(point).toMatchObject({ text: previous.text, size: previous.size, line: previous.line })
+            expect(Math.abs(point.x - previous.x)).toBeLessThanOrEqual(2)
+            expect(Math.abs(point.y - previous.y)).toBeLessThanOrEqual(2)
+          }
         }
       }
       await choose('[data-document-edit-toggle]', 'Edit')

@@ -65,6 +65,54 @@
   }
 }
 
+/* Keep the document's spacing local. Conversation Markdown uses the same
+   reading primitive but has its own rhythm. In CodeMirror a blank source line
+   already supplies the paragraph gap and remains a real caret stop. */
+.document,
+.editor {
+  --md-paragraph-gap: 12px;
+  --md-section-gap: 20px;
+  --md-list-gap: 4px;
+}
+
+.document[data-markdown-layout] > :last-child > :is(p, h4, h5, h6, ul, ol, blockquote),
+.document[data-markdown-layout] > :last-child > :global(.md-code-block) {
+  margin-block: var(--md-paragraph-gap);
+}
+
+.document[data-markdown-layout] > :last-child > :is(h1, h2, h3) {
+  margin-block: var(--md-section-gap) var(--md-paragraph-gap);
+}
+
+.document[data-markdown-layout] li + li {
+  margin-top: var(--md-list-gap);
+}
+
+.document[data-markdown-layout] table :is(th, td),
+.editor :global(.maiko-lp-table-frame) table :is(th, td) {
+  min-width: 100px;
+  max-width: min(30vw, 320px);
+  padding: 6px 12px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  font: var(--dsw-font-markdown-table);
+}
+
+.document[data-markdown-layout] table th,
+.editor :global(.maiko-lp-table-frame) table th {
+  border-bottom-color: var(--dsw-alias-border-l3);
+  font: var(--dsw-font-markdown-table-head);
+}
+
+.document[data-markdown-layout] table :is(th, td):first-child,
+.editor :global(.maiko-lp-table-frame) table :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.document[data-markdown-layout] table :is(th, td):last-child,
+.editor :global(.maiko-lp-table-frame) table :is(th, td):last-child {
+  padding-right: 0;
+}
+
 /* Leading YAML frontmatter: a bordered metadata box above the body, never heading text. */
 .frontmatter {
   margin: 0 0 16px;

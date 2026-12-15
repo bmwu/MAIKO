@@ -72,7 +72,11 @@ class Grid {
     this.frame.dataset.tableFrom = String(widget.from)
     this.frame.contentEditable = 'false'
     this.bar.className = 'maiko-lp-tools'
-    this.frame.append(this.bar, this.table)
+    // Only the grid scrolls sideways. The floating toolbar never shifts the rows.
+    const scroll = document.createElement('div')
+    scroll.className = 'maiko-lp-table-scroll'
+    scroll.append(this.table)
+    this.frame.append(this.bar, scroll)
     controllers.set(this.frame, this)
     for (const [action, glyph] of tools) {
       const button = document.createElement('button')
