@@ -2,10 +2,11 @@
 /** Markdown preview uses one accumulated document across page arrivals and EOF. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { EditorView } from '@codemirror/view'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { MarkdownBody, type MarkdownBodyProps } from '../src/client/markdown/MarkdownBody.tsx'
 import { en, zh } from '../src/client/markdown/locales.ts'
-import type { DocumentContent } from '../src/client/document/contract.ts'
+import type { DocumentContent, DocumentEditorOwner } from '../src/client/document/contract.ts'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -21,9 +22,14 @@ function content(pageTexts: readonly string[], eof: boolean): DocumentContent {
 }
 
 // Unused framework seats belong to the slot integration tests.
-function props(value: DocumentContent, t: MarkdownBodyProps['t'] = makeTranslate(en), absolutePath?: string): MarkdownBodyProps {
+function props(
+  value: DocumentContent, t: MarkdownBodyProps['t'] = makeTranslate(en), absolutePath?: string,
+  editor?: DocumentEditorOwner,
+): MarkdownBodyProps {
   return {
     resourceAddress: 'dsh-resource://file/session/markdown/notes.md', content: value, wrap: false, t,
+    scrollportRef: vi.fn(),
+    ...(editor === undefined ? {} : { editor }),
     useStore: selector => selector({ layout: 'centered' }),
     useResource: () => ({
       status: absolutePath === undefined ? 'loading' : 'live',
@@ -34,9 +40,491 @@ function props(value: DocumentContent, t: MarkdownBodyProps['t'] = makeTranslate
 }
 
 describe('MarkdownBody', () => {
+  function weekly(text: string) {
+    const editor: DocumentEditorOwner = {
+      phase: 'ready', mode: 'edit', text, savedText: text, saving: false, failure: undefined,
+      saveFailure: undefined, begin: vi.fn(), setMode: vi.fn(), update: vi.fn(),
+    }
+    const fixture = props(content([text], true), makeTranslate(zh), '/work/week.md', editor)
+    const view = render(<MarkdownBody {...fixture} />)
+    const cm = EditorView.findFromDOM(view.container.querySelector<HTMLElement>('.cm-editor')!)!
+    return { view, cm, editor, fixture }
+  }
+
+  it('formats the selected text as one transaction and keeps the selection bar out of code and IME', () => {
+    const { view, cm, editor } = weekly('周报\n\n~~~css\np {}\n~~~\n\n~~~html\n<div>\n~~~')
+    act(() => { cm.dispatch({ selection: { anchor: 0, head: 2 } }) })
+    const bold = view.getByLabelText('加粗')
+    fireEvent.mouseDown(bold)
+    const composing = vi.spyOn(cm, 'composing', 'get').mockReturnValue(true)
+    fireEvent.click(bold)
+    expect(editor.update).not.toHaveBeenCalled()
+    composing.mockRestore()
+    fireEvent.click(bold)
+    expect(cm.state.doc.toString()).toMatch(/^\*\*周报\*\*/)
+    expect(editor.update).toHaveBeenCalledOnce()
+    fireEvent.compositionStart(cm.contentDOM)
+    expect(cm.dom.classList.contains('maiko-composing')).toBe(true)
+    fireEvent.compositionEnd(cm.contentDOM)
+    expect(cm.dom.classList.contains('maiko-composing')).toBe(false)
+    const start = cm.state.doc.toString().indexOf('p {}')
+    act(() => { cm.dispatch({ selection: { anchor: start, head: start + 2 } }) })
+    expect(view.queryByLabelText('加粗')).toBeNull()
+  })
+
+  it('inserts an empty table at a blank line, validates its size and converts TSV outside code only', () => {
+    const { view, cm } = weekly('')
+    fireEvent.click(view.getByLabelText('插入表格'))
+    const rows = view.getByLabelText('正文行数')
+    fireEvent.change(rows, { target: { value: '101' } })
+    fireEvent.click(view.getByLabelText('插入表格'))
+    expect(cm.state.doc.length).toBe(0)
+    fireEvent.change(rows, { target: { value: '2' } })
+    fireEvent.click(view.getByLabelText('插入表格'))
+    expect(view.container.querySelectorAll('tbody td')).toHaveLength(6)
+    fireEvent.paste(cm.contentDOM, { clipboardData: { getData: (type: string) => type === 'text/plain' ? '姓名\t状态\n甲\t完成' : '' } })
+    expect(cm.state.doc.toString()).toContain('完成')
+    expect(view.container.querySelectorAll('table')).toHaveLength(2)
+  })
+
+  it('pastes plain text into the focused cell, retaining an escaped pipe and restoring the original cell on Escape', () => {
+    const { cm, view } = weekly('| A | B |\n| --- | --- |\n| x | y |')
+    const x = view.getByText('x')
+    act(() => { x.focus(); document.getSelection()?.selectAllChildren(x) })
+    fireEvent.paste(x, { clipboardData: { getData: () => 'a|b\nc' } })
+    expect(cm.state.doc.toString()).toContain('a\\|b c')
+    fireEvent.keyDown(x, { key: 'Escape' })
+    expect(cm.state.doc.toString()).toContain('| x | y |')
+  })
+
+  it('scopes Select All and pasted input to the current header without touching following lines', () => {
+    const { view, cm, editor } = weekly('| A | B |\n| --- | --- |\n| x | y |\n\nnext')
+    const a = view.getByText('A')
+    fireEvent.mouseDown(a)
+    fireEvent.click(a)
+    fireEvent.keyDown(a, { key: 'a', ctrlKey: true })
+    expect(document.getSelection()?.toString()).toBe('A')
+    fireEvent.keyDown(a, { key: 'ArrowLeft' })
+    fireEvent.keyDown(a, { key: 'ArrowDown' })
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })
+    fireEvent.keyDown(a, { key: 'Enter', shiftKey: true })
+    fireEvent.paste(a)
+    document.getSelection()?.removeAllRanges()
+    fireEvent.paste(a, { clipboardData: { getData: () => 'outside' } })
+    fireEvent.input(a)
+    expect(editor.update).not.toHaveBeenCalled()
+    a.textContent = '项目'
+    fireEvent.input(a)
+    expect(cm.state.doc.toString()).toMatch(/^\| 项目 \| B/)
+    fireEvent.mouseDown(view.getByLabelText('右对齐'))
+    fireEvent.keyDown(a, { key: 'Enter', metaKey: true })
+    expect(cm.state.doc.toString()).toMatch(/next$/)
+  })
+
+  it('opens a source document without widgets, reuses the same instance and handles a failed code copy', async () => {
+    const text = '~~~\n~~~\n\ntext'
+    const editor: DocumentEditorOwner = {
+      phase: 'ready', mode: 'source', text, savedText: text, saving: false, failure: undefined, saveFailure: undefined,
+      begin: vi.fn(), setMode: vi.fn(), update: vi.fn(),
+    }
+    const fixture = props(content([text], true), makeTranslate(zh), '/work/week.md', editor)
+    const view = render(<MarkdownBody {...fixture} />)
+    expect(view.container.querySelector('.cm-content')?.textContent).toContain('~~~')
+    view.rerender(<MarkdownBody {...fixture} editor={{ ...editor, mode: 'edit' }} />)
+    await act(async () => { fireEvent.click(view.getByText('复制')) })
+    expect(view.getByText('复制')).toBeTruthy()
+    expect(editor.update).not.toHaveBeenCalled()
+  })
+
+  it('keeps link destinations editable and redirects clicks beyond the code line to its last glyph', () => {
+    const { view, cm } = weekly('文档\n\n~~~ts\nlet x = 0\n~~~')
+    act(() => { cm.dispatch({ selection: { anchor: 0, head: 2 } }) })
+    fireEvent.click(view.getByLabelText('链接'))
+    expect(cm.state.sliceDoc(cm.state.selection.main.from, cm.state.selection.main.to)).toBe('url')
+    const codeLine = view.getByText('let').closest('.cm-line')!
+    const inside = cm.state.doc.toString().indexOf('let')
+    act(() => { cm.dispatch({ selection: { anchor: inside } }) })
+    // jsdom implements Range without layout. A click has no measured selection rectangle here.
+    const geometry = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects')
+    Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [] })
+    const position = vi.spyOn(cm, 'posAtCoords').mockReturnValue(null)
+    fireEvent.mouseDown(codeLine, { button: 0, detail: 1 })
+    expect(cm.state.selection.main.head).toBe(inside + 'let x = 0'.length)
+    position.mockReturnValue(inside)
+    fireEvent.mouseDown(codeLine, { button: 0, detail: 1 })
+    fireEvent.mouseDown(codeLine, { button: 2 })
+    fireEvent.mouseDown(codeLine, { button: 0, shiftKey: true })
+    fireEvent.mouseDown(codeLine, { button: 0, detail: 2 })
+    fireEvent.mouseDown(cm.contentDOM, { button: 0, detail: 1 })
+    fireEvent.mouseUp(document)
+    if (geometry) Object.defineProperty(Range.prototype, 'getClientRects', geometry)
+    else Reflect.deleteProperty(Range.prototype, 'getClientRects')
+  })
+
+  it('leaves ragged tables and unresolved images as source and never turns fenced TSV into a table', () => {
+    const text = 'intro\n\n| A | B |\n|---|---|\n|x|\n\n![missing](local.png)\n\n~~~\na\tb\n~~~'
+    const editor: DocumentEditorOwner = {
+      phase: 'ready', mode: 'edit', text, savedText: text, saving: false, failure: undefined, saveFailure: undefined,
+      begin: vi.fn(), setMode: vi.fn(), update: vi.fn(),
+    }
+    const view = render(<MarkdownBody {...props(content([text], true), undefined, undefined, editor)} />)
+    const cm = EditorView.findFromDOM(view.container.querySelector<HTMLElement>('.cm-editor')!)!
+    expect(view.container.querySelector('table')).toBeNull()
+    expect(cm.contentDOM.textContent).toContain('![missing]')
+    const from = text.indexOf('a\tb')
+    act(() => { cm.dispatch({ selection: { anchor: from } }) })
+    fireEvent.paste(cm.contentDOM, { clipboardData: { getData: () => 'a\tb\nx\ty', files: [] } })
+    expect(cm.contentDOM.querySelector('table')).toBeNull()
+    act(() => { cm.dispatch({ selection: { anchor: 2 } }) })
+    fireEvent.paste(cm.contentDOM, { clipboardData: { getData: () => 'ordinary', files: [] } })
+    fireEvent.paste(cm.contentDOM, { clipboardData: { getData: (type: string) => type === 'text/plain' ? 'a\tb\nx\ty' : '' } })
+    expect(cm.contentDOM.querySelector('table')).not.toBeNull()
+  })
+
+  it('ignores late input from a removed grid and does not rewrite an already aligned column', () => {
+    const { cm, view, editor } = weekly('| A | B |\n|---|---|\n| x | y |')
+    const y = view.getByText('y')
+    act(() => { y.focus() })
+    const align = view.getByLabelText('右对齐')
+    fireEvent.click(align)
+    expect(editor.update).toHaveBeenCalledOnce()
+    fireEvent.click(align)
+    expect(editor.update).toHaveBeenCalledOnce()
+    fireEvent.click(view.getByLabelText('删除行'))
+    fireEvent.blur(y)
+    const header = view.getByText('A')
+    act(() => { header.focus() })
+    act(() => { cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: 'replacement' } }) })
+    header.textContent = 'late'
+    fireEvent.input(header)
+    expect(cm.state.doc.toString()).toBe('replacement')
+  })
+
+  it('ignores Tab when the next cell has already been detached by a view update', () => {
+    const { view, cm, editor } = weekly('| A | B |\n| --- | --- |\n| x | y |')
+    const x = view.getByText('x')
+    act(() => { x.focus() })
+    view.getByText('y').remove()
+    fireEvent.keyDown(x, { key: 'Tab' })
+    expect(document.activeElement).toBe(x)
+    expect(cm.state.doc.toString()).toContain('| x | y |')
+    expect(editor.update).not.toHaveBeenCalled()
+  })
+
+  it('starts a full file read on opening and never writes a partial preview', () => {
+    const begin = vi.fn()
+    const update = vi.fn()
+    const idle: DocumentEditorOwner = { phase: 'idle', mode: 'edit', text: '', savedText: '', saving: false,
+      failure: undefined, saveFailure: undefined, begin, update, setMode: vi.fn() }
+    const view = render(<MarkdownBody {...props(content(['partial'], false), undefined, '/work/a.md', idle)} />)
+    expect(begin).toHaveBeenCalledOnce()
+    expect(view.container.querySelector<HTMLElement>('.cm-editor')).toBeNull()
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('commits one Chinese IME cell to the original CRLF row, retaining focus, pipes and the code body across modes', () => {
+    const text = '# 周报\r\n\r\n| 任务 | 状态 |\r\n| :--- | ---: |\r\n| A\\|B  |  进行中  |\r\n\r\n~~~js\r\nlet a = 1\r\n~~~\r\n'
+    const { view, cm, editor, fixture } = weekly(text)
+    const cell = view.getByText('进行中')
+    act(() => { cell.focus() })
+    expect(editor.update).not.toHaveBeenCalled()
+    fireEvent.compositionStart(cell)
+    cell.textContent = 'yi'
+    fireEvent.input(cell)
+    fireEvent.keyDown(cell, { key: 'Enter', isComposing: true })
+    expect(editor.update).not.toHaveBeenCalled()
+    cell.textContent = '已完成'
+    fireEvent.compositionEnd(cell)
+    const changed = text.replace('进行中', '已完成')
+    expect(editor.update).toHaveBeenCalledExactlyOnceWith(changed)
+    expect(document.activeElement).toBe(cell)
+    const offset = cm.state.doc.toString().indexOf('1')
+    act(() => { cm.dispatch({ changes: { from: offset, to: offset + 1, insert: '2' }, selection: { anchor: offset } }) })
+    const latest = changed.replace('1', '2')
+    expect(editor.update).toHaveBeenLastCalledWith(latest)
+    expect(cm.contentDOM.textContent).not.toContain('~~~')
+    for (const mode of ['source', 'read', 'edit'] as const) {
+      view.rerender(<MarkdownBody {...fixture} editor={{ ...editor, mode, text: latest }} />)
+      expect(EditorView.findFromDOM(view.container.querySelector<HTMLElement>('.cm-editor')!)).toBe(cm)
+      if (mode === 'source') expect(cm.contentDOM.textContent).toContain('~~~js')
+      if (mode === 'edit') expect(view.getByText('已完成').closest('td')).toBeTruthy()
+    }
+    expect(editor.update).toHaveBeenCalledTimes(2)
+  })
+
+  it('supports header, cell cancellation, table boundaries, row append, alignment and column actions', () => {
+    const { view, cm, editor } = weekly('| A | B |\n| --- | --- |\n| x | y |')
+    const a = view.getByText('A')
+    act(() => { a.focus() })
+    fireEvent.keyDown(a, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(a)
+    fireEvent.keyDown(a, { key: 'Enter' })
+    const x = view.getByText('x')
+    expect(document.activeElement).toBe(x)
+    x.textContent = 'new'
+    fireEvent.input(x)
+    fireEvent.keyDown(x, { key: 'Escape' })
+    expect(cm.state.doc.toString()).toContain('| x | y |')
+    const y = view.getByText('y')
+    act(() => { y.focus() })
+    fireEvent.keyDown(y, { key: 'Tab' })
+    expect(view.container.querySelectorAll('tbody tr')).toHaveLength(2)
+    expect(document.activeElement).toBe(view.container.querySelector('tbody tr:last-child td'))
+    fireEvent.click(view.getByLabelText('右对齐'))
+    expect(cm.state.doc.toString()).toMatch(/-+:/)
+    fireEvent.click(view.getByLabelText('右侧插入列'))
+    expect(view.container.querySelectorAll('th')).toHaveLength(3)
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter', ctrlKey: true })
+    expect(cm.state.doc.toString().endsWith('\n\n')).toBe(true)
+    expect(editor.update).toHaveBeenCalled()
+  })
+
+  it('copies an unclosed long fence without stripping the last code line', async () => {
+    vi.useFakeTimers()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    try {
+      const { view, cm } = weekly('~~~~py\nprint("a")\n# final')
+      await act(async () => { fireEvent.click(view.getByText('复制')) })
+      expect(writeText).toHaveBeenCalledWith('print("a")\n# final')
+      expect(cm.contentDOM.querySelector('.maiko-lp-heading')).toBeNull()
+      vi.advanceTimersByTime(1200)
+      expect(view.getByText('复制')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+      if (original) Object.defineProperty(navigator, 'clipboard', original)
+      else Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
   it('uses the centered readable canvas by default', () => {
     const view = render(<MarkdownBody {...props(content(['# Notes'], true))} />)
     expect(view.container.querySelector('[data-document-markdown]')?.getAttribute('data-markdown-layout')).toBe('centered')
+  })
+
+  it('edits the full source in a retained CodeMirror document', () => {
+    const update = vi.fn()
+    const editor: DocumentEditorOwner = {
+      phase: 'ready', mode: 'edit', text: '# Draft', savedText: '# Before', saving: false,
+      failure: undefined, saveFailure: undefined, begin: vi.fn(), setMode: vi.fn(), update,
+    }
+    const view = render(<MarkdownBody {...props(content(['# Before'], true), undefined, undefined, editor)} />)
+    expect(view.getByRole('textbox', { name: 'Edit Markdown document' })).toBeDefined()
+    expect(view.container.querySelector('[data-document-markdown-editor]')?.getAttribute('data-markdown-layout')).toBe('centered')
+    const mounted = view.container.querySelector<HTMLElement>('.cm-editor')!
+    const codeMirror = EditorView.findFromDOM(mounted)!
+    act(() => { codeMirror.dispatch({ changes: { from: 0, to: codeMirror.state.doc.length, insert: '# Changed' } }) })
+    expect(update).toHaveBeenCalledExactlyOnceWith('# Changed')
+    act(() => { codeMirror.dispatch({ selection: { anchor: 1 } }) })
+    expect(update).toHaveBeenCalledOnce()
+  })
+
+  it('keeps Markdown delimiters hidden while the caret edits formatted text', () => {
+    const text = [
+      '# Heading', '', 'Plain paragraph.', '',
+      '**bold** and *italic* and ~~old~~ and `code`.', '',
+      '> quoted', '', '- item', '1. next', '',
+      '| A | B |', '| --- | --- |', '| one | two |', '',
+      '```ts', 'const answer = 42', '```', '',
+      '![diagram](images/a.png)',
+    ].join('\n')
+    const editor: DocumentEditorOwner = {
+      phase: 'ready', mode: 'edit', text, savedText: text, saving: false,
+      failure: undefined, saveFailure: undefined, begin: vi.fn(), setMode: vi.fn(), update: vi.fn(),
+    }
+    const view = render(<MarkdownBody {...props(content([text], true), undefined, '/work/notes.md', editor)} />)
+    const mounted = view.container.querySelector<HTMLElement>('.cm-editor')!
+    const codeMirror = EditorView.findFromDOM(mounted)!
+    act(() => { codeMirror.dispatch({}) })
+    act(() => { codeMirror.dispatch({ selection: { anchor: text.indexOf('Plain') + 2 } }) })
+
+    expect(view.container.querySelector('.maiko-lp-h1')?.textContent).toBe('Heading')
+    expect(view.container.querySelector('.maiko-lp-strong')?.textContent).toBe('bold')
+    expect(view.container.querySelector('.maiko-lp-em')?.textContent).toBe('italic')
+    expect(view.container.querySelector('.maiko-lp-strike')?.textContent).toBe('old')
+    expect(view.container.querySelector('[data-markdown-live-widget="table"]')).not.toBeNull()
+    expect(view.container.querySelector('.cm-content')?.textContent).toContain('const answer = 42')
+    const image = view.getByAltText('diagram')
+    expect(new URL(image.getAttribute('src')!).searchParams.get('path')).toBe('/work/images/a.png')
+    expect(view.container.querySelector('.cm-content')?.textContent).not.toContain('**bold**')
+    expect(view.container.querySelector('.cm-content')?.textContent).not.toContain('| --- |')
+
+    act(() => { codeMirror.dispatch({ selection: { anchor: text.indexOf('bold') + 2 } }) })
+    expect(view.container.querySelector('.cm-content')?.textContent).not.toContain('**bold**')
+  })
+
+  it('keeps the grid, code lines and visible formatting intact at the caret', () => {
+    const text = [
+      '---', 'title: Demo', 'status: draft', '---',
+      '# One', '## Two', '### Three', '#### Four', '##### Five', '###### Six', '',
+      'Plain [label](https://example.test) and https://bare.test.', '',
+      '> quote', '', '- [ ] task', '- item', '1. ordered', '',
+      '---', '', '| A | B |', '| --- | --- |', '| one | two |', '',
+      '```ts', 'const answer = 42', '```', '', '![diagram](images/missing.png)',
+    ].join('\n')
+    const update = vi.fn()
+    const editor: DocumentEditorOwner = {
+      phase: 'ready', mode: 'edit', text, savedText: text, saving: false,
+      failure: undefined, saveFailure: undefined, begin: vi.fn(), setMode: vi.fn(), update,
+    }
+    const view = render(<MarkdownBody {...props(content([text], true), undefined, '/work/notes.md', editor)} />)
+    const codeMirror = EditorView.findFromDOM(view.container.querySelector<HTMLElement>('.cm-editor')!)!
+    const moveToPlain = (): void => {
+      act(() => { codeMirror.dispatch({ selection: { anchor: codeMirror.state.doc.toString().indexOf('Plain') + 2 } }) })
+    }
+    moveToPlain()
+    expect(view.container.querySelectorAll('.maiko-lp-heading')).toHaveLength(6)
+    expect(view.container.querySelector('[data-markdown-live-widget="properties"]')?.textContent).toContain('titleDemo')
+    expect(view.container.querySelector('[data-markdown-live-widget="rule"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-markdown-live-widget="table"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-markdown-live-widget="code"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-markdown-live-widget="image"]')).not.toBeNull()
+
+    const properties = view.container.querySelector('[data-markdown-live-widget="properties"]')!
+    fireEvent.mouseDown(properties)
+    expect(view.container.querySelector('[data-markdown-live-widget="properties"]')).toBeNull()
+    expect(view.container.querySelector('.cm-content')?.textContent).toContain('title: Demo')
+    moveToPlain()
+
+    const code = view.container.querySelector('[data-markdown-live-widget="code"]')!
+    fireEvent.mouseDown(code)
+    expect(view.container.querySelector('[data-markdown-live-widget="code"]')).not.toBeNull()
+    expect(view.container.querySelector('.maiko-lp-code-source')).not.toBeNull()
+    moveToPlain()
+
+    const table = view.container.querySelector('[data-markdown-live-widget="table"]')!
+    fireEvent.mouseDown(table)
+    expect(view.container.querySelector('[data-markdown-live-widget="table"]')).not.toBeNull()
+    expect(view.container.querySelector('.cm-content')?.textContent).not.toContain('| --- | --- |')
+    moveToPlain()
+
+    const rule = view.container.querySelector('[data-markdown-live-widget="rule"]')!
+    fireEvent.mouseDown(rule)
+    expect(view.container.querySelector('[data-markdown-live-widget="rule"]')).not.toBeNull()
+    moveToPlain()
+
+    const imageFrame = view.container.querySelector('[data-markdown-live-widget="image"]')!
+    fireEvent.error(imageFrame.querySelector('img')!)
+    expect(imageFrame.textContent).toBe('diagram')
+    fireEvent.mouseDown(imageFrame)
+    expect(view.container.querySelector('[data-markdown-live-widget="image"]')).toBeNull()
+    moveToPlain()
+
+    const checkbox = view.container.querySelector('.maiko-lp-checkbox') as HTMLInputElement
+    expect(checkbox.checked).toBe(false)
+    fireEvent.mouseDown(checkbox)
+    expect(codeMirror.state.doc.toString()).toContain('- [x] task')
+    expect(update).toHaveBeenLastCalledWith(expect.stringContaining('- [x] task'))
+    const checked = view.container.querySelector('.maiko-lp-checkbox') as HTMLInputElement
+    expect(checked.checked).toBe(true)
+    fireEvent.mouseDown(checked)
+    expect(codeMirror.state.doc.toString()).toContain('- [ ] task')
+
+    const current = codeMirror.state.doc.toString()
+    act(() => { codeMirror.dispatch({ selection: { anchor: current.indexOf('label') + 2 } }) })
+    expect(view.container.querySelector('.cm-content')?.textContent).not.toContain('[label](https://example.test)')
+    act(() => { codeMirror.dispatch({ selection: { anchor: current.indexOf('quote') + 2 } }) })
+    expect(view.container.querySelector('.cm-content')?.textContent).not.toContain('> quote')
+    act(() => { codeMirror.dispatch({ selection: { anchor: current.indexOf('item') + 2 } }) })
+    expect(view.container.querySelector('.cm-content')?.textContent).not.toContain('- item')
+  })
+
+  it('keeps uncommon Markdown forms editable without falling back to a source-only document', () => {
+    const text = [
+      '---', 'title: Demo', 'not-a-property', '---',
+      '#', '', '>quote', '', '-\titem', '',
+      'Empty []() label.', '',
+      '```', 'first', '', 'last', '```', '',
+      '![](images/missing.png)', '',
+      '![reference][asset]', '', '[asset]: images/reference.png',
+    ].join('\n')
+    const editor: DocumentEditorOwner = {
+      phase: 'ready', mode: 'edit', text, savedText: text, saving: false,
+      failure: undefined, saveFailure: undefined, begin: vi.fn(), setMode: vi.fn(), update: vi.fn(),
+    }
+    const view = render(<MarkdownBody {...props(content([text], true), undefined, '/work/notes.md', editor)} />)
+    const codeMirror = EditorView.findFromDOM(view.container.querySelector<HTMLElement>('.cm-editor')!)!
+    act(() => { codeMirror.dispatch({ selection: { anchor: text.indexOf('Empty') + 2 } }) })
+
+    expect(view.container.querySelector('[data-markdown-live-widget="properties"]')?.textContent).toBe('titleDemo')
+    expect(view.container.querySelector('.maiko-lp-h1')).not.toBeNull()
+    expect(view.container.querySelector('.maiko-lp-quote')).not.toBeNull()
+    expect(view.container.querySelector('.maiko-lp-list')).not.toBeNull()
+    expect(view.container.querySelector('[data-markdown-live-widget="code"] .maiko-lp-code-language')).toBeNull()
+    expect(Array.from(view.container.querySelectorAll('.maiko-lp-code-source'), line => line.textContent).slice(1, 4)).toEqual(['first', '', 'last'])
+    const closing = text.lastIndexOf('```')
+    act(() => { codeMirror.dispatch({ selection: { anchor: closing + 3 } }) })
+    expect(codeMirror.state.selection.main.head).toBe(closing - 1)
+    expect(view.container.querySelector('.cm-content')?.textContent).toContain('![reference][asset]')
+
+    const imageFrame = view.container.querySelector('[data-markdown-live-widget="image"]')!
+    expect(new URL(imageFrame.querySelector('img')!.src).searchParams.get('path')).toBe('/work/images/missing.png')
+    fireEvent.error(imageFrame.querySelector('img')!)
+    expect(imageFrame.textContent).toContain('missing.png')
+
+    act(() => { codeMirror.dispatch({ selection: { anchor: 0 } }) })
+    expect(view.container.querySelector('[data-markdown-live-widget="properties"]')).toBeNull()
+    expect(view.container.querySelector('.cm-content')?.textContent).toContain('not-a-property')
+
+    view.unmount()
+    const unclosed = '---\ntitle: Unclosed'
+    const secondEditor = { ...editor, text: unclosed, savedText: unclosed }
+    const second = render(<MarkdownBody {...props(content([unclosed], true), undefined, undefined, secondEditor)} />)
+    expect(second.container.querySelector('[data-markdown-live-widget="properties"]')).toBeNull()
+    expect(second.container.querySelector('.cm-content')?.textContent).toContain('title: Unclosed')
+  })
+
+  it('synchronizes an external draft without publishing it as a user edit', () => {
+    const update = vi.fn()
+    const scrollportRef = vi.fn()
+    const editor: DocumentEditorOwner = {
+      phase: 'ready', mode: 'edit', text: 'prefix old suffix', savedText: 'prefix old suffix', saving: false,
+      failure: undefined, saveFailure: undefined, begin: vi.fn(), setMode: vi.fn(), update,
+    }
+    const initial = { ...props(content(['prefix old suffix'], true), undefined, undefined, editor), scrollportRef }
+    const view = render(<MarkdownBody {...initial} />)
+    const mounted = view.container.querySelector<HTMLElement>('.cm-editor')!
+    const codeMirror = EditorView.findFromDOM(mounted)!
+    expect(codeMirror.state.doc.toString()).toBe('prefix old suffix')
+    expect(scrollportRef).toHaveBeenLastCalledWith(codeMirror.scrollDOM)
+
+    const synchronized = { ...editor, text: 'prefix new suffix' }
+    view.rerender(<MarkdownBody {...{ ...initial, editor: synchronized }} />)
+    expect(view.container.querySelector<HTMLElement>('.cm-editor')).toBe(mounted)
+    expect(codeMirror.state.doc.toString()).toBe('prefix new suffix')
+    expect(update).not.toHaveBeenCalled()
+
+    view.rerender(<MarkdownBody {...{ ...initial, editor: { ...synchronized, mode: 'read' } }} />)
+    expect(scrollportRef).toHaveBeenLastCalledWith(null)
+  })
+
+  it('renders the unsaved draft in reading view while retaining the editor state', () => {
+    const editor: DocumentEditorOwner = {
+      phase: 'ready', mode: 'edit', text: '# Draft reading', savedText: '# Before', saving: false,
+      failure: undefined, saveFailure: undefined, begin: vi.fn(), setMode: vi.fn(), update: vi.fn(),
+    }
+    const value = content(['# Before'], true)
+    const view = render(<MarkdownBody {...props(value, undefined, undefined, editor)} />)
+    const mounted = view.container.querySelector<HTMLElement>('.cm-editor')
+    view.rerender(<MarkdownBody {...props(value, undefined, undefined, { ...editor, mode: 'read' })} />)
+    expect(view.getByRole('heading', { name: 'Draft reading' })).toBeDefined()
+    expect(view.queryByRole('heading', { name: 'Before' })).toBeNull()
+    expect(view.container.querySelector<HTMLElement>('.cm-editor')).toBe(mounted)
+  })
+
+  it('can start in reading view and reveal the same retained editor on demand', () => {
+    const editor: DocumentEditorOwner = {
+      phase: 'ready', mode: 'read', text: '# Read first', savedText: '# Read first', saving: false,
+      failure: undefined, saveFailure: undefined, begin: vi.fn(), setMode: vi.fn(), update: vi.fn(),
+    }
+    const value = content(['# Read first'], true)
+    const view = render(<MarkdownBody {...props(value, undefined, undefined, editor)} />)
+    const mounted = view.container.querySelector<HTMLElement>('.cm-editor')
+    expect(view.getByRole('heading', { name: 'Read first' })).toBeDefined()
+    view.rerender(<MarkdownBody {...props(value, undefined, undefined, { ...editor, mode: 'edit' })} />)
+    expect(view.getByRole('textbox', { name: 'Edit Markdown document' })).toBeDefined()
+    expect(view.container.querySelector<HTMLElement>('.cm-editor')).toBe(mounted)
   })
 
   it.each(['http://localhost/', 'dsh-app://app/'])('loads document images and failure text under %s', (base) => {

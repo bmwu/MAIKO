@@ -10,7 +10,7 @@ import {
   IconRefreshOutlineRegular, IconWrapFillRegular, Menu, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TextStore } from './store.ts'
-import type { DocumentContent } from './document/contract.ts'
+import type { DocumentContent, DocumentEditorOwner } from './document/contract.ts'
 import { binaryDocumentPath, matchingDocumentPreviews } from './document/registry.ts'
 import type { DocumentPreviewDefinition } from './document/registry.ts'
 import { unviewableBinaryPath } from './document/unviewable.ts'
@@ -31,7 +31,7 @@ export type DocumentToolbarProps =
 /** Render viewer, layout, reload, and Host handoff actions before the panel controls. */
 export function DocumentToolbar({
   useTabInfo, useResource, useStore, actions, reloadPages, reloadAll, prepareRenderer,
-  useDocumentPreviews, renderSlot, t,
+  useDocumentPreviews, renderSlot, t, beginEdit, setEditMode, updateEdit,
 }: DocumentToolbarProps): ReactNode {
   const { tab } = useTabInfo()
   const { signal } = tab
@@ -85,6 +85,18 @@ export function DocumentToolbar({
     }
   }, [mode, loaded, current?.complete, current?.eof, current?.loadRevision, rendererReload, actions, tab.id])
   const absolutePath = meta.value?.absolutePath ?? current?.complete?.absolutePath
+  const editor = state?.editor
+  const editorOwner = useMemo((): DocumentEditorOwner | undefined => {
+    if (mode !== 'text-pages') return undefined
+    return {
+      phase: editor?.phase ?? 'idle', mode: editor?.mode ?? 'edit',
+      text: editor?.text ?? '', savedText: editor?.savedText ?? '', saving: editor?.saving ?? false,
+      failure: editor?.failure, saveFailure: editor?.saveFailure,
+      begin: () => { beginEdit(tab.id, file, signal) },
+      setMode: (next) => { setEditMode(tab.id, next) },
+      update: (text) => { updateEdit(tab.id, text) },
+    }
+  }, [mode, editor, beginEdit, setEditMode, updateEdit, tab.id, file, signal])
 
   return (
     <div className={css.toolbar} data-document-toolbar>
@@ -116,7 +128,9 @@ export function DocumentToolbar({
               </button>
             </Tooltip>
           )}
-          {content !== undefined && renderSlot('sidebar.right.tab.document.action', { content }, {
+          {content !== undefined && renderSlot('sidebar.right.tab.document.action', {
+            content, ...(editorOwner === undefined ? {} : { editor: editorOwner }),
+          }, {
             entryKey: selected.id, hookContext: useTabInfo,
           })}
           <span hidden>

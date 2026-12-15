@@ -634,6 +634,26 @@ describe('page close and refresh', () => {
     expect(closeModal).not.toHaveBeenCalled()
   })
 
+  it('waits for a closing document and preserves it when the pending write fails', async () => {
+    const h = harness()
+    h.controller.openTab('terminal')
+    const tab = h.controller.active()!.id
+    const pending = Promise.withResolvers<boolean>()
+    const handler = vi.fn().mockReturnValueOnce(pending.promise).mockRejectedValueOnce(new Error('failed')).mockResolvedValueOnce(true)
+    releases.push(h.controller.registerCloseHandler('terminal', handler))
+    h.controller.close(tab)
+    expect(h.layout().tabs[tab]).toBeDefined()
+    pending.resolve(false)
+    await pending.promise
+    expect(h.layout().tabs[tab]).toBeDefined()
+    h.controller.close(tab)
+    await Promise.resolve()
+    expect(h.layout().tabs[tab]).toBeDefined()
+    h.controller.close(tab)
+    await Promise.resolve()
+    expect(h.layout().tabs[tab]).toBeUndefined()
+  })
+
   it('preserves a page when cleanup fails and never falls back to closing the window', () => {
     const h = harness()
     h.controller.openTab('terminal')

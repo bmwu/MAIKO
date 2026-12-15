@@ -79,6 +79,8 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   }
   const read = vi.fn().mockResolvedValue(page(1, ['first'], true))
   const readBytes = vi.fn<ClientRemote['workspaceFiles']['readBytes']>(async () => byteResult())
+  const registerCloseHandler = vi.fn((_kind: string, _handler: (session: typeof SESSION, tab: { id: typeof TAB_ID }) => void) => () => {})
+  ctx.provide('sidebarRight', { registerCloseHandler } as never)
   ctx.provide('sidebarRightTabs', tabs as never)
   ctx.provide('slots', slots as never)
   ctx.provide('locale', locale as never)
@@ -87,7 +89,7 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   const fiber = ctx.plugin({ inject: [...inject], apply }, syncedConfig<DocumentPreviewConfig>(values))
   onTestFinished(async () => { await fiber.dispose() })
   await fiber.await()
-  return { ctx, tabs, registered, dictionaries, fiber, read, readBytes }
+  return { ctx, tabs, registered, dictionaries, fiber, read, readBytes, registerCloseHandler }
 }
 
 describe('ui-sidebar-documentpreview apply', () => {
@@ -178,7 +180,10 @@ describe('ui-sidebar-documentpreview apply', () => {
   })
 
   it('injects paged and byte Remote reads independently of resource metadata', async () => {
-    const { registered, read, readBytes } = await boot()
+    const { registered, read, readBytes, registerCloseHandler } = await boot()
+    const close = registerCloseHandler.mock.calls[0]?.[1]
+    expect(close).toBeDefined()
+    expect(close?.(SESSION, { id: TAB_ID })).toBeUndefined()
     const registration = registered.find(entry => entry.component === TextPreview)
     if (registration === undefined) throw new Error('missing preview registration')
     const instance = (registration.store as TextStore).create()
@@ -187,6 +192,7 @@ describe('ui-sidebar-documentpreview apply', () => {
     onTestFinished(() => { controller.abort() })
     face.loadPage(TAB_ID, FILE, 1, controller.signal, 'v1')
     await read.mock.results[0]?.value
+    expect(close?.(SESSION, { id: TAB_ID })).toBeUndefined()
     expect(read).toHaveBeenCalledExactlyOnceWith(FILE.sessionId, FILE.path, { offset: 1 }, controller.signal)
     expect(instance.getSnapshot().byTab[TAB_ID]?.pages[1]?.text).toBe('first')
     face.loadAll(TAB_ID, FILE, controller.signal, 'v1')

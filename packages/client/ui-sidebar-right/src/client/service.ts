@@ -217,8 +217,8 @@ export interface SidebarRightFlash {
   readonly serial: number
 }
 
-/** Synchronous close/replacement hook; resource owners retain any background cleanup. */
-export type SidebarRightCloseHandler = (sessionId: SessionId, tab: TabRecord) => void
+/** A document may defer removal until its version-guarded save succeeds. */
+export type SidebarRightCloseHandler = (sessionId: SessionId, tab: TabRecord) => void | Promise<boolean>
 
 /** The outward right-Sidebar face (`ctx.sidebarRight`). */
 export interface ISidebarRight {
@@ -460,8 +460,18 @@ export class SidebarRightController implements ISidebarRight {
   }
 
   private removeAfterCleanup(sessionId: SessionId, tab: TabRecord, commit: () => void): void {
-    this.closeHandlers.get(tab.kind)?.(sessionId, tab)
-    commit()
+    const pending = this.closeHandlers.get(tab.kind)?.(sessionId, tab)
+    if (pending === undefined) {
+      commit()
+      return
+    }
+    const owner = this.adopted.get(sessionId)
+    void pending.then((allowed) => {
+      if (!allowed || owner !== this.adopted.get(sessionId)) return
+      const surface = owner?.store.getSnapshot().bySession[sessionId]
+      const current = surface?.layout.tabs[tab.id]
+      if (current?.contentId === tab.contentId && current.kind === tab.kind) commit()
+    }, () => { /* Preserve the original tab on a failed asynchronous cleanup. */ })
   }
 
   /** Claim a resource and place it in one session; an address outside the scheme or one no type claims throws. */

@@ -6,8 +6,8 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
-import { createReadPage, hostFileOf } from '../src/client/rpc.ts'
-import type { ReadWorkspaceFilePage, WorkspaceFilesReadRemote } from '../src/client/index.ts'
+import { createReadPage, createWriteText, hostFileOf } from '../src/client/rpc.ts'
+import type { ReadWorkspaceFilePage, WorkspaceFilesEditRemote, WorkspaceFilesReadRemote } from '../src/client/index.ts'
 import { ADDRESS, FILE, PATH, SESSION, page } from './fixtures.client.ts'
 
 describe('hostFileOf', () => {
@@ -37,5 +37,18 @@ describe('createReadPage', () => {
     const readPage: ReadWorkspaceFilePage = createReadPage({ workspaceFiles: { read } })
     await expect(readPage(SESSION, PATH, 4, signal)).resolves.toEqual(page(4, ['d'], true))
     expect(read).toHaveBeenCalledWith(SESSION, PATH, { offset: 4 }, signal)
+  })
+})
+
+describe('createWriteText', () => {
+  it('binds the full replacement to the addressed Session and observed version', async () => {
+    const result = { ok: true as const, value: {
+      operation: 'update' as const, absolutePath: '/host/project/work/notes.md', version: 'v2', bytes: 7,
+    } }
+    const writeText = vi.fn<WorkspaceFilesEditRemote['workspaceFiles']['writeText']>(() => Promise.resolve(result))
+    const signal = new AbortController().signal
+    const write = createWriteText({ workspaceFiles: { read: vi.fn(), writeText } })
+    await expect(write(FILE, '# after', 'v1', signal)).resolves.toEqual(result)
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(SESSION, PATH, { text: '# after', version: 'v1' }, signal)
   })
 })

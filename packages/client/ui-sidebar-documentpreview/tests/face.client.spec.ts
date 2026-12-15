@@ -10,8 +10,8 @@ import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import type { WorkspaceFileText } from '@deepseek-ai/dsh-api-workspace-files/types'
-import { textFace } from '../src/client/face.ts'
-import type { DocumentFileBytes, ReadDocumentBytes, ReadWorkspaceFilePage } from '../src/client/rpc.ts'
+import { textFace, type DocumentGuards } from '../src/client/face.ts'
+import type { DocumentFileBytes, ReadDocumentBytes, ReadWorkspaceFilePage, WriteDocumentText } from '../src/client/rpc.ts'
 import { hostFileOf } from '../src/client/rpc.ts'
 import { createTextStore } from '../src/client/store.ts'
 import { ABSOLUTE_PATH, FILE, PATH, SESSION, createResources, failure, page } from './fixtures.client.ts'
@@ -73,7 +73,7 @@ function readQueue<T>() {
   }
 }
 
-function bench(sessionId = 'other-session' as SessionId) {
+function bench(sessionId = 'other-session' as SessionId, guards: DocumentGuards = new Map()) {
   const instance = createTextStore().create()
   const pending: PendingRead[] = []
   const read = vi.fn<ReadWorkspaceFilePage>((_session, _path, offset) => {
@@ -84,6 +84,10 @@ function bench(sessionId = 'other-session' as SessionId) {
   const whole = readQueue<DocumentFileBytes>()
   let sequence = 0
   const bytes = vi.fn<ReadDocumentBytes>(() => whole.request(++sequence))
+  const write = vi.fn<WriteDocumentText>().mockResolvedValue({
+    ok: true,
+    value: { operation: 'update', absolutePath: ABSOLUTE_PATH, version: 'v2', bytes: 0 },
+  })
   const controller = new AbortController()
   onTestFinished(async () => {
     controller.abort()
@@ -95,7 +99,8 @@ function bench(sessionId = 'other-session' as SessionId) {
   const forget = vi.fn(instance.actions.forget)
   // Injected for another session on purpose: the address's session must win.
   const resources = createResources()
-  const face = textFace(read, bytes, resources)(sessionId, { ...instance.actions, forget })
+  const flush = () => guards.get(sessionId)?.get(TAB_1)?.()
+  const face = textFace(read, bytes, write, resources, guards)(sessionId, { ...instance.actions, forget })
   /** Settle the oldest outstanding read, or the oldest one for `offset`. */
   const settle = async (result: RemoteResult<WorkspaceFileText>, offset?: number): Promise<void> => {
     const at = offset === undefined ? 0 : pending.findIndex(call => call.offset === offset)
@@ -105,7 +110,7 @@ function bench(sessionId = 'other-session' as SessionId) {
     await call.promise
   }
   return {
-    instance, read, face, forget, settle, bytes, controller, resources,
+    instance, read, face, forget, settle, bytes, write, controller, resources, flush,
     settleAll: whole.settle,
     outstandingAll: whole.outstanding,
     outstanding: () => pending.map(call => call.offset),
@@ -238,6 +243,338 @@ describe('textFace', () => {
     await settleAll(result)
     expect(tab()).toMatchObject({ mode: 'bytes-complete', loading: false, complete: result.value, version: 'v1', eof: true, pages: {} })
     expect(tab()?.complete?.data).toBe(result.value.data)
+  })
+
+  it('loads the complete UTF-8 file before enabling source editing', async () => {
+    const { face, bytes, settleAll, tab, controller } = bench()
+    const data = new TextEncoder().encode('# Notes\n\nBody')
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    expect(bytes).toHaveBeenCalledExactlyOnceWith(FILE, expect.any(AbortSignal))
+    expect(tab()?.editor).toMatchObject({ phase: 'loading', mode: 'edit' })
+    await settleAll(complete('v7', data))
+    expect(tab()).toMatchObject({
+      version: 'v7', eof: true, pages: { 1: { text: '# Notes\n\nBody', lines: 3 } },
+      editor: {
+        phase: 'ready', mode: 'edit', text: '# Notes\n\nBody', savedText: '# Notes\n\nBody', version: 'v7',
+      },
+    })
+  })
+
+  it('does not start or mutate editing after a tab lifetime has ended', () => {
+    const { face, bytes, write } = bench()
+    const ended = new AbortController()
+    ended.abort()
+    face.beginEdit(TAB_1, FILE, ended.signal)
+    face.updateEdit(TAB_1, 'ignored')
+    face.setEditMode(TAB_1, 'read')
+    expect(bytes).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('treats reading mode as a no-op before an editor source exists', async () => {
+    const { face, settle, write, controller } = bench()
+    face.loadPage(TAB_1, FILE, 1, controller.signal)
+    await settle(page(1, ['before'], true))
+    face.setEditMode(TAB_1, 'read')
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('retires a superseded complete editor read', async () => {
+    const { face, settleAll, outstandingAll, tab, controller } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    expect(outstandingAll()).toEqual([1, 2])
+    await settleAll(complete('retired', new TextEncoder().encode('old')), 1)
+    expect(tab()?.editor?.phase).toBe('loading')
+    await settleAll(complete('v2', new TextEncoder().encode('current')), 2)
+    expect(tab()?.editor).toMatchObject({ phase: 'ready', text: 'current', version: 'v2' })
+  })
+
+  it('retains the previous preview when the editor read is not valid UTF-8', async () => {
+    const { face, settle, settleAll, tab, controller } = bench()
+    face.loadPage(TAB_1, FILE, 1, controller.signal)
+    await settle(page(1, ['previous'], true))
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new Uint8Array([0xff])))
+    expect(tab()?.pages).toEqual({ 1: { text: 'previous', lines: 1 } })
+    expect(tab()?.editor).toMatchObject({ phase: 'failed', failure: { code: 'gateway/internal' } })
+  })
+
+  it('keeps the preview and exposes a refused editor read for retry', async () => {
+    const { face, settle, settleAll, tab, controller } = bench()
+    face.loadPage(TAB_1, FILE, 1, controller.signal)
+    await settle(page(1, ['previous'], true))
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(bytesFailure())
+    expect(tab()?.pages).toEqual({ 1: { text: 'previous', lines: 1 } })
+    expect(tab()?.editor).toMatchObject({
+      phase: 'failed', failure: { code: 'workspace-file/outside-workspace' },
+    })
+  })
+
+  it('normalizes an unexpected editor-read rejection without replacing the preview', async () => {
+    const { face, bytes, settle, tab, controller } = bench()
+    face.loadPage(TAB_1, FILE, 1, controller.signal)
+    await settle(page(1, ['previous'], true))
+    bytes.mockRejectedValueOnce(new Error('transport closed'))
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(tab()?.pages).toEqual({ 1: { text: 'previous', lines: 1 } })
+    expect(tab()?.editor).toMatchObject({
+      phase: 'failed', failure: { code: 'gateway/internal', message: 'transport closed' },
+    })
+  })
+
+  it('ignores a rejected editor read after a newer editor read supersedes it', async () => {
+    const { face, bytes, settleAll, tab, controller } = bench()
+    const retired = Promise.withResolvers<Awaited<ReturnType<ReadDocumentBytes>>>()
+    bytes.mockImplementationOnce(() => retired.promise)
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    retired.reject(new Error('retired transport'))
+    await retired.promise.catch(() => undefined)
+    expect(tab()?.editor?.phase).toBe('loading')
+    await settleAll(complete('v2', new TextEncoder().encode('current')))
+    expect(tab()?.editor).toMatchObject({ phase: 'ready', text: 'current', version: 'v2' })
+  })
+
+  it('automatically saves after Hylo\'s 800 ms idle window and adopts the returned version', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const { face, write, settleAll, tab, controller } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('before')))
+    write.mockResolvedValueOnce({
+      ok: true,
+      value: { operation: 'update', absolutePath: ABSOLUTE_PATH, version: 'v2', bytes: 5 },
+    })
+    face.updateEdit(TAB_1, 'after')
+    await vi.advanceTimersByTimeAsync(799)
+    expect(write).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(write).toHaveBeenCalledExactlyOnceWith(FILE, 'after', 'v1', expect.any(AbortSignal))
+    expect(tab()).toMatchObject({
+      version: 'v2', pages: { 1: { text: 'after', lines: 1 } },
+      editor: { text: 'after', savedText: 'after', version: 'v2', saving: false },
+    })
+  })
+
+  it('retains the draft after an unexpected write failure and retries only after another edit', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const { face, write, settleAll, tab, controller } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('before')))
+    write.mockRejectedValueOnce(new Error('disk unavailable'))
+    face.updateEdit(TAB_1, 'first draft')
+    await vi.advanceTimersByTimeAsync(800)
+    expect(tab()?.editor).toMatchObject({
+      text: 'first draft', savedText: 'before', version: 'v1', saving: false,
+      saveFailure: { code: 'gateway/internal', message: 'disk unavailable' },
+    })
+    await vi.advanceTimersByTimeAsync(1_600)
+    expect(write).toHaveBeenCalledOnce()
+
+    face.updateEdit(TAB_1, 'second draft')
+    await vi.advanceTimersByTimeAsync(800)
+    expect(write).toHaveBeenNthCalledWith(2, FILE, 'second draft', 'v1', expect.any(AbortSignal))
+    expect(tab()?.editor).toMatchObject({
+      text: 'second draft', savedText: 'second draft', version: 'v2', saving: false, saveFailure: undefined,
+    })
+  })
+
+  it('retains a draft after a declared non-stale write failure and retries on the next edit', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const { face, write, settleAll, tab, controller } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('before')))
+    write.mockResolvedValueOnce(failure('gateway/internal'))
+    face.updateEdit(TAB_1, 'first draft')
+    await vi.advanceTimersByTimeAsync(800)
+    expect(tab()?.editor).toMatchObject({
+      text: 'first draft', savedText: 'before', saveFailure: { code: 'gateway/internal' },
+    })
+    face.updateEdit(TAB_1, 'second draft')
+    await vi.advanceTimersByTimeAsync(800)
+    expect(write).toHaveBeenNthCalledWith(2, FILE, 'second draft', 'v1', expect.any(AbortSignal))
+    expect(tab()?.editor).toMatchObject({ text: 'second draft', savedText: 'second draft', version: 'v2' })
+  })
+
+  it('cancels a queued automatic save when the tab ends', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const { face, write, settleAll, controller } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('before')))
+    face.updateEdit(TAB_1, 'draft')
+    controller.abort()
+    await vi.advanceTimersByTimeAsync(800)
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('ignores an in-flight save result after the tab ends', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const { face, write, settleAll, tab, controller } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('before')))
+    const pending = Promise.withResolvers<Awaited<ReturnType<WriteDocumentText>>>()
+    write.mockImplementationOnce(() => pending.promise)
+    face.updateEdit(TAB_1, 'draft')
+    await vi.advanceTimersByTimeAsync(800)
+    controller.abort()
+    pending.resolve({
+      ok: true,
+      value: { operation: 'update', absolutePath: ABSOLUTE_PATH, version: 'v2', bytes: 5 },
+    })
+    await pending.promise
+    expect(tab()).toBeUndefined()
+  })
+
+  it('ignores an in-flight save rejection after the tab ends', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const { face, write, settleAll, tab, controller } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('before')))
+    const pending = Promise.withResolvers<Awaited<ReturnType<WriteDocumentText>>>()
+    write.mockImplementationOnce(() => pending.promise)
+    face.updateEdit(TAB_1, 'draft')
+    await vi.advanceTimersByTimeAsync(800)
+    controller.abort()
+    pending.reject(new Error('retired write'))
+    await pending.promise.catch(() => undefined)
+    expect(tab()).toBeUndefined()
+  })
+
+  it('waits for the latest version before closing a dirty tab and refuses stale reloads', async () => {
+    const { face, write, settleAll, tab, controller, flush, read } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('before')))
+    expect(flush()).toBeUndefined()
+    face.updateEdit(TAB_1, 'one')
+    const closing = flush()
+    face.updateEdit(TAB_1, 'two')
+    await expect(closing).resolves.toBe(true)
+    expect(write).toHaveBeenLastCalledWith(FILE, 'two', 'v2', expect.any(AbortSignal))
+    expect(write).toHaveBeenCalledTimes(2)
+    write.mockResolvedValueOnce(failure('workspace-file/stale-version', { path: PATH }))
+    face.updateEdit(TAB_1, 'conflict')
+    await expect(flush()).resolves.toBe(false)
+    await expect(flush()).resolves.toBe(false)
+    face.reloadPages(TAB_1, FILE, controller.signal)
+    await Promise.resolve()
+    expect(read).not.toHaveBeenCalled()
+    expect(tab()?.editor?.text).toBe('conflict')
+    controller.abort()
+    expect(flush()).toBeUndefined()
+  })
+
+  it('retries a transient save before reloading, waits for active writes and keeps reading mode', async () => {
+    const { face, write, settleAll, tab, controller, flush, outstandingAll } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('before')))
+    face.updateEdit(TAB_1, 'new')
+    write.mockResolvedValueOnce(failure('gateway/internal'))
+    face.setEditMode(TAB_1, 'read')
+    await expect(flush()).resolves.toBe(false)
+    expect(tab()?.editor?.text).toBe('new')
+    face.reloadPages(TAB_1, FILE, controller.signal)
+    await vi.waitFor(() => { expect(outstandingAll()).toEqual([2]) })
+    expect(write).toHaveBeenCalledTimes(2)
+    await settleAll(complete('v2', new TextEncoder().encode('new')))
+    expect(tab()?.editor).toMatchObject({ text: 'new', mode: 'read' })
+    face.reloadPages(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v3', new TextEncoder().encode('external')))
+    expect(tab()?.editor?.text).toBe('external')
+  })
+
+  it('retiring the prior occurrence does not unhook the replacement draft in the same session', async () => {
+    const guards: DocumentGuards = new Map()
+    const old = bench(SESSION, guards)
+    const fresh = bench(SESSION, guards)
+    old.face.beginEdit(TAB_1, FILE, old.controller.signal)
+    fresh.face.beginEdit(TAB_1, FILE, fresh.controller.signal)
+    old.controller.abort()
+    await fresh.settleAll(complete('v1', new TextEncoder().encode('initial')))
+    fresh.face.updateEdit(TAB_1, 'new')
+    await expect(fresh.flush()).resolves.toBe(true)
+    expect(fresh.write).toHaveBeenCalledOnce()
+    expect(old.write).not.toHaveBeenCalled()
+  })
+
+  it('rejects incomplete bytes before a partial draft can reach the writer', async () => {
+    const { face, write, settleAll, tab, controller } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    const result = complete('v1', new TextEncoder().encode('partial'))
+    await settleAll({ ...result, value: { ...result.value, eof: false } })
+    expect(tab()?.editor?.phase).toBe('failed')
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('flushes a pending automatic save when switching to reading view', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const { face, write, settleAll, tab, controller } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('before')))
+    face.updateEdit(TAB_1, 'read this')
+    face.setEditMode(TAB_1, 'read')
+    expect(write).toHaveBeenCalledExactlyOnceWith(FILE, 'read this', 'v1', expect.any(AbortSignal))
+    await Promise.resolve()
+    expect(tab()?.editor).toMatchObject({ mode: 'read', text: 'read this', savedText: 'read this', version: 'v2' })
+    await vi.advanceTimersByTimeAsync(800)
+    expect(write).toHaveBeenCalledOnce()
+  })
+
+  it('keeps a dirty draft and blocks repeated automatic writes when the guarded save is stale', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const { face, write, settleAll, tab, controller } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('before')))
+    write.mockResolvedValueOnce(failure('workspace-file/stale-version', { path: PATH }))
+    face.updateEdit(TAB_1, 'draft')
+    await vi.advanceTimersByTimeAsync(800)
+    expect(tab()?.editor).toMatchObject({
+      text: 'draft', savedText: 'before', version: 'v1', saving: false,
+      saveFailure: { code: 'workspace-file/stale-version' },
+    })
+    face.updateEdit(TAB_1, 'newer draft')
+    await vi.advanceTimersByTimeAsync(1_600)
+    expect(write).toHaveBeenCalledOnce()
+    expect(tab()?.editor).toMatchObject({
+      text: 'newer draft', savedText: 'before', version: 'v1',
+      saveFailure: { code: 'workspace-file/stale-version' },
+    })
+  })
+
+  it('queues typing made during a save and writes it against the returned version', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const { face, write, settleAll, tab, controller } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('before')))
+    const first = Promise.withResolvers<Awaited<ReturnType<WriteDocumentText>>>()
+    write.mockImplementationOnce(() => first.promise).mockResolvedValueOnce({
+      ok: true,
+      value: { operation: 'update', absolutePath: ABSOLUTE_PATH, version: 'v3', bytes: 3 },
+    })
+    face.updateEdit(TAB_1, 'one')
+    await vi.advanceTimersByTimeAsync(800)
+    face.updateEdit(TAB_1, 'two')
+    await vi.advanceTimersByTimeAsync(800)
+    expect(write).toHaveBeenCalledOnce()
+    first.resolve({
+      ok: true,
+      value: { operation: 'update', absolutePath: ABSOLUTE_PATH, version: 'v2', bytes: 3 },
+    })
+    await first.promise
+    await vi.runOnlyPendingTimersAsync()
+    expect(write).toHaveBeenNthCalledWith(2, FILE, 'two', 'v2', expect.any(AbortSignal))
+    expect(tab()?.editor).toMatchObject({ text: 'two', savedText: 'two', version: 'v3', saving: false })
   })
 
   it('records a complete-read failure and clears it when the read is retried', async () => {
@@ -418,7 +755,7 @@ it.each([new Error('invalid bytes'), 'invalid bytes'])('reports an active comple
   const controller = new AbortController()
   const read = vi.fn<ReadDocumentBytes>().mockRejectedValue(failure)
   try {
-    textFace(vi.fn(), read, createResources())(SESSION, instance.actions).loadAll(TAB_1, FILE, controller.signal)
+    textFace(vi.fn(), read, vi.fn(), createResources())(SESSION, instance.actions).loadAll(TAB_1, FILE, controller.signal)
     await Promise.resolve()
     expect(instance.getSnapshot().byTab[TAB_1]?.failure).toMatchObject({ code: 'gateway/internal', message: 'invalid bytes' })
   } finally { controller.abort() }
@@ -428,7 +765,7 @@ it('ignores a complete-read rejection after renderer-owned loading takes over', 
   const instance = createTextStore().create()
   const controller = new AbortController()
   const pending = Promise.withResolvers<Awaited<ReturnType<ReadDocumentBytes>>>()
-  const face = textFace(vi.fn(), () => pending.promise, createResources())(SESSION, instance.actions)
+  const face = textFace(vi.fn(), () => pending.promise, vi.fn(), createResources())(SESSION, instance.actions)
   try {
     face.loadAll(TAB_1, FILE, controller.signal)
     face.prepareRenderer(TAB_1, controller.signal, 'office')

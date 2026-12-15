@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
-import type { DocumentContent } from '../src/client/document/contract.ts'
+import type { DocumentBodyOwner, DocumentContent, DocumentEditorOwner } from '../src/client/document/contract.ts'
 import type { DocumentPreviewDefinition } from '../src/client/document/registry.ts'
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import { textBodyDefinition, PLAIN_BODY_ID } from '../src/client/text/index.ts'
@@ -32,6 +32,72 @@ function codeProps(h: ReturnType<typeof harness>): TextPreviewProps {
 }
 
 describe('document toolbar', () => {
+  it('forwards the same editor lifecycle through the body and toolbar owners', async () => {
+    const h = harness({ 1: page(1, ['before'], true) })
+    h.bytes.mockResolvedValue({ ok: true, value: {
+      absolutePath: ABSOLUTE_PATH, version: 'v1', offset: 0,
+      data: new Uint8Array(), bytes: 0, eof: true,
+    } })
+    let bodyEditor: DocumentEditorOwner | undefined
+    let actionEditor: DocumentEditorOwner | undefined
+    const renderSlot = (key: string, owner: unknown): null => {
+      if (key === 'sidebar.right.tab.document') bodyEditor = (owner as DocumentBodyOwner).editor
+      if (key === 'sidebar.right.tab.document.action') {
+        actionEditor = (owner as { editor?: DocumentEditorOwner }).editor
+      }
+      return null
+    }
+    render(<TextPreview {...h.props()} renderSlot={renderSlot} />)
+    await settle()
+    expect(bodyEditor?.phase).toBe('idle')
+    expect(actionEditor?.phase).toBe('idle')
+
+    act(() => { actionEditor?.begin() })
+    await settle()
+    expect(bodyEditor?.phase).toBe('ready')
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.pages).toEqual({ 1: { text: '', lines: 0 } })
+
+    act(() => { bodyEditor?.begin() })
+    await settle()
+    expect(h.bytes).toHaveBeenCalledTimes(2)
+    act(() => {
+      actionEditor?.update('from toolbar')
+      bodyEditor?.update('from body')
+      actionEditor?.setMode('read')
+      bodyEditor?.setMode('edit')
+    })
+    await settle()
+    expect(h.write).toHaveBeenCalledWith(FILE, 'from body', 'v1', expect.any(AbortSignal))
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.editor).toMatchObject({
+      mode: 'edit', text: 'from body', savedText: 'from body', version: 'v2',
+    })
+  })
+
+  it('shows editor read, stale-version, and ordinary write failures in the document banner', async () => {
+    const h = harness({ 1: page(1, ['before'], true) })
+    const view = render(<TextPreview {...h.props()} />)
+    await settle()
+    act(() => {
+      h.instance.actions.editorLoading(TAB_ID)
+      h.instance.actions.editorFailed(TAB_ID, new RemoteError('gateway/internal', 'read closed', {}))
+    })
+    expect(view.getByRole('alert').textContent).toContain('edit.readFailed(message=read closed)')
+
+    act(() => {
+      h.instance.actions.editorReady(TAB_ID, 'before', 'v1')
+      h.instance.actions.editorChanged(TAB_ID, 'draft')
+      h.instance.actions.editorSaveFailed(
+        TAB_ID, new RemoteError('workspace-file/stale-version', 'changed elsewhere', { path: FILE.path }),
+      )
+    })
+    expect(view.getByRole('alert').textContent).toContain('edit.stale')
+
+    act(() => {
+      h.instance.actions.editorSaveFailed(TAB_ID, new RemoteError('gateway/internal', 'write closed', {}))
+    })
+    expect(view.getByRole('alert').textContent).toContain('edit.writeFailed(message=write closed)')
+  })
+
   it('forwards renderer lifecycle reports from a strip action to the shared tab state', async () => {
     const h = harness()
     const renderer: DocumentPreviewDefinition = {

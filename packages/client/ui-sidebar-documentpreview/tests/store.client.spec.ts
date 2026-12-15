@@ -89,6 +89,85 @@ describe('text store', () => {
     instance.actions.forget(TAB_9)
     expect(Object.keys(instance.getSnapshot().byTab)).toEqual([TAB_2])
   })
+
+  it('retains a newer draft while an earlier guarded save becomes the displayed file', () => {
+    const instance = createTextStore().create()
+    instance.actions.editorLoading(TAB_1)
+    instance.actions.editorReady(TAB_1, '# Before', 'v1')
+    instance.actions.editorChanged(TAB_1, '# Saved')
+    instance.actions.editorSaving(TAB_1)
+    instance.actions.editorChanged(TAB_1, '# Typed while saving')
+    instance.actions.editorSaved(TAB_1, '# Saved', 'v2')
+
+    expect(instance.getSnapshot().byTab[TAB_1]).toMatchObject({
+      pages: { 1: { text: '# Saved', lines: 1 } }, version: 'v2', eof: true,
+      editor: {
+        phase: 'ready', mode: 'edit', text: '# Typed while saving', savedText: '# Saved',
+        version: 'v2', saving: false, saveFailure: undefined,
+      },
+    })
+  })
+
+  it('preserves dirty editing across reload but drops a clean editor for the next file read', () => {
+    const instance = createTextStore().create()
+    instance.actions.editorReady(TAB_1, 'clean', 'v1')
+    instance.actions.reset(TAB_1)
+    expect(instance.getSnapshot().byTab[TAB_1]?.editor).toBeUndefined()
+
+    instance.actions.editorReady(TAB_1, 'before', 'v2')
+    instance.actions.editorChanged(TAB_1, 'draft')
+    instance.actions.reset(TAB_1)
+    expect(instance.getSnapshot().byTab[TAB_1]?.editor).toMatchObject({
+      phase: 'ready', text: 'draft', savedText: 'before', version: 'v2',
+    })
+  })
+
+  it('retains the draft and observed version after a refused save', () => {
+    const instance = createTextStore().create()
+    const failure = { code: 'workspace-file/stale-version', message: 'changed', details: {} } as unknown as RemoteFailure
+    instance.actions.editorReady(TAB_1, 'before', 'v1')
+    instance.actions.editorChanged(TAB_1, 'draft')
+    instance.actions.editorSaving(TAB_1)
+    instance.actions.editorSaveFailed(TAB_1, failure)
+    expect(instance.getSnapshot().byTab[TAB_1]?.editor).toMatchObject({
+      text: 'draft', savedText: 'before', version: 'v1', saving: false, saveFailure: failure,
+    })
+  })
+
+  it('ignores editor-only transitions until a complete source is ready', () => {
+    const instance = createTextStore().create()
+    const failure = { code: 'gateway/internal', message: 'failed', details: {} } as unknown as RemoteFailure
+    instance.actions.editorFailed(TAB_1, failure)
+    instance.actions.editorMode(TAB_1, 'read')
+    instance.actions.editorChanged(TAB_1, 'draft')
+    instance.actions.editorSaving(TAB_1)
+    instance.actions.editorSaved(TAB_1, 'saved', 'v2')
+    instance.actions.editorSaveFailed(TAB_1, failure)
+    expect(instance.getSnapshot().byTab[TAB_1]?.editor).toBeUndefined()
+
+    instance.actions.editorLoading(TAB_1)
+    instance.actions.editorMode(TAB_1, 'read')
+    instance.actions.editorChanged(TAB_1, 'draft')
+    instance.actions.editorSaving(TAB_1)
+    instance.actions.editorSaved(TAB_1, 'saved', 'v2')
+    instance.actions.editorSaveFailed(TAB_1, failure)
+    expect(instance.getSnapshot().byTab[TAB_1]?.editor).toMatchObject({ phase: 'loading', mode: 'edit' })
+
+    instance.actions.editorFailed(TAB_1, failure)
+    expect(instance.getSnapshot().byTab[TAB_1]?.editor).toMatchObject({ phase: 'failed', failure })
+  })
+
+  it('records an empty successful replacement as an empty one-page document', () => {
+    const instance = createTextStore().create()
+    instance.actions.editorReady(TAB_1, 'before', 'v1')
+    instance.actions.editorChanged(TAB_1, '')
+    instance.actions.editorSaving(TAB_1)
+    instance.actions.editorSaved(TAB_1, '', 'v2')
+    expect(instance.getSnapshot().byTab[TAB_1]).toMatchObject({
+      pages: { 1: { text: '', lines: 0 } }, version: 'v2',
+      editor: { text: '', savedText: '', version: 'v2', saving: false },
+    })
+  })
 })
 describe('read observation baseline', () => {
   it('retains the first observation across overlapping reads and resets it only for a new generation', () => {

@@ -8,7 +8,9 @@
  */
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { WorkspaceFileBytes, WorkspaceFileRange, WorkspaceFileText } from '@deepseek-ai/dsh-api-workspace-files/types'
+import type {
+  WorkspaceFileBytes, WorkspaceFileRange, WorkspaceFileText, WorkspaceFileWriteRequest, WorkspaceFileWriteResult,
+} from '@deepseek-ai/dsh-api-workspace-files/types'
 import { parseFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 
 /** The slice of the Client Remote this package calls. */
@@ -28,6 +30,19 @@ export interface WorkspaceFilesReadRemote {
       range: WorkspaceFileRange,
       signal?: AbortSignal,
     ): Promise<RemoteResult<WorkspaceFileText>>
+  }
+}
+
+/** The complete-file read and guarded-write Remote operations used by editing. */
+export interface WorkspaceFilesEditRemote extends WorkspaceFilesReadRemote {
+  readonly workspaceFiles: WorkspaceFilesReadRemote['workspaceFiles'] & {
+    /** Replace one existing text file at the observed version. */
+    writeText(
+      sessionId: SessionId,
+      path: string,
+      request: WorkspaceFileWriteRequest,
+      signal?: AbortSignal,
+    ): Promise<RemoteResult<WorkspaceFileWriteResult>>
   }
 }
 
@@ -91,3 +106,22 @@ export type DocumentFileBytes = WorkspaceFileBytes<Uint8Array<ArrayBuffer>>
  * @returns complete native bytes, including declared failures.
  */
 export type ReadDocumentBytes = (file: SessionFile, signal: AbortSignal) => Promise<RemoteResult<DocumentFileBytes>>
+
+/** Guarded full UTF-8 replacement performed by the document editor. */
+export type WriteDocumentText = (
+  file: SessionFile,
+  text: string,
+  version: string,
+  signal: AbortSignal,
+) => Promise<RemoteResult<WorkspaceFileWriteResult>>
+
+/**
+ * Bind guarded document replacement to one Remote face.
+ * @param remote - Client Remote carrying `workspaceFiles.writeText`.
+ * @returns a writer that preserves the tab address's Session and observed version.
+ */
+export function createWriteText(remote: WorkspaceFilesEditRemote): WriteDocumentText {
+  return (file, text, version, signal) => remote.workspaceFiles.writeText(
+    file.sessionId, file.path, { text, version }, signal,
+  )
+}

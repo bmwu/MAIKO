@@ -29,6 +29,9 @@ export const zh = {
   'error.notText': '该格式文件暂时无法预览',
   'error.notRegularFile': '该路径不是普通文件，没有可显示的内容',
   'error.unavailable': '读取失败：{message}',
+  'edit.readFailed': '无法打开编辑器：{message}',
+  'edit.writeFailed': '保存失败：{message}',
+  'edit.stale': '文件已在其他位置修改，当前草稿尚未保存',
   retry: '重试',
 } satisfies Record<string, string>
 
@@ -58,6 +61,9 @@ export const en = {
   'error.notText': 'Preview is not available for this file type yet.',
   'error.notRegularFile': 'Not a regular file, nothing to display.',
   'error.unavailable': 'Read failed: {message}',
+  'edit.readFailed': 'Could not open the editor: {message}',
+  'edit.writeFailed': 'Save failed: {message}',
+  'edit.stale': 'The file changed elsewhere. The current draft has not been saved.',
   retry: 'Retry',
 } satisfies Record<SidebarDocumentPreviewKey, string>
 
@@ -84,6 +90,9 @@ export const ja = {
   'error.notText': 'このファイル形式のプレビューはまだ利用できません。',
   'error.notRegularFile': '通常のファイルではないため、表示する内容がありません。',
   'error.unavailable': '読み込みに失敗しました: {message}',
+  'edit.readFailed': 'エディターを開けませんでした: {message}',
+  'edit.writeFailed': '保存に失敗しました: {message}',
+  'edit.stale': 'ファイルが別の場所で変更されました。現在の下書きは保存されていません。',
   'retry': '再試行',
 } satisfies Record<keyof typeof en, string>
 
@@ -110,6 +119,9 @@ export const es = {
   'error.notText': 'La vista previa aún no está disponible para este tipo de archivo.',
   'error.notRegularFile': 'No es un archivo normal, no hay nada que mostrar.',
   'error.unavailable': 'Error de lectura: {message}',
+  'edit.readFailed': 'No se pudo abrir el editor: {message}',
+  'edit.writeFailed': 'Error al guardar: {message}',
+  'edit.stale': 'El archivo cambió en otro lugar. El borrador actual no se guardó.',
   retry: 'Reintentar',
 } satisfies Record<keyof typeof en, string>
 
@@ -136,6 +148,9 @@ export const fr = {
   'error.notText': "L'aperçu n'est pas encore disponible pour ce type de fichier.",
   'error.notRegularFile': "Ce n'est pas un fichier normal, rien à afficher.",
   'error.unavailable': 'Échec de lecture : {message}',
+  'edit.readFailed': 'Impossible d’ouvrir l’éditeur : {message}',
+  'edit.writeFailed': 'Échec de l’enregistrement : {message}',
+  'edit.stale': 'Le fichier a été modifié ailleurs. Le brouillon actuel n’a pas été enregistré.',
   retry: 'Réessayer',
 } satisfies Record<keyof typeof en, string>
 
@@ -162,6 +177,9 @@ export const de = {
   'error.notText': 'Für diesen Dateityp ist noch keine Vorschau verfügbar.',
   'error.notRegularFile': 'Keine normale Datei, nichts zum Anzeigen.',
   'error.unavailable': 'Lesen fehlgeschlagen: {message}',
+  'edit.readFailed': 'Der Editor konnte nicht geöffnet werden: {message}',
+  'edit.writeFailed': 'Speichern fehlgeschlagen: {message}',
+  'edit.stale': 'Die Datei wurde an anderer Stelle geändert. Der aktuelle Entwurf wurde nicht gespeichert.',
   retry: 'Erneut versuchen',
 } satisfies Record<keyof typeof en, string>
 
@@ -188,6 +206,9 @@ export const ru = {
   'error.notText': 'Предварительный просмотр для этого типа файлов пока недоступен.',
   'error.notRegularFile': 'Не обычный файл, отображать нечего.',
   'error.unavailable': 'Не удалось прочитать: {message}.',
+  'edit.readFailed': 'Не удалось открыть редактор: {message}',
+  'edit.writeFailed': 'Не удалось сохранить: {message}',
+  'edit.stale': 'Файл был изменён в другом месте. Текущий черновик не сохранён.',
   retry: 'Повторить',
 } satisfies Record<keyof typeof en, string>
 
@@ -214,5 +235,8 @@ export const pt = {
   'error.notText': 'A visualização ainda não está disponível para este tipo de arquivo.',
   'error.notRegularFile': 'Não é um arquivo normal, nada para exibir.',
   'error.unavailable': 'Falha na leitura: {message}',
+  'edit.readFailed': 'Não foi possível abrir o editor: {message}',
+  'edit.writeFailed': 'Falha ao salvar: {message}',
+  'edit.stale': 'O arquivo foi alterado em outro lugar. O rascunho atual não foi salvo.',
   retry: 'Tentar novamente',
 } satisfies Record<keyof typeof en, string>

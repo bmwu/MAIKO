@@ -1,7 +1,7 @@
 /** One retained Markdown renderer over the document owner's accumulated text. */
-import { lazy, Suspense, useMemo } from 'react'
+import { lazy, Suspense, useEffect, useMemo } from 'react'
 import type { ReactNode } from 'react'
-import { MarkdownText, type MarkdownLabels, type MarkdownPathImages } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { MarkdownText, type MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DocumentPreviewProps } from '../document/contract.ts'
 import { splitFrontmatter } from './frontmatter.ts'
@@ -9,6 +9,7 @@ import type { FrontmatterFieldsProps } from './frontmatter-fields.tsx'
 import { markdownImageUrl } from './path-images.ts'
 import type {} from './locales.ts'
 import type { MarkdownStore } from './store.ts'
+import { MarkdownEditor } from './MarkdownEditor.tsx'
 import css from './MarkdownBody.module.css'
 
 /** Show the verbatim frontmatter when the field-list chunk cannot load. */
@@ -32,11 +33,14 @@ export type MarkdownBodyProps = DocumentPreviewProps & PropsLocale<'documentMark
  * @param props - owner-loaded contents and localized primitive labels.
  * @returns Markdown content, or nothing for a non-text delivery.
  */
-export function MarkdownBody({ content, resourceAddress, useResource, useStore, t }: MarkdownBodyProps): ReactNode {
+export function MarkdownBody({ content, editor, resourceAddress, scrollportRef, useResource, useStore, t }: MarkdownBodyProps): ReactNode {
+  useEffect(() => {
+    if (content.kind === 'text' && editor?.phase === 'idle') editor.begin()
+  }, [content.kind, editor])
   const layout = useStore(state => state.layout)
   const absolutePath = useResource<'file'>(resourceAddress).value?.absolutePath
-  const pathImages = useMemo<MarkdownPathImages>(() => ({
-    resolve: value => markdownImageUrl(document.baseURI, absolutePath, value),
+  const pathImages = useMemo(() => ({
+    resolve: (value: string) => markdownImageUrl(document.baseURI, absolutePath, value),
   }), [absolutePath])
   const copyLabel = t('code.copy')
   const copiedLabel = t('code.copied')
@@ -47,14 +51,34 @@ export function MarkdownBody({ content, resourceAddress, useResource, useStore, 
   const labels = useMemo<MarkdownLabels>(() => ({
     code: { copyLabel, copiedLabel, toolbarLabels: { codeLabel, wrapLabel, unwrapLabel } }, footnotes,
   }), [copyLabel, copiedLabel, footnotes, codeLabel, wrapLabel, unwrapLabel])
-  const text = content.kind === 'text' ? content.text : ''
+  const text = editor?.phase === 'ready' ? editor.text : content.kind === 'text' ? content.text : ''
   const split = useMemo(() => splitFrontmatter(text), [text])
   if (content.kind !== 'text') return null
+  const ready = editor?.phase === 'ready'
+  const editing = ready && editor.mode !== 'read'
   return (
-    <div className={css.document} data-document-markdown data-markdown-layout={layout}>
-      {split === undefined ? null : <FrontmatterBox source={split.source} />}
-      <MarkdownText text={split?.body ?? text} streaming={!content.eof} labels={labels} pathImages={pathImages} />
-    </div>
+    <>
+      {ready && (
+        <div className={css.editor} data-document-markdown-editor data-markdown-layout={layout} hidden={!editing}>
+          <MarkdownEditor
+            value={editor.text}
+            label={t('edit.editorLabel')}
+            active={editing}
+            source={editor.mode === 'source'}
+            t={t}
+            scrollportRef={scrollportRef}
+            onChange={editor.update}
+            resolveImageSrc={pathImages.resolve}
+          />
+        </div>
+      )}
+      {!editing && (
+        <div className={css.document} data-document-markdown data-markdown-layout={layout}>
+          {split === undefined ? null : <FrontmatterBox source={split.source} />}
+          <MarkdownText text={split?.body ?? text} streaming={!content.eof} labels={labels} pathImages={pathImages} />
+        </div>
+      )}
+    </>
   )
 }
 

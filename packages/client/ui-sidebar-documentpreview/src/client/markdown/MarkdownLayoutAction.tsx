@@ -17,11 +17,16 @@ const layouts: readonly MarkdownLayout[] = ['full', 'centered', 'narrow']
  * @param props - shared Markdown state and localized labels.
  * @returns a compact menu trigger whose text always states the current width.
  */
-export function MarkdownLayoutAction({ useStore, actions, t }: MarkdownLayoutActionProps): ReactNode {
+export function MarkdownLayoutAction({ editor, useStore, actions, t }: MarkdownLayoutActionProps): ReactNode {
   const layout = useStore(state => state.layout)
   const [open, setOpen] = useState(false)
+  const [modeOpen, setModeOpen] = useState(false)
   const label = t(`layout.${layout}`)
-  return (
+  const ready = editor?.phase === 'ready'
+  const dirty = ready && editor.text !== editor.savedText
+  const editLabel = editor?.phase === 'loading' ? t('edit.loading')
+    : ready ? t(`edit.${editor.mode}`) : t('edit.edit')
+  return <>
     <Menu
       open={open}
       anchor={(
@@ -43,5 +48,27 @@ export function MarkdownLayoutAction({ useStore, actions, t }: MarkdownLayoutAct
       portal
       dense
     />
-  )
+    {editor !== undefined && <Menu
+      open={modeOpen}
+      anchor={(
+        <button type="button" className={`${toolbar.tool} ${toolbar.viewerTool}`}
+          aria-label={editLabel} disabled={editor.phase === 'loading'}
+          data-document-edit-toggle data-document-editor-dirty={dirty || undefined}
+          data-document-editor-saving={ready && editor.saving || undefined}
+          onClick={() => { if (ready) setModeOpen(value => !value); else editor.begin() }}>
+          {editLabel}
+        </button>
+      )}
+      items={(['edit', 'source', 'read'] as const).map(id => ({ id, label: t(`edit.${id}`) }))}
+      selectedId={editor.mode}
+      onSelect={(id) => {
+        editor.setMode(id as typeof editor.mode)
+        setModeOpen(false)
+      }}
+      onClose={() => { setModeOpen(false) }}
+      align="end"
+      portal
+      dense
+    />}
+  </>
 }

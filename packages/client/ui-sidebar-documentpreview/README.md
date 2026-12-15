@@ -1,5 +1,5 @@
 ---
-description: "Document previews in the right Sidebar: shared file loading and controls, selectable Markdown, code, image, PDF, Office and HTML renderers, and plain-text fallback."
+description: "Document previews in the right Sidebar: guarded Markdown editing plus selectable code, image, PDF, Office and HTML renderers, and plain-text fallback."
 kind: "package-reference"
 ---
 
@@ -9,12 +9,13 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Preview files in the right Sidebar and choose among registered renderers. Markdown and code support paged text; PDF, HTML, common images, and spreadsheets receive complete bytes; unknown extensions use plain text. Word and PowerPoint documents convert locally to PDF; spreadsheets open in the browser. The tab provides file status, renderer selection, wrap, and automatic or manual reload. Plugins can add local opening controls to the header and unsupported-preview empty state.
+Preview files in the right Sidebar and choose among registered renderers. Markdown can switch between a CodeMirror editing view and rendered reading view with guarded automatic saves; code supports paged text; PDF, HTML, common images, and spreadsheets receive complete bytes; unknown extensions use plain text. Word and PowerPoint documents convert locally to PDF; spreadsheets open in the browser. The tab provides file status, renderer selection, wrap, and automatic or manual reload. Plugins can add local opening controls to the header and unsupported-preview empty state.
 
 ## Table of Contents
 
 - [What it registers](#what-it-registers)
 - [Addresses](#addresses)
+- [Markdown editing](#markdown-editing)
 - [How it reads](#how-it-reads)
 - [Excel preview](#excel-preview)
 - [Office preview](#office-preview)
@@ -46,6 +47,15 @@ Document implementations register metadata with `ctx.documentPreviews.register({
 A tab uses the Session address built by `fileAddressFor`, carrying an absolute path, or a relative one while the opener does not know the Session's directory. Routing preserves `.` and `..` path segments in the address and its content identity; the Host resolves them. `hostFileOf(address)` takes the Session only from that address, with no external Session argument; neither current nor Tab Session is borrowed. The Host resolves file and related paths through the Session filesystem, whose backend controls read authority. Metadata for the same complete address is shared by every UI, including Global components. The [Workspace Files README](../../api/workspace-files/README.md) owns these rules; renderer selection does not change the navigation address.
 
 After all text pages load, Markdown images use the authenticated `/api/file` route for absolute file paths and paths relative to the source document's directory. Relative images wait for the Host's absolute document path. URL escapes are decoded once; query and fragment suffixes are excluded from the filename. HTTP(S) images retain their authored URLs, and failed image loads show alt text. Local images require an HTTP(S) application base URL; image files are not added to automatic-refresh dependencies.
+
+<a id="markdown-editing"></a>
+## Markdown editing
+
+Markdown opens in **Edit** after a complete UTF-8 read. The toolbar switches between **Edit**, **Source**, and **Read**. A single CodeMirror document retains selection and undo history. Edit keeps formatting visible at the caret. Select text for formatting, use the grid button on an empty line to insert a table, or paste a spreadsheet. Up and Down follow visual lines, enter the first column from either side of a table, stay in the same column between rows, and return to the adjacent text at the opposite edge. Tab moves through cells and adds a row at the end. Escape restores the cell's initial value. Code lines remain editable and the copy action omits fences. Source exposes all Markdown, including irregular tables.
+
+After 800 ms without input, the owner calls `workspaceFiles.writeText` with the last acknowledged version. Reads, mode changes and cursor movement alone produce no edits. Reading, explicit close and reload flush pending writes. A conflict retains the draft and blocks stale retries. Reload and close wait for a successful write. The tab abort signal still disposes the owner when its host unloads.
+
+The [SoloMD snapshot](https://github.com/zhitongblog/solomd/tree/55e996f5c980724e69eaa6eff1c76c490795cab7/app/src/lib) supplies table parsing, operations and navigation in `table-model.ts`, clipboard conversion in `table-paste.ts`, and inline formatting in `format-selection.ts`. See [the MIT notice](LICENSE.SoloMD). The workbench adapter writes single-cell changes against original spans and reserializes structural changes only. The SoloMD table, paste and Markdown body tests cover these paths.
 
 <a id="how-it-reads"></a>
 ## How it reads
@@ -145,7 +155,7 @@ No direct effect; what the user reads here never enters a model request.
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-- **Preview, not editing.** The viewers provide no file editing or shared search interface; a directory address fails with `not-regular-file`. Unknown extensions use the plain-text reader and remain subject to its UTF-8/NUL checks.
+- **Markdown-only editing.** Markdown has guarded CodeMirror Live Preview editing and a separate reading view. The focused subset covers ordinary document syntax; Hylo-specific wiki-link cards, mindmaps, and application callbacks are not part of the Workbench editor. Other viewers remain read-only and provide no shared search interface. A directory address fails with `not-regular-file`; unknown extensions use the plain-text reader and remain subject to its UTF-8/NUL checks.
 - **Office conversion limits.** The preview does not launch native Office editors or download an engine. Binary `.doc` and `.ppt` files return no missing-font diagnostics. Conversion fidelity and resource limits belong to the [LibreOffice provider](../../document/office-kit/README.md).
 - **Sequential text and bounded complete files.** Deep source lines require the preceding pages; PDF, HTML, and images require a complete result within the Host's `maxFileBytes` cap.
 - **PDF raster allocation is bounded.** Each page bitmap is capped at 16,777,216 pixels; very large pages or high zoom on high-density displays can still render below device resolution.

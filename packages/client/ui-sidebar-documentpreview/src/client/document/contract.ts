@@ -1,7 +1,9 @@
 /** Document renderer slot: the owner supplies shared file state, renderers own their presentation. */
 import type { PropsRuntime, SlotHookFactory } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UseSidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
 import type { RefCallback } from 'react'
+import type { DocumentEditMode } from '../store.ts'
 
 /** One loaded text window, retaining source line positions. */
 export interface DocumentTextPage {
@@ -29,6 +31,24 @@ export type DocumentContent =
     readonly reload: () => void
   }
 
+/** Full-file editing state and commands supplied to a text renderer. */
+export interface DocumentEditorOwner {
+  /** Editing has not started, is loading, is ready, or failed before a draft existed. */
+  readonly phase: 'idle' | 'loading' | 'ready' | 'failed'
+  readonly mode: DocumentEditMode
+  readonly text: string
+  readonly savedText: string
+  readonly saving: boolean
+  readonly failure: RemoteFailure | undefined
+  readonly saveFailure: RemoteFailure | undefined
+  /** Load the complete UTF-8 file before editing. */
+  readonly begin: () => void
+  /** Switch between editing and rendered reading views. */
+  readonly setMode: (mode: DocumentEditMode) => void
+  /** Replace the in-memory draft; the owner schedules its automatic save. */
+  readonly update: (text: string) => void
+}
+
 /** Content and viewing inputs shared by document bodies and nested PDF presentation. */
 export interface DocumentBodyOwner {
   /** Observe a file read by this renderer. @param address - complete file resource address. */
@@ -39,6 +59,8 @@ export interface DocumentBodyOwner {
   readonly resourceAddress: string
   /** Ordinary file content or a renderer-owned loading request; text accumulates until eof. */
   readonly content: DocumentContent
+  /** Full-file editing state for text renderers that expose an editor. */
+  readonly editor?: DocumentEditorOwner
   /** The document toolbar's current wrapping preference. */
   readonly wrap: boolean
   /** Report a renderer-owned scrollport; passing `null` restores the shared body as the owner. */
@@ -87,7 +109,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'sidebar.right.tab.document.action': {
       kind: 'keyed'
       scope: 'session'
-      owner: { readonly content: DocumentContent }
+      owner: {
+        readonly content: DocumentContent
+        /** Full-file editing state for the selected renderer's toolbar action. */
+        readonly editor?: DocumentEditorOwner
+      }
       hookContext: UseSidebarRightTabInfo
       inject: { hooks: { tabInfo: SlotHookFactory<'sidebar.right.tab.document', UseSidebarRightTabInfo> } }
     }

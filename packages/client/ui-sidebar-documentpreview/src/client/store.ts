@@ -29,6 +29,22 @@ export interface TextPage {
   readonly lines: number
 }
 
+/** Markdown editing or reading view retained independently for each document tab. */
+export type DocumentEditMode = 'edit' | 'source' | 'read'
+
+/** One tab's guarded full-file editing state. */
+export interface TextEditorState {
+  /** Full-file loading phase; a failed phase retains the previous preview. */
+  phase: 'loading' | 'ready' | 'failed'
+  mode: DocumentEditMode
+  text: string
+  savedText: string
+  version: string | undefined
+  failure: RemoteFailure | undefined
+  saving: boolean
+  saveFailure: RemoteFailure | undefined
+}
+
 /** One tab's pages and view. */
 export interface TextTabState {
   autoRefresh: boolean
@@ -59,6 +75,8 @@ export interface TextTabState {
   scrollTop: number
   /** Whether long lines wrap instead of scrolling horizontally; on until the reader turns it off. */
   wrap: boolean
+  /** Full-file Markdown editing state, created only after the user starts editing. */
+  editor?: TextEditorState
   /** The `navigation.revision` the body already answered; absent before the first. */
   revision: number | undefined
 }
@@ -108,6 +126,14 @@ type TextActions = {
   reset: (draft: TextState, tabId: TabId) => void
   scrolled: (draft: TextState, tabId: TabId, scrollTop: number) => void
   toggledWrap: (draft: TextState, tabId: TabId) => void
+  editorLoading: (draft: TextState, tabId: TabId) => void
+  editorReady: (draft: TextState, tabId: TabId, text: string, version: string) => void
+  editorFailed: (draft: TextState, tabId: TabId, failure: RemoteFailure) => void
+  editorMode: (draft: TextState, tabId: TabId, mode: DocumentEditMode) => void
+  editorChanged: (draft: TextState, tabId: TabId, text: string) => void
+  editorSaving: (draft: TextState, tabId: TabId) => void
+  editorSaved: (draft: TextState, tabId: TabId, text: string, version: string) => void
+  editorSaveFailed: (draft: TextState, tabId: TabId, failure: RemoteFailure) => void
   navigated: (draft: TextState, tabId: TabId, revision: number) => void
   forget: (draft: TextState, tabId: TabId) => void
 }
@@ -218,6 +244,9 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
         state.observedVersion = undefined
         state.loading = false
         state.failure = undefined
+        if (state.editor?.phase === 'ready' && !state.editor.saving && state.editor.text === state.editor.savedText) {
+          delete state.editor
+        }
       },
       /**
        * Record where one tab's body is scrolled to.
@@ -236,6 +265,85 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
       toggledWrap: (d, tabId: TabId) => {
         const state = bucket(d, tabId)
         state.wrap = !state.wrap
+      },
+      /** Begin or retry the complete UTF-8 read used by the Markdown editor. */
+      editorLoading: (d, tabId: TabId) => {
+        const state = bucket(d, tabId)
+        state.editor = {
+          phase: 'loading', mode: state.editor?.mode ?? 'edit',
+          text: state.editor?.text ?? '', savedText: state.editor?.savedText ?? '',
+          version: state.editor?.version, failure: undefined, saving: false, saveFailure: undefined,
+        }
+      },
+      /** Adopt one complete file as the editor source and the current preview. */
+      editorReady: (d, tabId: TabId, text: string, version: string) => {
+        const state = bucket(d, tabId)
+        state.editor = {
+          phase: 'ready', mode: state.editor?.mode ?? 'edit', text, savedText: text,
+          version, failure: undefined, saving: false, saveFailure: undefined,
+        }
+        state.pages = { 1: { text, lines: text.length === 0 ? 0 : text.split('\n').length } }
+        delete state.complete
+        state.version = version
+        state.observedVersion = version
+        state.eof = true
+        state.loading = false
+        state.failure = undefined
+        state.resourcesDirty = false
+      },
+      /** Retain the old preview when the editor's complete-file read fails. */
+      editorFailed: (d, tabId: TabId, failure: RemoteFailure) => {
+        const editor = bucket(d, tabId).editor
+        if (editor === undefined) return
+        editor.phase = 'failed'
+        editor.failure = failure
+      },
+      /** Switch the full-file editor between editing and reading views. */
+      editorMode: (d, tabId: TabId, mode: DocumentEditMode) => {
+        const editor = bucket(d, tabId).editor
+        if (editor?.phase === 'ready') editor.mode = mode
+      },
+      /** Replace the in-memory draft without writing the file. */
+      editorChanged: (d, tabId: TabId, text: string) => {
+        const editor = bucket(d, tabId).editor
+        if (editor?.phase !== 'ready') return
+        editor.text = text
+        // A stale version requires an explicit reload/reconciliation. More
+        // typing must not hide the conflict or retry against the same version.
+        if (editor.saveFailure?.code !== 'workspace-file/stale-version') editor.saveFailure = undefined
+      },
+      /** Mark the current guarded replacement as pending. */
+      editorSaving: (d, tabId: TabId) => {
+        const editor = bucket(d, tabId).editor
+        if (editor?.phase !== 'ready') return
+        editor.saving = true
+        editor.saveFailure = undefined
+      },
+      /** Keep a successful replacement while preserving any newer local typing. */
+      editorSaved: (d, tabId: TabId, text: string, version: string) => {
+        const state = bucket(d, tabId)
+        const editor = state.editor
+        if (editor?.phase !== 'ready') return
+        editor.savedText = text
+        // The file watcher can still report the previous version until this write propagates.
+        state.observedVersion = state.version
+        editor.version = version
+        editor.saving = false
+        editor.saveFailure = undefined
+        state.pages = { 1: { text, lines: text.length === 0 ? 0 : text.split('\n').length } }
+        delete state.complete
+        state.version = version
+        state.eof = true
+        state.loading = false
+        state.failure = undefined
+        state.resourcesDirty = false
+      },
+      /** Retain the draft and version after a refused or failed replacement. */
+      editorSaveFailed: (d, tabId: TabId, failure: RemoteFailure) => {
+        const editor = bucket(d, tabId).editor
+        if (editor?.phase !== 'ready') return
+        editor.saving = false
+        editor.saveFailure = failure
       },
       /**
        * Record that the body answered one navigation, so a remount restores the

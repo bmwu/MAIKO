@@ -19,8 +19,8 @@
 import type { BoundActions } from '@deepseek-ai/dsh-client-store'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { ReadDocumentBytes, ReadWorkspaceFilePage, SessionFile } from './rpc.ts'
-import type { TextStore } from './store.ts'
+import type { ReadDocumentBytes, ReadWorkspaceFilePage, SessionFile, WriteDocumentText } from './rpc.ts'
+import type { DocumentEditMode, TextStore } from './store.ts'
 import type { DocumentLoadMode } from './document/registry.ts'
 import type { Resources } from '@deepseek-ai/dsh-client-resources/client'
 import { ResourceGroup } from './document/resource-group.ts'
@@ -82,6 +82,31 @@ export interface TextInjected {
    * @param reload - discard the previous content revision.
    */
   readonly prepareRenderer: (tabId: TabId, signal: AbortSignal, rendererId: string, observedVersion?: string, reload?: boolean) => void
+  /**
+   * Read the complete UTF-8 file before enabling Markdown source editing.
+   * @param tabId - owning tab.
+   * @param file - addressed Session file.
+   * @param signal - tab lifetime.
+   */
+  readonly beginEdit: (tabId: TabId, file: SessionFile, signal: AbortSignal) => void
+  /** Change the document between editing and reading views. Reading flushes a pending draft. */
+  readonly setEditMode: (tabId: TabId, mode: DocumentEditMode) => void
+  /** Replace one tab's in-memory draft and schedule its guarded automatic save. */
+  readonly updateEdit: (tabId: TabId, text: string) => void
+}
+
+/** Hylo-compatible idle window before a draft is automatically written. */
+const AUTOSAVE_DELAY_MS = 800
+
+/** Full-file editing data kept beside, but outside, the serializable view store. */
+interface TabEdit {
+  readonly file: SessionFile
+  readonly signal: AbortSignal
+  text: string
+  savedText: string
+  version: string
+  /** Stale writes stay blocked until the editor is reloaded; other failures retry after the next edit. */
+  blocked?: 'stale' | 'failure'
 }
 
 /**
@@ -96,19 +121,39 @@ interface TabReads {
   mode: DocumentLoadMode
   rendererId?: string
   controller?: AbortController
+  editorController?: AbortController
+  edit?: TabEdit
+  saveTimer?: ReturnType<typeof setTimeout>
+  saveController?: AbortController
+  pendingWrite?: Promise<void>
+  saveQueued?: boolean
 }
+
+/** Convert an unexpected rejected Client call into the Remote failure form the store owns. */
+function unexpectedFailure(error: unknown) {
+  return Object.assign(
+    new Error(error instanceof Error ? error.message : String(error), { cause: error }),
+    { name: 'RemoteError', isDSHRemoteError: true as const, code: 'gateway/internal' as const, details: {} },
+  )
+}
+
+/** Per-plugin registry shared between document owners and the explicit close hook. */
+export type DocumentGuards = Map<SessionId, Map<TabId, () => Promise<boolean> | undefined>>
 
 /**
  * Bind the preview's face to one paged read and one complete-byte read.
  * @param read - the bound `workspaceFiles.read` call.
  * @param readAll - complete-byte workspace Remote read.
+ * @param write - guarded complete-text replacement.
  * @param resources - shared metadata sources for the document and its dependencies.
  * @returns the Slot `inject` factory: bound actions in, face out. The slot's session id is unused because the address carries its own.
  */
 export function textFace(
   read: ReadWorkspaceFilePage,
   readAll: ReadDocumentBytes,
+  write: WriteDocumentText,
   resources: Resources,
+  guards?: DocumentGuards,
 ): (sessionId: SessionId, actions: BoundActions<TextStore>) => TextInjected {
   return (_sessionId: SessionId, actions: BoundActions<TextStore>): TextInjected => {
     const tabs = new Map<TabId, TabReads>()
@@ -122,8 +167,17 @@ export function textFace(
         group: new ResourceGroup(resources, () => { actions.resourceChanged(tabId) }),
       }
       tabs.set(tabId, created)
+      const sessionGuards = guards?.get(_sessionId) ?? new Map<TabId, () => Promise<boolean> | undefined>()
+      const guard = () => flush(tabId, created)
+      sessionGuards.set(tabId, guard)
+      guards?.set(_sessionId, sessionGuards)
       signal.addEventListener('abort', () => {
+        if (sessionGuards.get(tabId) === guard) sessionGuards.delete(tabId)
+        if (sessionGuards.size === 0 && guards?.get(_sessionId) === sessionGuards) guards.delete(_sessionId)
         created.controller?.abort()
+        created.editorController?.abort()
+        created.saveController?.abort()
+        if (created.saveTimer !== undefined) clearTimeout(created.saveTimer)
         created.group.close()
         tabs.delete(tabId)
         actions.forget(tabId)
@@ -185,10 +239,7 @@ export function textFace(
         actions.complete(tabId, file)
       }, (error: unknown) => {
         if (lifetime.aborted) return
-        actions.failed(tabId, Object.assign(
-          new Error(error instanceof Error ? error.message : String(error), { cause: error }),
-          { name: 'RemoteError', isDSHRemoteError: true as const, code: 'gateway/internal' as const, details: {} },
-        ))
+        actions.failed(tabId, unexpectedFailure(error))
       })
     }
     const restart = (
@@ -196,12 +247,125 @@ export function textFace(
     ): void => {
       if (signal.aborted) return
       const reads = readsOf(tabId, signal)
+      const pending = flush(tabId, reads)
+      if (pending) {
+        void pending.then((ok) => { if (ok) restart(tabId, file, signal, observedVersion, mode) })
+        return
+      }
+      if (mode === 'text-pages' && reads.edit) {
+        beginEdit(tabId, file, signal)
+        return
+      }
       reads.controller?.abort()
       reads.generation += 1
       reads.version = undefined
       actions.reset(tabId)
       if (mode === 'text-pages') loadPage(tabId, file, 1, signal, observedVersion)
       else loadAll(tabId, file, signal, observedVersion)
+    }
+    const clearSaveTimer = (reads: TabReads): void => {
+      if (reads.saveTimer === undefined) return
+      clearTimeout(reads.saveTimer)
+      delete reads.saveTimer
+    }
+    const saveEdit = (tabId: TabId, reads: TabReads): void => {
+      clearSaveTimer(reads)
+      const edit = reads.edit
+      if (edit === undefined || edit.signal.aborted || edit.text === edit.savedText || edit.blocked !== undefined) return
+      if (reads.saveController !== undefined) {
+        reads.saveQueued = true
+        return
+      }
+      const controller = new AbortController()
+      reads.saveController = controller
+      reads.saveQueued = false
+      const lifetime = AbortSignal.any([edit.signal, controller.signal])
+      const text = edit.text
+      const version = edit.version
+      actions.editorSaving(tabId)
+      reads.pendingWrite = write(edit.file, text, version, lifetime).then((result) => {
+        if (lifetime.aborted || reads.saveController !== controller || reads.edit !== edit) return
+        delete reads.saveController
+        if (!result.ok) {
+          clearSaveTimer(reads)
+          reads.saveQueued = false
+          edit.blocked = result.error.code === 'workspace-file/stale-version' ? 'stale' : 'failure'
+          actions.editorSaveFailed(tabId, result.error)
+          return
+        }
+        edit.savedText = text
+        edit.version = result.value.version
+        delete edit.blocked
+        actions.editorSaved(tabId, text, result.value.version)
+        const queued = reads.saveQueued === true || edit.text !== edit.savedText
+        reads.saveQueued = false
+        if (queued && edit.text !== edit.savedText) scheduleSave(tabId, reads, 0)
+      }, (error: unknown) => {
+        if (lifetime.aborted || reads.saveController !== controller || reads.edit !== edit) return
+        delete reads.saveController
+        clearSaveTimer(reads)
+        reads.saveQueued = false
+        edit.blocked = 'failure'
+        actions.editorSaveFailed(tabId, unexpectedFailure(error))
+      })
+    }
+    const scheduleSave = (tabId: TabId, reads: TabReads, delay = AUTOSAVE_DELAY_MS): void => {
+      clearSaveTimer(reads)
+      if (reads.edit?.blocked !== undefined) return
+      reads.saveTimer = setTimeout(() => {
+        delete reads.saveTimer
+        saveEdit(tabId, reads)
+      }, delay)
+    }
+    // Explicit close and reload must drain edits made while the previous write was in flight.
+    function flush(tabId: TabId, reads: TabReads): Promise<boolean> | undefined {
+      const edit = reads.edit
+      if (!edit || (!reads.saveController && edit.text === edit.savedText)) return
+      if (edit.blocked === 'stale') return Promise.resolve(false)
+      if (edit.blocked === 'failure') delete edit.blocked
+      async function drain(active: NonNullable<TabReads['edit']>): Promise<boolean> {
+        while (reads.edit === active && !active.signal.aborted && !active.blocked) {
+          if (!reads.saveController && active.text === active.savedText) return true
+          if (!reads.saveController) saveEdit(tabId, reads)
+          await reads.pendingWrite
+        }
+        return false
+      }
+      return drain(edit)
+    }
+    const beginEdit = (tabId: TabId, file: SessionFile, signal: AbortSignal): void => {
+      if (signal.aborted) return
+      const reads = readsOf(tabId, signal)
+      reads.editorController?.abort()
+      reads.saveController?.abort()
+      delete reads.saveController
+      clearSaveTimer(reads)
+      delete reads.edit
+      reads.saveQueued = false
+      const controller = new AbortController()
+      reads.editorController = controller
+      const lifetime = AbortSignal.any([signal, controller.signal])
+      actions.editorLoading(tabId)
+      void readAll(file, lifetime).then((result) => {
+        if (lifetime.aborted || reads.editorController !== controller) return
+        delete reads.editorController
+        if (!result.ok) {
+          actions.editorFailed(tabId, result.error)
+          return
+        }
+        try {
+          if (!result.value.eof || result.value.offset !== 0) throw new Error('Incomplete Markdown file')
+          const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(result.value.data)
+          reads.edit = { file, signal, text, savedText: text, version: result.value.version }
+          actions.editorReady(tabId, text, result.value.version)
+        } catch (error: unknown) {
+          actions.editorFailed(tabId, unexpectedFailure(error))
+        }
+      }, (error: unknown) => {
+        if (lifetime.aborted || reads.editorController !== controller) return
+        delete reads.editorController
+        actions.editorFailed(tabId, unexpectedFailure(error))
+      })
     }
     return {
       addResource: (tabId, address, signal) => {
@@ -218,6 +382,21 @@ export function textFace(
         actions.loading(tabId, 'renderer', observedVersion, rendererId)
       },
       reloadAll: (tabId, file, signal, observedVersion) => { restart(tabId, file, signal, observedVersion, 'bytes-complete') },
+      beginEdit,
+      setEditMode: (tabId, mode) => {
+        actions.editorMode(tabId, mode)
+        const reads = tabs.get(tabId)
+        if (mode === 'read' && reads !== undefined) saveEdit(tabId, reads)
+      },
+      updateEdit: (tabId, text) => {
+        actions.editorChanged(tabId, text)
+        const reads = tabs.get(tabId)
+        const edit = reads?.edit
+        if (reads === undefined || edit === undefined) return
+        edit.text = text
+        if (edit.blocked === 'failure') delete edit.blocked
+        scheduleSave(tabId, reads)
+      },
     }
   }
 }

@@ -29,9 +29,9 @@ import type { TextPreviewInjected } from './TextPreview.tsx'
 import { DocumentToolbar } from './DocumentToolbar.tsx'
 import { TextTitle } from './TextTitle.tsx'
 import { DocumentLeading } from './DocumentLeading.tsx'
-import { TEXTPREVIEW_ID, textDefinition } from './definition.ts'
-import { textFace } from './face.ts'
-import { createReadPage } from './rpc.ts'
+import { TEXTPREVIEW_ID, TEXTPREVIEW_KIND, textDefinition } from './definition.ts'
+import { textFace, type DocumentGuards } from './face.ts'
+import { createReadPage, createWriteText } from './rpc.ts'
 import { createTextStore, type TextStore } from './store.ts'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { DocumentPreviewRegistry } from './document/registry.ts'
@@ -55,9 +55,12 @@ export type { SidebarDocumentPreviewKey } from './locales.ts'
 export type { TextPreviewProps } from './TextPreview.tsx'
 export type { DocumentToolbarProps } from './DocumentToolbar.tsx'
 export type { TextInjected } from './face.ts'
-export type { ReadDocumentBytes, DocumentFileBytes, ReadWorkspaceFilePage, SessionFile, WorkspaceFilesReadRemote } from './rpc.ts'
-export type { TextPage, TextState, TextStore, TextTabState } from './store.ts'
-export type { DocumentContent, DocumentPreviewProps, DocumentTextPage } from './document/contract.ts'
+export type {
+  ReadDocumentBytes, DocumentFileBytes, ReadWorkspaceFilePage, SessionFile, WorkspaceFilesEditRemote,
+  WorkspaceFilesReadRemote, WriteDocumentText,
+} from './rpc.ts'
+export type { DocumentEditMode, TextEditorState, TextPage, TextState, TextStore, TextTabState } from './store.ts'
+export type { DocumentContent, DocumentEditorOwner, DocumentPreviewProps, DocumentTextPage } from './document/contract.ts'
 export type { DocumentLoadMode, DocumentPreviewDefinition } from './document/registry.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -93,7 +96,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
  * Required browser services: the tab registry, the slot registry, copy, and the
  * workspace Remote for bytes and paged text reads.
  */
-export const inject = ['slots', 'locale', 'sidebarRightTabs', 'remote', 'remote.workspaceFiles', 'configForms', 'resources', 'fileDrag']
+export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight', 'remote', 'remote.workspaceFiles', 'configForms', 'resources', 'fileDrag']
 
 /**
  * Client plugin body: register the type, its dictionaries, its body, and its chip title.
@@ -108,10 +111,15 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar-documentpreview: dictionaries')
 
   const store = createTextStore()
+  const guards: DocumentGuards = new Map()
+  ctx.effect(() => ctx.sidebarRight.registerCloseHandler(TEXTPREVIEW_KIND,
+    (session, tab) => guards.get(session)?.get(tab.id)?.()), 'ui-sidebar-documentpreview: flush drafts')
   const face = textFace(
     createReadPage(ctx.remote),
     (file, signal) => ctx.remote.workspaceFiles.readBytes(file.sessionId, file.path, {}, signal),
+    createWriteText(ctx.remote),
     ctx.resources,
+    guards,
   )
   const source = { getSnapshot: previews.getSnapshot, subscribe: previews.subscribe }
   const faces = new WeakMap<object, TextPreviewInjected>()

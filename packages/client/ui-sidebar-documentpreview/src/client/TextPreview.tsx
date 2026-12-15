@@ -30,7 +30,7 @@ import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { PreviewFrame } from './PreviewFrame.tsx'
 import { hostFileOf } from './rpc.ts'
 import type { TextStore } from './store.ts'
-import type { DocumentContent } from './document/contract.ts'
+import type { DocumentContent, DocumentEditorOwner } from './document/contract.ts'
 import { binaryDocumentPath, matchingDocumentPreviews } from './document/registry.ts'
 import type { DocumentPreviewDefinition } from './document/registry.ts'
 import { unviewableBinaryPath } from './document/unviewable.ts'
@@ -66,7 +66,7 @@ export type TextPreviewProps =
 export function TextPreview({
   useTabInfo, useResource, useStore, actions, loadPage, reloadPages,
   loadAll, reloadAll, prepareRenderer, useDocumentPreviews, renderSlot, t,
-  addResource, setResources,
+  addResource, setResources, beginEdit, setEditMode, updateEdit,
 }: TextPreviewProps): ReactNode {
   const { tab } = useTabInfo()
   const { navigation, signal } = tab
@@ -74,6 +74,7 @@ export function TextPreview({
   const canRead = meta.status !== 'none'
   const file = useMemo(() => hostFileOf(tab.contentId), [tab.contentId])
   const state = useStore(s => s.byTab[tab.id])
+  const editor = state?.editor
   const definitions = useDocumentPreviews(value => value)
   const unviewable = useMemo(() => unviewableBinaryPath(file.path), [file.path])
   const candidates = useMemo(() => {
@@ -206,9 +207,9 @@ export function TextPreview({
     if (canRead && selected !== undefined) prepareRenderer(tab.id, signal, selected.id, meta.value?.version, true)
   }, [canRead, prepareRenderer, tab.id, signal, selected?.id, meta.value?.version])
   const observedVersion = meta.value?.version
-  const changed = (current?.version !== undefined && observedVersion !== undefined
+  const changed = !editor?.saving && ((current?.version !== undefined && observedVersion !== undefined
     && observedVersion !== current.version && observedVersion !== current.observedVersion)
-    || state?.resourcesDirty === true
+    || (editor?.phase !== 'ready' && state?.resourcesDirty === true))
   const reload = useCallback((): void => {
     if (!canRead) return
     if (mode === 'text-pages') reloadPages(tab.id, file, signal, observedVersion)
@@ -216,9 +217,10 @@ export function TextPreview({
     else rendererReload()
   }, [canRead, mode, reloadPages, reloadAll, rendererReload, tab.id, file, signal, observedVersion])
   useEffect(() => tab.actions.bindCommands({ refresh: reload }), [tab.actions, reload])
+  const editorOpen = editor !== undefined && (editor.phase !== 'ready' || editor.saving || editor.text !== editor.savedText)
   useEffect(() => {
-    if (state?.autoRefresh && changed && current !== undefined && !current.loading && meta.status === 'live') reload()
-  }, [state?.autoRefresh, changed, current?.loading, meta.status, reload])
+    if (state?.autoRefresh && !editorOpen && changed && current !== undefined && !current.loading && meta.status === 'live') reload()
+  }, [state?.autoRefresh, editorOpen, changed, current?.loading, meta.status, reload])
   const content = useMemo((): DocumentContent | undefined => {
     if (mode === 'renderer') {
       if (current === undefined) return undefined
@@ -232,9 +234,27 @@ export function TextPreview({
         kind: 'bytes', data: current.complete.data,
       }
     }
+    if (editor?.phase === 'ready') {
+      return {
+        kind: 'text', text: editor.text,
+        pages: [{ offset: 1, text: editor.text, lines: editor.text.length === 0 ? 0 : editor.text.split('\n').length }],
+        eof: true,
+      }
+    }
     if (current === undefined || loaded.length === 0) return undefined
     return { kind: 'text', pages: loaded, text: loaded.filter(page => page.lines > 0).map(page => page.text).join('\n'), eof: current.eof }
-  }, [mode, loaded, current?.complete, current?.eof, current?.loadRevision, rendererReload, actions, tab.id])
+  }, [mode, loaded, current?.complete, current?.eof, current?.loadRevision, editor, rendererReload, actions, tab.id])
+  const editorOwner = useMemo((): DocumentEditorOwner | undefined => {
+    if (mode !== 'text-pages') return undefined
+    return {
+      phase: editor?.phase ?? 'idle', mode: editor?.mode ?? 'edit',
+      text: editor?.text ?? '', savedText: editor?.savedText ?? '', saving: editor?.saving ?? false,
+      failure: editor?.failure, saveFailure: editor?.saveFailure,
+      begin: () => { beginEdit(tab.id, file, signal) },
+      setMode: (mode) => { setEditMode(tab.id, mode) },
+      update: (text) => { updateEdit(tab.id, text) },
+    }
+  }, [mode, editor, beginEdit, setEditMode, updateEdit, tab.id, file, signal])
 
   // A known binary suffix with no matching renderer never reads: no plain-text
   // fallback, no viewer control, only the path, the unsupported line, and the
@@ -293,19 +313,33 @@ export function TextPreview({
             </button>
           </p>
         )
-        : changed && (
-          <p className={css.changed} data-textpreview-changed>
-            <span>{t('changed')}</span>
-            <button
-              type="button"
-              className={css.action}
-              data-textpreview-reload-now
-              onClick={reload}
-            >
-              {t('reloadNow')}
-            </button>
-          </p>
-        )}
+        : editor?.failure !== undefined
+          ? (
+            <p className={css.changed} role="alert" data-document-editor-failed={editor.failure.code}>
+              <span>{t('edit.readFailed', { message: editor.failure.message })}</span>
+              <button type="button" className={css.action} onClick={editorOwner?.begin}>{t('retry')}</button>
+            </p>
+          )
+          : editor?.saveFailure !== undefined
+            ? (
+              <p className={css.changed} role="alert" data-document-editor-save-failed={editor.saveFailure.code}>
+                <span>{editor.saveFailure.code === 'workspace-file/stale-version'
+                  ? t('edit.stale') : t('edit.writeFailed', { message: editor.saveFailure.message })}</span>
+              </p>
+            )
+            : changed && (
+              <p className={css.changed} data-textpreview-changed>
+                <span>{t('changed')}</span>
+                <button
+                  type="button"
+                  className={css.action}
+                  data-textpreview-reload-now
+                  onClick={reload}
+                >
+                  {t('reloadNow')}
+                </button>
+              </p>
+            )}
     >
       <div
         ref={bindBody}
@@ -333,6 +367,7 @@ export function TextPreview({
         {content !== undefined && renderSlot('sidebar.right.tab.document', {
           resourceAddress: tab.contentId, content, wrap: state.wrap, scrollportRef: bindScrollport,
           addResource: add, setResources: set,
+          ...(editorOwner === undefined ? {} : { editor: editorOwner }),
         }, {
           entryKey: selected.id, hookContext: useTabInfo,
           fallback: <p className={css.statusLine}>{t('rendererUnavailable', { name: selected.title() })}</p>,

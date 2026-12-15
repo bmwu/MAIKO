@@ -1,5 +1,5 @@
 ---
-description: "右侧 Sidebar 的文档预览：共享文件加载与控件，可选 Markdown、代码、图片、PDF、Office 和 HTML 渲染器，并以纯文本兜底。"
+description: "右侧 Sidebar 的文档预览：受保护的 Markdown 编辑，以及可选的代码、图片、PDF、Office 和 HTML 渲染器，并以纯文本兜底。"
 kind: "package-reference"
 ---
 
@@ -9,12 +9,13 @@ kind: "package-reference"
 
 ## 概述
 
-在右侧 Sidebar 预览文件，并切换已注册的渲染器。Markdown 和代码支持分页文本；PDF、HTML、常见图片和表格接收完整字节；未知扩展名使用纯文本。Word 与 PowerPoint 文档在本地转换为 PDF；表格在浏览器内打开。tab 提供文件状态、渲染器选择、换行以及自动或手动重新载入。插件可在头部和不支持预览的空态中添加本地打开控件。
+在右侧 Sidebar 预览文件，并切换已注册的渲染器。Markdown 可在 CodeMirror 编辑视图和渲染后的阅读视图之间切换，并通过受保护的自动保存写回；代码支持分页文本；PDF、HTML、常见图片和表格接收完整字节；未知扩展名使用纯文本。Word 与 PowerPoint 文档在本地转换为 PDF；表格在浏览器内打开。tab 提供文件状态、渲染器选择、换行以及自动或手动重新载入。插件可在头部和不支持预览的空态中添加本地打开控件。
 
 ## 目录
 
 - [注册了什么](#what-it-registers)
 - [地址](#addresses)
+- [Markdown 编辑](#markdown-editing)
 - [怎么读](#how-it-reads)
 - [Excel 预览](#excel-preview)
 - [Office 预览](#office-preview)
@@ -46,6 +47,15 @@ kind: "package-reference"
 tab 使用 `fileAddressFor` 构造的 Session 地址，携带绝对路径；打开方不知道 Session 的目录时携带相对路径。路由在地址及其内容身份中保留 `.` 与 `..` 路径段，由 Host 解析。`hostFileOf(address)` 仅从地址取得 Session，不接收外部 Session 参数，也不借用当前或 Tab Session。Host 通过 Session 文件系统解析文件及关联路径，由该后端控制读取权限。任何 UI（包括 Global 组件）都共享同一完整地址的元数据。[Workspace Files README](../../api/workspace-files/README.zh.md) 定义这些规则；渲染器选择不改变导航地址。
 
 全部文本分页加载完成后，Markdown 图片通过已鉴权的 `/api/file` 路由读取绝对文件路径，以及相对于源文档所在目录的路径。相对图片等待 Host 返回文档绝对路径。URL 转义只解码一次；查询参数与片段后缀不计入文件名。HTTP(S) 图片保留原始 URL，加载失败的图片显示 alt 文本。本地图片要求应用基址为 HTTP(S) URL；图片文件不加入自动刷新依赖。
+
+<a id="markdown-editing"></a>
+## Markdown 编辑
+
+完整读取 UTF-8 文件后，Markdown 默认进入**编辑**。工具栏可以切换**编辑**、**源码**和**阅读**，同一个 CodeMirror 文档保留选区和撤销历史。编辑时光标所在位置保留排版。选中文字可设置格式，在空行点击表格按钮可插入表格，也可以直接粘贴电子表格。上下方向键按屏幕上的行移动，从表格上方或下方进入首列，在表内保持同列，越过表头或末行回到相邻正文。Tab 在单元格间移动，到末格时新增一行。Esc 恢复进入该格时的值。代码正文可直接编辑，复制时省略围栏。源码模式显示完整原文，适合修改不规则表格。
+
+停止输入 800 毫秒后，文档插件使用上次确认的版本调用 `workspaceFiles.writeText`。只读取文件、切换模式或移动光标不会产生修改。切到阅读、主动关闭或刷新时立即保存待写入的内容。版本冲突时保留草稿，阻止使用过期版本重试。刷新和关闭会等到写入成功。宿主卸载时仍由标签页的中止信号释放资源。
+
+[此版 SoloMD](https://github.com/zhitongblog/solomd/tree/55e996f5c980724e69eaa6eff1c76c490795cab7/app/src/lib) 的表格解析、结构操作和导航移植到 `table-model.ts`，粘贴转换移植到 `table-paste.ts`，行内格式命令移植到 `format-selection.ts`。详见 [MIT 许可](LICENSE.SoloMD)。工作台单格编辑只替换原文中的对应范围，结构变化时才重新排版整表。SoloMD 表格、粘贴和 Markdown 正文测试覆盖这些操作。
 
 <a id="how-it-reads"></a>
 ## 怎么读
@@ -145,7 +155,7 @@ Office Remote 通过 Connection 的 multipart 二进制传输返回原生 `Uint8
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-- **预览而非编辑。** 查看器不提供文件编辑或共享搜索接口；目录地址以 `not-regular-file` 失败。未知扩展名使用纯文本读取，仍受其 UTF-8/NUL 检查限制。
+- **仅 Markdown 可编辑。** Markdown 提供受保护的 CodeMirror Live Preview 编辑和独立阅读视图。当前聚焦普通文档语法；Hylo 特有的双链卡片、思维导图和应用回调不属于工作台编辑器。其他查看器仍为只读，也没有共享搜索接口。目录地址以 `not-regular-file` 失败；未知扩展名使用纯文本读取，仍受其 UTF-8/NUL 检查限制。
 - **Office 转换限制。** 预览不启动原生 Office 编辑器，也不下载引擎。二进制 `.doc` 和 `.ppt` 文件不返回缺失字体诊断。转换保真度与资源限制由 [LibreOffice 提供方](../../document/office-kit/README.zh.md)负责。
 - **文本顺序分页，完整文件受限。** 定位到较深处的源码行需要先加载此前各页；PDF、HTML 和图片必须取得 Host `maxFileBytes` 上限内的完整结果。
 - **PDF 栅格分配有上限。** 每页位图最多为 16,777,216 像素；超大页面或高像素密度屏幕上的高比例缩放仍可能低于设备分辨率。

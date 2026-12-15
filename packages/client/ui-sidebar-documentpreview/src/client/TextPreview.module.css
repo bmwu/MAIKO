@@ -351,10 +351,19 @@
 }
 
 @media (hover: hover) {
-  .tool:hover {
+  .tool:hover:not(:disabled) {
     color: var(--dsw-alias-label-primary);
     background: var(--dsw-alias-interactive-bg-hover);
   }
+}
+
+.tool:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+
+.tool[data-document-editor-dirty] {
+  color: var(--dsw-alias-label-primary);
 }
 
 .tool[data-textpreview-tool='auto-refresh'][aria-pressed='true'] {

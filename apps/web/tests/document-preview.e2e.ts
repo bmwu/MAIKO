@@ -584,7 +584,7 @@ else process.exit(1);
       developerTools: false, replayFixture: FIXTURE, paceMs: 5, compareReplaySession: false, extraOverlayPath: [PAGING_PATCH, fileURLToPath(new URL('./fixtures/native-open-on.patch.yml', import.meta.url))],
       openInAppEnvironment: createLaunchEnvironmentSnapshot([{ source: 'process', values: { SSH_CONNECTION: '10.0.0.2 55000 10.0.0.9 22' } }]),
     })
-    browser = await chromium.launch()
+    browser = await chromium.launch(process.env.DSH_TEST_SYSTEM_CHROME === '1' ? { channel: 'chrome' } : {})
     page = await newEnglishPage(browser)
     tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
@@ -741,7 +741,7 @@ else process.exit(1);
     expect(restoredAdd).toBe(1)
     const preview = column.locator('[data-textpreview-url]')
     const openFile = openPreviewFile.bind(undefined, column, filesTab, preview)
-    const viewer = preview.locator('[data-document-viewer-menu]')
+    const viewer = column.locator('[data-document-toolbar] [data-document-viewer-menu]')
     const body = preview.locator('[data-textpreview-body]')
     const sections = ['# Document preview']
     sections.push([
@@ -754,13 +754,13 @@ else process.exit(1);
 
     await openFile('smoke.md')
     await expect.poll(() => viewer.innerText()).toBe('Markdown')
+    await column.locator('[data-document-edit-toggle]').filter({ hasText: 'Edit' }).click()
+    await page.getByRole('menuitem', { name: 'Reading view', exact: true }).click()
     await preview.getByRole('heading', { name: 'Markdown smoke', exact: true }).waitFor({ timeout: 15_000 })
     await preview.getByText('Rendered from the workspace.', { exact: true }).waitFor({ state: 'visible' })
     const heading = await preview.getByRole('heading', { name: 'Markdown smoke', exact: true }).innerText()
     const markdownTail = preview.getByRole('heading', { name: 'Markdown tail', exact: true })
-    await expect.poll(() => preview.locator('[data-textpreview-more]').isEnabled()).toBe(true)
-    expect(await markdownTail.count()).toBe(0)
-    await scrollForNextPage(body)
+    // The Markdown owner has decoded the complete file before enabling editing.
     await markdownTail.waitFor({ timeout: 15_000 })
     await expect.poll(() => preview.locator('[data-textpreview-more]').count()).toBe(0)
     expect(await preview.getByRole('heading', { name: heading, exact: true }).count()).toBe(1)
@@ -1564,6 +1564,155 @@ else process.exit(1);
     await assertFixtureInventory(SNAPSHOT_DIR, ['document.expected.md', 'applications.expected.md', 'applications-no-default.expected.md', 'paging.patch.yml'])
   })
 
+  it('edits a weekly report as a grid and code, persists CRLF and reopens the saved document', async () => {
+    onTestFailed(() => saveFailureShot(page, `screenshots/0908-document-preview/solomd-${process.pid}`))
+    if (await page.getByText('LIGHTHOUSE', { exact: true }).count() === 0) {
+      const settled = scaffold.whenTurnSettled()
+      const input = page.locator('[data-composer-input]').first()
+      await input.fill(PROMPT)
+      await input.press('Enter')
+      await settled
+      await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
+    }
+    const cwd = scaffold.ctx.agents.list()[0]?.session.header.cwd
+    if (cwd === undefined) throw new Error('Session has no workspace cwd')
+    const path = join(cwd, 'weekly.md')
+    const markdown = ['# 周报', '', '| 任务 | 状态 |', '| :--- | ---: |', '| A\\|B  |  进行中  |',
+      '', '~~~~ts', 'const score = 1', '~~~~', ''].join('\r\n')
+    await writeFile(path, markdown)
+    const column = page.locator('[data-rightbar-col]')
+    const expand = page.locator('[data-sidebar-right-expand]')
+    if (await expand.isVisible()) await expand.click()
+    const filesTab = column.locator('[data-dockkit-tab]').filter({ has: page.getByText('Files', { exact: true }) })
+    if (await filesTab.count() === 0) await column.locator('[data-sidebar-right-guide-entry="files"]').click()
+    await filesTab.click()
+    await column.locator('[data-files-reload]').click()
+    const preview = column.locator('[data-textpreview-url]')
+    await openPreviewFile(column, filesTab, preview, 'weekly.md')
+    const editor = preview.locator('[data-document-markdown-editor] .cm-editor')
+    const cell = editor.getByRole('cell', { name: '进行中' })
+    await cell.click()
+    await expect.poll(() => cell.evaluate(element => document.activeElement === element)).toBe(true)
+    await page.keyboard.press('ControlOrMeta+a')
+    expect(await page.evaluate(() => document.getSelection()?.toString())).toBe('进行中')
+    await page.keyboard.insertText('已完成')
+    await expect.poll(() => readFile(path, 'utf8')).toBe(markdown.replace('进行中', '已完成'))
+    const code = editor.locator('.maiko-lp-code-source').filter({ hasText: 'const score' })
+    await code.click()
+    const caretLine = () => editor.evaluate((element) => {
+      const node = element.ownerDocument.getSelection()?.focusNode
+      return (node instanceof Element ? node : node?.parentElement)?.closest('.cm-line')?.textContent
+    })
+    expect(await caretLine()).toContain('const score')
+    await page.keyboard.press('End')
+    expect(await caretLine()).toContain('const score')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.insertText('2')
+    const expected = markdown.replace('进行中', '已完成').replace('score = 1', 'score = 2')
+    await successShot(page, 'solomd')
+    const tab = column.locator('[data-dockkit-tab]').filter({ has: page.getByText('weekly.md', { exact: true }) })
+    await tab.locator('[data-dockkit-tab-close]').click()
+    await expect.poll(() => readFile(path, 'utf8')).toBe(expected)
+    await openPreviewFile(column, filesTab, preview, 'weekly.md')
+    await editor.getByRole('cell', { name: '已完成' }).waitFor()
+    expect(await editor.innerText()).not.toContain('~~~~')
+    expect(await code.innerText()).toContain('score = 2')
+    expect(await preview.locator('[data-textpreview-changed]').count()).toBe(0)
+    await successShot(page, 'solomd-reopened')
+    expect(tripwire.pageErrors).toEqual([])
+  })
+
+  it('moves vertically one visual line at a time through text and both edges of a Markdown grid', async () => {
+    onTestFailed(() => saveFailureShot(page, `screenshots/0908-document-preview/vertical-${process.pid}`))
+    if (await page.getByText('LIGHTHOUSE', { exact: true }).count() === 0) {
+      const settled = scaffold.whenTurnSettled()
+      const input = page.locator('[data-composer-input]').first()
+      await input.fill(PROMPT)
+      await input.press('Enter')
+      await settled
+      await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
+    }
+    const cwd = scaffold.ctx.agents.list()[0]?.session.header.cwd
+    if (cwd === undefined) throw new Error('Session has no workspace cwd')
+    const path = join(cwd, 'vertical.md')
+    const markdown = ['上方正文', '', '| 项目 | 状态 |', '| --- | --- |', '| 甲 | 进行中 |', '| 乙 | 完成 |',
+      '', '下方第一行', '下方第二行', '下方第三行', '',
+      ...Array.from({ length: 4 }, (_, i) => [`| 表${i} |`, '| --- |', `| 行${i} |`, '']).flat(),
+      '连续正文一', '连续正文二', '连续正文三', '', '换行段落'.repeat(65), '', '| 末表 |', '| --- |', '| 尾行 |'].join('\n')
+    await writeFile(path, markdown)
+    const column = page.locator('[data-rightbar-col]')
+    const expand = page.locator('[data-sidebar-right-expand]')
+    if (await expand.isVisible()) await expand.click()
+    const filesTab = column.locator('[data-dockkit-tab]').filter({ has: page.getByText('Files', { exact: true }) })
+    if (await filesTab.count() === 0) await column.locator('[data-sidebar-right-guide-entry="files"]').click()
+    await filesTab.click()
+    await column.locator('[data-files-reload]').click()
+    const preview = column.locator('[data-textpreview-url]')
+    await openPreviewFile(column, filesTab, preview, 'vertical.md')
+    const editor = preview.locator('[data-document-markdown-editor] .cm-editor')
+    const caret = () => editor.evaluate((element) => {
+      const selection = element.ownerDocument.getSelection()
+      const node = selection?.focusNode
+      const target = node instanceof Element ? node : node?.parentElement
+      return target?.closest('th, td, .cm-line')?.textContent
+    })
+    const step = async (key: 'ArrowUp' | 'ArrowDown', expected: string) => {
+      await page.keyboard.press(key)
+      await expect.poll(caret, { message: `${key} should reach "${expected}"` }).toBe(expected)
+      expect(await page.evaluate(() => document.getSelection()?.isCollapsed)).toBe(true)
+    }
+    await editor.getByText('下方第一行', { exact: true }).click()
+    await step('ArrowDown', '下方第二行')
+    await step('ArrowDown', '下方第三行')
+    await step('ArrowUp', '下方第二行')
+    await step('ArrowUp', '下方第一行')
+    await step('ArrowUp', '')
+    await step('ArrowUp', '乙')
+    await step('ArrowUp', '甲')
+    await step('ArrowUp', '项目')
+    await step('ArrowUp', '')
+    await step('ArrowUp', '上方正文')
+    for (const line of ['', '项目', '甲', '乙', '', '下方第一行']) await step('ArrowDown', line)
+    await editor.getByRole('cell', { name: '进行中' }).click()
+    await step('ArrowDown', '完成')
+    await step('ArrowUp', '进行中')
+    // Accumulated vertical margins used to throw off hit testing below several tables.
+    await editor.getByText('连续正文一', { exact: true }).click()
+    await step('ArrowDown', '连续正文二')
+    await step('ArrowDown', '连续正文三')
+    await step('ArrowUp', '连续正文二')
+    await step('ArrowUp', '连续正文一')
+    await step('ArrowUp', '')
+    await step('ArrowUp', '行3')
+    await step('ArrowDown', '')
+    await step('ArrowDown', '连续正文一')
+    const paragraph = editor.locator('.cm-line').filter({ hasText: '换行段落' })
+    await paragraph.click({ position: { x: 10, y: 16 } })
+    const top = () => paragraph.evaluate((element) => {
+      const caret = element.ownerDocument.getSelection()!.getRangeAt(0).cloneRange()
+      const offset = caret.startOffset
+      // A collapsed range at a soft wrap can report the previous line's end.
+      // Measure the next glyph relative to its paragraph, independent of scrolling.
+      caret.setEnd(caret.startContainer, Math.min(offset + 1, caret.startContainer.textContent!.length))
+      return caret.getBoundingClientRect().top - element.getBoundingClientRect().top
+    })
+    const start = await top()
+    await step('ArrowDown', '换行段落'.repeat(65))
+    const lineHeight = await paragraph.evaluate(element => Number.parseFloat(getComputedStyle(element).lineHeight))
+    expect(Math.abs((await top()) - start - lineHeight)).toBeLessThan(2)
+    await step('ArrowUp', '换行段落'.repeat(65))
+    expect(await top()).toBeCloseTo(start, 0)
+    await editor.getByRole('cell', { name: '尾行' }).click()
+    await step('ArrowDown', '尾行')
+    expect(await readFile(path, 'utf8')).toBe(markdown)
+    await step('ArrowUp', '末表')
+    await step('ArrowUp', '')
+    await step('ArrowDown', '末表')
+    await page.keyboard.insertText('追加')
+    await expect.poll(() => readFile(path, 'utf8')).toBe(markdown.replace('末表', '末表追加'))
+    expect(tripwire.pageErrors).toEqual([])
+  })
+
   it('preserves Markdown reading position beyond the first page after automatic and manual refresh', async () => {
     onTestFailed(() => saveFailureShot(page, `screenshots/0908-document-preview/refresh-scroll-${process.pid}`))
     if (await page.getByText('LIGHTHOUSE', { exact: true }).count() === 0) {
@@ -1589,11 +1738,12 @@ else process.exit(1);
     const preview = column.locator('[data-textpreview-url]')
     await openPreviewFile(column, filesTab, preview, 'refresh-scroll.md')
     const body = preview.locator('[data-textpreview-body]')
+    await column.locator('[data-document-edit-toggle]').filter({ hasText: 'Edit' }).click()
+    await page.getByRole('menuitem', { name: 'Reading view', exact: true }).click()
     const heading = body.getByRole('heading', { level: 1 })
     await expect.poll(() => heading.textContent()).toBe('Before refresh')
-    await expect.poll(() => preview.locator('[data-textpreview-more]').isEnabled()).toBe(true)
-    const target = await body.evaluate(node => node.scrollHeight + 100)
-    await scrollForNextPage(body)
+    await expect.poll(() => preview.locator('[data-textpreview-more]').count()).toBe(0)
+    const target = await body.evaluate(node => Math.round(node.scrollHeight * 0.55))
     await expect.poll(() => body.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(target)
     await body.evaluate((node, top) => new Promise<void>((resolve) => {
       node.addEventListener('scroll', () => { resolve() }, { once: true })
@@ -1611,12 +1761,13 @@ else process.exit(1);
     await expect.poll(() => heading.textContent()).toBe('After  refresh')
     await expect.poll(() => body.evaluate((node, top) => Math.abs(node.scrollTop - top), original)).toBeLessThanOrEqual(1)
 
-    const rendered = await heading.elementHandle()
-    await preview.locator('[data-textpreview-tool="reload"]').click()
-    await expect.poll(() => rendered!.evaluate(node => node.isConnected)).toBe(false)
+    // The reading renderer can reuse its DOM when the file is unchanged.
+    const manualRead = vi.spyOn(scaffold.ctx.workspaceFiles, 'readBytes')
+    await column.locator('[data-document-toolbar] [data-textpreview-tool="reload"]').click()
+    await expect.poll(() => manualRead.mock.calls.length).toBeGreaterThan(0)
     await expect.poll(() => heading.textContent()).toBe('After  refresh')
     await expect.poll(() => body.evaluate((node, top) => Math.abs(node.scrollTop - top), original)).toBeLessThanOrEqual(1)
-    await rendered!.dispose()
+    manualRead.mockRestore()
     expect(tripwire.pageErrors).toEqual([])
   })
 })
