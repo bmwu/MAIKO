@@ -76,6 +76,17 @@ describe('StageSupervisor', () => {
 })
 
 describe('parseDevWebArguments', () => {
+  it('keeps pnpm dev:web on native file events unless the caller requests polling', async () => {
+    const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as {
+      scripts: { 'dev:web': string }
+    }
+    const command = manifest.scripts['dev:web']
+    const [runner, script, ...defaults] = command.split(/\s+/)
+    expect([runner, script]).toEqual(['tsx', 'scripts/dev-web.ts'])
+    expect(parseDevWebArguments(defaults).pollInterval).toBeUndefined()
+    expect(parseDevWebArguments([...defaults, '--poll=2000']).pollInterval).toBe(2000)
+  })
+
   it('builds, serves, and watches natively by default', () => {
     expect(parseDevWebArguments([])).toEqual({ skipBuild: false, serve: true, pollInterval: undefined, appArgs: [], isolate: [] })
   })
@@ -223,7 +234,10 @@ it('discovers client-preset packages the shell links, excluding loader-delivered
   }
 })
 
-it('rebuilds a client-plugin bundle after its source changes', async () => {
+it.each([
+  { mode: 'native file events', interval: undefined },
+  { mode: 'explicit polling', interval: 50 },
+])('rebuilds a client-plugin bundle after its source changes using $mode', async ({ interval }) => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-dev-web-watch-'))
   let bundles: TsdownBundle[] = []
   try {
@@ -243,7 +257,7 @@ export default defineConfig({
     const sourcePath = join(root, 'src.ts')
     const bundlePath = join(root, 'lib/client.js')
     await writeFile(sourcePath, 'export const version = "watch-v1"\n')
-    bundles = await watchClientPlugins(root, ['.'], 50)
+    bundles = await watchClientPlugins(root, ['.'], interval)
     expect(await readFile(bundlePath, 'utf8')).toContain('watch-v1')
     expect(await readFile(join(root, 'hook-complete'), 'utf8')).toBe('ready')
 
