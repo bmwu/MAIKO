@@ -1713,6 +1713,56 @@ else process.exit(1);
     expect(tripwire.pageErrors).toEqual([])
   })
 
+  it('keeps Markdown page widths consistent in edit, source and reading views', async () => {
+    onTestFailed(() => saveFailureShot(page, `screenshots/0908-document-preview/layout-${process.pid}`))
+    if (await page.getByText('LIGHTHOUSE', { exact: true }).count() === 0) {
+      const settled = scaffold.whenTurnSettled()
+      const input = page.locator('[data-composer-input]').first()
+      await input.fill(PROMPT)
+      await input.press('Enter')
+      await settled
+      await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
+    }
+    const cwd = scaffold.ctx.agents.list()[0]?.session.header.cwd
+    if (cwd === undefined) throw new Error('Session has no workspace cwd')
+    const path = join(cwd, 'layout.md')
+    const markdown = ['# 周报', '', '本周工作进展。', '', '## 工作安排', '', '- 整理文档', '- 校对数据', '',
+      '| 任务 | 状态 |', '| --- | --- |', '| 项目 | 进行中 |', '', '下周继续。', '', '~~~~ts', 'const score = 1', '~~~~'].join('\n')
+    await writeFile(path, markdown)
+    const column = page.locator('[data-rightbar-col]')
+    const expand = page.locator('[data-sidebar-right-expand]')
+    if (await expand.isVisible()) await expand.click()
+    const filesTab = column.locator('[data-dockkit-tab]').filter({ has: page.getByText('Files', { exact: true }) })
+    if (await filesTab.count() === 0) await column.locator('[data-sidebar-right-guide-entry="files"]').click()
+    await filesTab.click()
+    await column.locator('[data-files-reload]').click()
+    const preview = column.locator('[data-textpreview-url]')
+    await openPreviewFile(column, filesTab, preview, 'layout.md')
+    const original = page.viewportSize()!
+    const choose = async (control: string, label: string) => {
+      await column.locator(control).click()
+      await page.getByRole('menuitem', { name: label, exact: true }).click()
+    }
+    try {
+      await page.setViewportSize({ width: 2300, height: 1050 })
+      await preview.locator('.maiko-lp-table-frame').waitFor()
+      const viewport = preview.locator('[data-textpreview-body]')
+      for (const mode of ['Edit', 'Source', 'Reading view']) {
+        if (mode !== 'Edit') await choose('[data-document-edit-toggle]', mode)
+        const canvas = preview.locator(mode === 'Reading view' ? '[data-document-markdown]' : '.cm-content')
+        for (const [label, cap, ratio] of [['Full width', Infinity, 1], ['Narrow', 720, 0.82], ['Centered', 900, 0.94]] as const) {
+          await choose('[data-markdown-layout-menu]', label)
+          const pane = (await viewport.boundingBox())!
+          const box = (await canvas.boundingBox())!
+          expect(Math.abs(box.width - Math.min(pane.width * ratio, cap))).toBeLessThan(1)
+          expect(Math.abs(box.x + box.width / 2 - pane.x - pane.width / 2)).toBeLessThan(1)
+        }
+      }
+      await choose('[data-document-edit-toggle]', 'Edit')
+    } finally { await page.setViewportSize(original) }
+    expect(await readFile(path, 'utf8')).toBe(markdown)
+  })
+
   it('preserves Markdown reading position beyond the first page after automatic and manual refresh', async () => {
     onTestFailed(() => saveFailureShot(page, `screenshots/0908-document-preview/refresh-scroll-${process.pid}`))
     if (await page.getByText('LIGHTHOUSE', { exact: true }).count() === 0) {

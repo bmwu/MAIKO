@@ -7,24 +7,6 @@
   white-space: normal;
 }
 
-.document[data-markdown-layout='full'] {
-  padding: 24px 32px 48px;
-}
-
-/* Readable line length: the scrollport remains full width while
-   the editable document canvas keeps balanced space on both sides. */
-.document[data-markdown-layout='centered'] {
-  width: min(100%, 900px);
-  margin-inline: auto;
-  padding: 24px 32px 48px;
-}
-
-.document[data-markdown-layout='narrow'] {
-  width: min(100%, 720px);
-  margin-inline: auto;
-  padding: 24px 28px 48px;
-}
-
 /* CodeMirror stays mounted while reading view is open, preserving its document,
    caret, scroll, and undo history across all three modes. */
 .editor {
@@ -44,21 +26,30 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
+  /* CodeMirror's default flex-grow expands even an explicitly narrow canvas. */
+  flex-grow: 0;
   tab-size: 2;
 }
 
-.editor[data-markdown-layout='full'] :global(.cm-content) {
+.editor[data-markdown-layout='full'] :global(.cm-content),
+.document[data-markdown-layout='full'] {
   padding: 24px 32px 48px;
 }
 
-.editor[data-markdown-layout='centered'] :global(.cm-content) {
+/* Readable line length: the scrollport remains full width while
+   the editable document canvas keeps balanced space on both sides. */
+.editor[data-markdown-layout='centered'] :global(.cm-content),
+.document[data-markdown-layout='centered'] {
   width: min(100%, 900px);
+  max-width: max(94%, 360px);
   margin-inline: auto;
   padding: 24px 32px 48px;
 }
 
-.editor[data-markdown-layout='narrow'] :global(.cm-content) {
+.editor[data-markdown-layout='narrow'] :global(.cm-content),
+.document[data-markdown-layout='narrow'] {
   width: min(100%, 720px);
+  max-width: max(82%, 360px);
   margin-inline: auto;
   padding: 24px 28px 48px;
 }
