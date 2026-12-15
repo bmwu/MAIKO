@@ -69,11 +69,23 @@ function makeLink(doc: string, from: number, to: number): FormatEdit {
   return { from: s, to: e, insert, selFrom: urlAt, selTo: urlAt + 3 }
 }
 
+/**
+ * Check whether the selection can show the formatting toolbar.
+ * @param selected - Selected document text.
+ * @returns Whether any non-whitespace characters are selected.
+ */
 export function isBubbleSelection(selected: string): boolean {
   return selected.length > 0 && selected.trim().length > 0
 }
 
-/** Inline operations offered on a non-empty selection. */
+/**
+ * Inline operations offered on a non-empty selection.
+ * @param doc - Text containing the selection.
+ * @param from - Inclusive start offset.
+ * @param to - Exclusive end offset.
+ * @param kind - Inline format to apply or toggle.
+ * @returns Replacement span, insertion and resulting selection.
+ */
 export function formatSelection(doc: string, from: number, to: number,
   kind: 'bold' | 'italic' | 'inline' | 'strike' | 'link'): FormatEdit {
   if (kind === 'link') return makeLink(doc, from, to)

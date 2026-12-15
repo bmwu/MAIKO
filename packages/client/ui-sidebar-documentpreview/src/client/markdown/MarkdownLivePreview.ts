@@ -2,11 +2,12 @@
 import type { MarkdownPreviewKey } from './locales.ts'
 import { liveTables } from './live-tables.ts'
 import { syntaxTree } from '@codemirror/language'
-import { EditorState, StateField, type Range } from '@codemirror/state'
+import { EditorState, StateField, type Range, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
 import type { DecorationSet, ViewUpdate } from '@codemirror/view'
 import type { SyntaxNode, SyntaxNodeRef } from '@lezer/common'
 
+/** Localization and workspace image callbacks for live Markdown. */
 export interface MarkdownLivePreviewOptions {
   readonly t: (key: MarkdownPreviewKey) => string
   /** Preview the original without moving the editor selection. */
@@ -276,8 +277,12 @@ const fenceCaret = EditorState.transactionFilter.of((tr) => {
   return anchor === pos ? tr : [tr, { selection: { anchor }, sequential: true }]
 })
 
-/** Build a Live Preview extension over the same document and history state. */
-export function markdownLivePreview(options: MarkdownLivePreviewOptions) {
+/**
+ * Build a Live Preview extension over the same document and history state.
+ * @param options - Localized labels and image handlers.
+ * @returns CodeMirror decorations, pointer handling and table navigation.
+ */
+export function markdownLivePreview(options: MarkdownLivePreviewOptions): Extension {
   const plugin = ViewPlugin.fromClass(class {
     decorations: DecorationSet
     private tree

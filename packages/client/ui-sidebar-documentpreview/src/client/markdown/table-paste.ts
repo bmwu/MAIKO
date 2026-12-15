@@ -82,6 +82,9 @@ function parseCellAlign(attrs: string): ColumnAlign {
 
 /**
  * Format a 2D array of cell strings into a GFM Markdown table.
+ * @param rows - Clipboard rows, starting with the header.
+ * @param aligns - Optional alignment per column.
+ * @returns GFM table or null for empty content or a single cell.
  */
 export function formatMarkdownTable(
   rows: string[][],
@@ -127,6 +130,8 @@ export function formatMarkdownTable(
 /**
  * Extract the first `<table>` from clipboard HTML and convert it to a GFM
  * Markdown table, or return `null` if no meaningful table is present.
+ * @param html - HTML clipboard content.
+ * @returns Markdown for the HTML table or null when conversion fails.
  */
 export function htmlTableToMarkdown(html: string): string | null {
   if (!html || !/<table[\s>]/i.test(html)) return null
@@ -195,6 +200,8 @@ export function htmlTableToMarkdown(html: string): string | null {
 /**
  * Convert tab-separated plain text (TSV) into a GFM Markdown table when it
  * clearly represents a multi-row, multi-column spreadsheet selection.
+ * @param plainText - Plain text clipboard content.
+ * @returns Markdown for tab-separated cells or null for ordinary text.
  */
 export function tsvToMarkdown(plainText: string): string | null {
   if (!plainText || !plainText.includes('\t')) return null
@@ -228,6 +235,8 @@ export function tsvToMarkdown(plainText: string): string | null {
  * the `<table>`. A table embedded in a larger document (an Outlook / Word /
  * web-page selection with paragraphs, headings, lists) must be left to the
  * general HTML-to-Markdown converter so the surrounding content is not dropped.
+ * @param html - HTML clipboard content.
+ * @returns Whether the clipboard contains a table without surrounding prose.
  */
 export function isTableOnlyHtml(html: string): boolean {
   const withoutTable = html
@@ -239,6 +248,12 @@ export function isTableOnlyHtml(html: string): boolean {
   return text.replace(/[\s ]+/g, '').length === 0
 }
 
+/**
+ * Prefer an isolated HTML table and fall back to tab-separated text.
+ * @param html - HTML clipboard content.
+ * @param plainText - Plain text clipboard content.
+ * @returns Converted table or null to leave the paste to the editor.
+ */
 export function clipboardTableToMarkdown(
   html: string | null | undefined,
   plainText: string | null | undefined,

@@ -1,13 +1,18 @@
 /** Adapted from SoloMD 55e996f (MIT). See LICENSE.SoloMD. */
 export type TableAlign = 'left' | 'center' | 'right' | null
 
+/** Header, per-column alignment and body rows of a Markdown table. */
 export interface TableModel {
   header: string[]
   aligns: TableAlign[]
   rows: string[][]
 }
 
-/** `|---|:--:|` and friends. */
+/**
+ * `|---|:--:|` and friends.
+ * @param line - One Markdown table line.
+ * @returns Whether the line separates the header from the body.
+ */
 export function isDelimiterRow(line: string): boolean {
   const t = line.replace(/^\s*(?:>\s*)*/, '').trim()
   if (!t.includes('-') || !t.includes('|')) return false
@@ -27,6 +32,8 @@ export function isDelimiterRow(line: string): boolean {
  *
  * `\|` is an escaped pipe inside a cell, not a separator — splitting on it
  * would shift every cell after it by one column.
+ * @param line - One Markdown table line.
+ * @returns Cell text with escaped pipes restored.
  */
 export function splitRow(line: string): string[] {
   let s = line.trim()
@@ -62,7 +69,11 @@ function alignOf(cell: string): TableAlign {
   return null
 }
 
-/** Parse the source range identified by the Markdown grammar. */
+/**
+ * Parse the source range identified by the Markdown grammar.
+ * @param text - Source of one Markdown table.
+ * @returns Parsed cells and alignments, or null for an invalid table.
+ */
 export function parseTable(text: string): TableModel | null {
   const lines = text.split('\n').filter((l, i, arr) => !(i === arr.length - 1 && l.trim() === ''))
   const [first, second] = lines
@@ -84,7 +95,11 @@ export function parseTable(text: string): TableModel | null {
   return { header: paddedHeader.slice(0, width), aligns, rows }
 }
 
-/** Printable width, counting CJK / full-width characters as two columns. */
+/**
+ * Printable width, counting CJK / full-width characters as two columns.
+ * @param s - Cell text to measure.
+ * @returns Estimated display columns used for source padding.
+ */
 export function displayWidth(s: string): number {
   let w = 0
   for (const ch of s) {
@@ -126,7 +141,11 @@ function delimiterCell(width: number, align: TableAlign): string {
   return '-'.repeat(inner)
 }
 
-/** Render the model back to Markdown, columns padded to a common width. */
+/**
+ * Render the model back to Markdown, columns padded to a common width.
+ * @param t - Table to format.
+ * @returns Markdown rows padded to the computed column widths.
+ */
 export function serializeTable(t: TableModel): string {
   const cols = t.header.length
   const cells = [t.header, ...t.rows].map(row =>
@@ -149,12 +168,24 @@ export function serializeTable(t: TableModel): string {
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
 
+/**
+ * Insert a blank body row.
+ * @param t - Original table.
+ * @param at - Insertion index clamped to the body bounds.
+ * @returns Table with the additional row.
+ */
 export function insertRow(t: TableModel, at: number): TableModel {
   const rows = [...t.rows]
   rows.splice(clamp(at, 0, rows.length), 0, new Array<string>(t.header.length).fill(''))
   return { ...t, rows }
 }
 
+/**
+ * Delete one body row.
+ * @param t - Original table.
+ * @param at - Zero-based body row index.
+ * @returns Updated table, or the original for an invalid index.
+ */
 export function deleteRow(t: TableModel, at: number): TableModel {
   if (at < 0 || at >= t.rows.length) return t
   const rows = [...t.rows]
@@ -162,6 +193,13 @@ export function deleteRow(t: TableModel, at: number): TableModel {
   return { ...t, rows }
 }
 
+/**
+ * Reorder one body row.
+ * @param t - Original table.
+ * @param from - Source body row.
+ * @param to - Destination body row.
+ * @returns Table after moving the row.
+ */
 export function moveRow(t: TableModel, from: number, to: number): TableModel {
   if (from < 0 || from >= t.rows.length) return t
   const rows = [...t.rows]
@@ -170,6 +208,12 @@ export function moveRow(t: TableModel, from: number, to: number): TableModel {
   return { ...t, rows }
 }
 
+/**
+ * Add an empty column to the header and body.
+ * @param t - Original table.
+ * @param at - Column insertion index.
+ * @returns Table with the additional column.
+ */
 export function insertColumn(t: TableModel, at: number): TableModel {
   const idx = clamp(at, 0, t.header.length)
   const header = [...t.header]
@@ -184,8 +228,13 @@ export function insertColumn(t: TableModel, at: number): TableModel {
   return { header, aligns, rows }
 }
 
-/** Deleting the last column would leave a table with no columns, which is not
- *  a table; the caller should be offering "delete the table" instead. */
+/**
+ * Deleting the last column would leave a table with no columns, which is not
+ *  a table; the caller should be offering "delete the table" instead.
+ * @param t - Original table.
+ * @param at - Zero-based column index.
+ * @returns Table with the selected column removed when allowed.
+ */
 export function deleteColumn(t: TableModel, at: number): TableModel {
   if (t.header.length <= 1 || at < 0 || at >= t.header.length) return t
   const header = [...t.header]
@@ -200,6 +249,13 @@ export function deleteColumn(t: TableModel, at: number): TableModel {
   return { header, aligns, rows }
 }
 
+/**
+ * Move a column together with its alignment and cells.
+ * @param t - Original table.
+ * @param from - Source column.
+ * @param to - Destination column.
+ * @returns Reordered table.
+ */
 export function moveColumn(t: TableModel, from: number, to: number): TableModel {
   if (from < 0 || from >= t.header.length) return t
   const target = clamp(to, 0, t.header.length - 1)
@@ -216,6 +272,13 @@ export function moveColumn(t: TableModel, from: number, to: number): TableModel 
   }
 }
 
+/**
+ * Change the alignment of one column.
+ * @param t - Original table.
+ * @param col - Zero-based column index.
+ * @param align - Column alignment, or null to clear it.
+ * @returns Table with the requested alignment.
+ */
 export function setAlign(t: TableModel, col: number, align: TableAlign): TableModel {
   if (col < 0 || col >= t.aligns.length) return t
   const aligns = [...t.aligns]
@@ -233,6 +296,10 @@ export function setAlign(t: TableModel, col: number, align: TableAlign): TableMo
  * throwing there would take down the whole dialog. Returns the same model
  * when nothing actually changed, so a no-op leaves the #390 dirty baseline
  * alone.
+ * @param t - Original table.
+ * @param cols - Column indexes to update.
+ * @param align - Column alignment, or null to clear it.
+ * @returns Updated table, or the same object when alignment is unchanged.
  */
 export function setAlignMany(
   t: TableModel,
@@ -249,6 +316,14 @@ export function setAlignMany(
   return changed ? { ...t, aligns } : t
 }
 
+/**
+ * Replace one cell, flattening embedded line breaks.
+ * @param t - Original table.
+ * @param row - Body row index, or -1 for the header.
+ * @param col - Zero-based column index.
+ * @param value - Replacement cell text.
+ * @returns Updated table or the original for an invalid cell.
+ */
 export function setCell(t: TableModel, row: number, col: number, value: string): TableModel {
   if (col < 0 || col >= t.header.length) return t
   // Newlines would end the row and split the table in half.
@@ -263,7 +338,12 @@ export function setCell(t: TableModel, row: number, col: number, value: string):
   return { ...t, rows }
 }
 
-/** An empty 2×3 table, for "insert table". */
+/**
+ * An empty 2×3 table, for "insert table".
+ * @param cols - Requested number of columns.
+ * @param bodyRows - Requested number of rows below the header.
+ * @returns New table with editable cells.
+ */
 export function emptyTable(cols = 3, bodyRows = 2): TableModel {
   return {
     header: new Array<string>(cols).fill(''),
@@ -272,6 +352,7 @@ export function emptyTable(cols = 3, bodyRows = 2): TableModel {
   }
 }
 
+/** Row, column and alignment commands available on the table toolbar. */
 export type TableAction =
   | 'row-above'
   | 'row-below'
@@ -295,8 +376,15 @@ function bodyRow(row: number, model: TableModel): number {
   return row < 0 ? Math.max(0, first) : Math.min(row, Math.max(0, model.rows.length - 1))
 }
 
-/** Apply one toolbar action. Returns the model unchanged when the action is
- *  not available on this cell (see `tableActionEnabled`). */
+/**
+ * Apply one toolbar action. Returns the model unchanged when the action is
+ *  not available on this cell (see `tableActionEnabled`).
+ * @param model - Original table.
+ * @param action - Toolbar operation.
+ * @param row - Body row index, or -1 for the header.
+ * @param col - Zero-based column index.
+ * @returns Result of applying the command at the active cell.
+ */
 export function applyTableAction(
   model: TableModel,
   action: TableAction,
@@ -344,6 +432,14 @@ export function applyTableAction(
   }
 }
 
+/**
+ * Check whether a toolbar command is available at the current cell.
+ * @param model - Original table.
+ * @param action - Toolbar operation.
+ * @param row - Body row index, or -1 for the header.
+ * @param col - Zero-based column index.
+ * @returns Whether the command can run.
+ */
 export function tableActionEnabled(
   model: TableModel,
   action: TableAction,
@@ -378,8 +474,14 @@ export function tableActionEnabled(
   }
 }
 
-/** The body row the caret belongs to after `action`, so typing continues in
- *  the row the user just made instead of wherever mapping happened to land. */
+/**
+ * The body row the caret belongs to after `action`, so typing continues in
+ *  the row the user just made instead of wherever mapping happened to land.
+ * @param action - Toolbar operation.
+ * @param row - Body row index, or -1 for the header.
+ * @param model - Table after the operation.
+ * @returns Row to focus after the action.
+ */
 export function rowAfterAction(action: TableAction, row: number, model: TableModel): number {
   const at = bodyRow(row, model)
   switch (action) {
@@ -398,8 +500,14 @@ export function rowAfterAction(action: TableAction, row: number, model: TableMod
   }
 }
 
-/** The column the caret belongs to after `action` (e.g. moves into a newly
- *  inserted column or follows a moved column). */
+/**
+ * The column the caret belongs to after `action` (e.g. moves into a newly
+ *  inserted column or follows a moved column).
+ * @param action - Toolbar operation.
+ * @param col - Zero-based column index.
+ * @param model - Table after the operation.
+ * @returns Column to focus after the action.
+ */
 export function colAfterAction(action: TableAction, col: number, model: TableModel): number {
   const maxCol = Math.max(0, model.header.length - 1)
   switch (action) {
@@ -418,6 +526,14 @@ export function colAfterAction(action: TableAction, col: number, model: TableMod
 
 
 const HEADER_ROW = -1
+/**
+ * Move between cells in row-major order, wrapping at row boundaries.
+ * @param model - Original table.
+ * @param row - Body row index, or -1 for the header.
+ * @param col - Zero-based column index.
+ * @param delta - Step direction, 1 forward or -1 backward.
+ * @returns Next cell or null when leaving the grid.
+ */
 export function stepCell(
   model: TableModel,
   row: number,
@@ -437,6 +553,11 @@ export function stepCell(
  * Where ArrowUp / ArrowDown / Enter / Shift+Enter land within the same column.
  * Header row is -1, body rows are 0..rows.length-1. Returns null when stepping
  * above the header or below the last body row.
+ * @param model - Original table.
+ * @param row - Body row index, or -1 for the header.
+ * @param col - Zero-based column index.
+ * @param delta - Step direction, 1 forward or -1 backward.
+ * @returns Adjacent cell in the same column or null outside the grid.
  */
 export function stepCellVertical(
   model: TableModel,

@@ -3,6 +3,7 @@ import type { PaneId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { DEFAULT_NAVIGATOR_WIDTH, type FilesState } from './store.ts'
 
+/** Storage key prefix for per-session file navigator preferences. */
 export const FILES_VIEW_PREFERENCES_KEY = 'dsh.sidebar-files.view.v1'
 
 interface PanePreference {
@@ -10,6 +11,7 @@ interface PanePreference {
   readonly width: number
 }
 
+/** Navigator visibility and width indexed by pane. */
 export interface FilesViewPreferences {
   readonly byPane: Readonly<Record<string, PanePreference>>
 }
@@ -24,6 +26,11 @@ function validPanePreference(value: unknown): value is PanePreference {
   return !('open' in value) || value.open === undefined || typeof value.open === 'boolean'
 }
 
+/**
+ * Load the stored navigator sizes and visibility for a session.
+ * @param sessionId - Session owning the file panes.
+ * @returns Validated pane preferences or undefined when missing or unreadable.
+ */
 export function readFilesViewPreferences(sessionId: SessionId): FilesViewPreferences | undefined {
   if (typeof localStorage === 'undefined') return undefined
   try {
@@ -40,6 +47,11 @@ export function readFilesViewPreferences(sessionId: SessionId): FilesViewPrefere
   }
 }
 
+/**
+ * Restore pane layout with empty tree and search state.
+ * @param state - File view state to populate.
+ * @param preferences - Validated pane settings.
+ */
 export function restoreFilesViewPreferences(state: FilesState, preferences: FilesViewPreferences): void {
   for (const [id, preference] of Object.entries(preferences.byPane)) {
     state.byPane[id as PaneId] = {
@@ -60,12 +72,21 @@ function viewPreferences(state: FilesState): FilesViewPreferences {
   return { byPane: Object.fromEntries(entries) as Record<string, PanePreference> }
 }
 
+/**
+ * Persist navigator layout for panes with explicit preferences.
+ * @param sessionId - Session owning the file panes.
+ * @param state - Current file navigator state.
+ */
 export function writeFilesViewPreferences(sessionId: SessionId, state: FilesState): void {
   if (typeof localStorage === 'undefined') return
   try { localStorage.setItem(keyOf(sessionId), JSON.stringify(viewPreferences(state))) }
   catch (error) { console.error('File tree preference persistence failed:', error) }
 }
 
+/**
+ * Remove stored file navigator settings for one session.
+ * @param sessionId - Session owning the file panes.
+ */
 export function clearFilesViewPreferences(sessionId: SessionId): void {
   if (typeof localStorage === 'undefined') return
   try { localStorage.removeItem(keyOf(sessionId)) }

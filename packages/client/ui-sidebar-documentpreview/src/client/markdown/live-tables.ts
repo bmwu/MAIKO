@@ -3,7 +3,7 @@ import type { SyntaxNode } from '@lezer/common'
 import { GFM, parser } from '@lezer/markdown'
 import { formatSelection } from './format-selection.ts'
 import { syntaxTree } from '@codemirror/language'
-import { Prec, StateField, type EditorState, type Range } from '@codemirror/state'
+import { Prec, StateField, type EditorState, type Range, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, keymap, WidgetType, type DecorationSet } from '@codemirror/view'
 import type { MarkdownPreviewKey } from './locales.ts'
 import {
@@ -36,8 +36,12 @@ function spans(line: string) {
   })
 }
 
-/** Unrepresentable or irregular rows remain accessible in source mode. */
-export function editableTable(source: string) {
+/**
+ * Unrepresentable or irregular rows remain accessible in source mode.
+ * @param source - Markdown source of one grid.
+ * @returns Editable table or null for a grid that must remain in source form.
+ */
+export function editableTable(source: string): TableModel | null {
   const lines = source.split('\n')
   const model = parseTable(source)
   if (!model || lines.some(line => /^\s*>/.test(line) || spans(line).length !== model.header.length
@@ -45,8 +49,14 @@ export function editableTable(source: string) {
   return model
 }
 
-/** Make a minimal edit and validate it against the original row before dispatch. */
-export function cellChange(line: string, col: number, value: string) {
+/**
+ * Make a minimal edit and validate it against the original row before dispatch.
+ * @param line - Original table row.
+ * @param col - Zero-based column index.
+ * @param value - Edited cell text.
+ * @returns Line-relative replacement, or undefined for an unchanged or invalid edit.
+ */
+export function cellChange(line: string, col: number, value: string): { from: number; to: number; insert: string } | undefined {
   const span = spans(line)[col]
   if (!span) return
   const insert = value.replace(/[\n\r]+/g, ' ').trim().replaceAll('|', '\\|')
@@ -83,8 +93,12 @@ function tableParts(source: string) {
   return parts
 }
 
-/** Insert display-only breaks in the reading renderer. Never change the saved document. */
-export function separateReadingTables(markdown: string) {
+/**
+ * Insert display-only breaks in the reading renderer. Never change the saved document.
+ * @param markdown - Unmodified document text.
+ * @returns Reading copy with table boundaries separated.
+ */
+export function separateReadingTables(markdown: string): string {
   if (!markdown.includes('|')) return markdown
   const text = markdown.replace(/\r\n?/g, '\n')
   let result = ''
@@ -383,8 +397,12 @@ class GridWidget extends WidgetType {
   }
 }
 
-/** A direct decoration field allows multiline widgets without folding hidden rows. */
-export function liveTables(t: Label) {
+/**
+ * A direct decoration field allows multiline widgets without folding hidden rows.
+ * @param t - Translate editor controls for the current locale.
+ * @returns CodeMirror table widgets and arrow-key bindings.
+ */
+export function liveTables(t: Label): Extension {
   function build(state: EditorState) {
     const ranges: Range<Decoration>[] = []
     syntaxTree(state).iterate({ enter(node) {

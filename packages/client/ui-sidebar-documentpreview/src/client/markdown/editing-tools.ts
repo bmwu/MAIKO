@@ -1,7 +1,7 @@
 /** SoloMD inline commands and clipboard conversion bound to a single editor. */
 import { syntaxTree } from '@codemirror/language'
 import { EditorView, showTooltip } from '@codemirror/view'
-import type { EditorState } from '@codemirror/state'
+import type { EditorState, Extension } from '@codemirror/state'
 import { formatSelection, isBubbleSelection } from './format-selection.ts'
 import type { MarkdownPreviewKey } from './locales.ts'
 import { emptyTable, serializeTable } from './table-model.ts'
@@ -29,8 +29,12 @@ function insertTable(view: EditorView, table: string) {
   view.focus()
 }
 
-/** Attach the selection bar and table insertion to visual editing only. */
-export function editingTools(t: (key: MarkdownPreviewKey) => string) {
+/**
+ * Attach the selection bar and table insertion to visual editing only.
+ * @param t - Translate editor controls for the current locale.
+ * @returns CodeMirror commands, tooltips and clipboard handling for visual editing.
+ */
+export function editingTools(t: (key: MarkdownPreviewKey) => string): Extension {
   const commands = [['bold', 'B'], ['italic', 'I'], ['strike', 'S̶'], ['inline', '<>'], ['link', '↗']] as const
   return [
     EditorView.domEventHandlers({

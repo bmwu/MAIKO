@@ -146,6 +146,7 @@ export type DocumentGuards = Map<SessionId, Map<TabId, () => Promise<boolean> | 
  * @param readAll - complete-byte workspace Remote read.
  * @param write - guarded complete-text replacement.
  * @param resources - shared metadata sources for the document and its dependencies.
+ * @param guards - pending write checks indexed by session and tab for explicit close.
  * @returns the Slot `inject` factory: bound actions in, face out. The slot's session id is unused because the address carries its own.
  */
 export function textFace(
