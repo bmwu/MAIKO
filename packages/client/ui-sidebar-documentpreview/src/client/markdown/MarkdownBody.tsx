@@ -1,7 +1,7 @@
 /** One retained Markdown renderer over the document owner's accumulated text. */
 import { lazy, Suspense, useEffect, useMemo } from 'react'
 import type { ReactNode } from 'react'
-import { MarkdownText, type MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { MarkdownDelegateProvider, MarkdownText, type FileDragActions, type MarkdownLabels, useMarkdownDelegate } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DocumentPreviewProps } from '../document/contract.ts'
 import { splitFrontmatter } from './frontmatter.ts'
@@ -25,6 +25,7 @@ const FrontmatterFields = lazy(() => import('./frontmatter-fields.tsx').then(
 
 /** Standard document inputs and this implementation's locale. */
 export type MarkdownBodyProps = DocumentPreviewProps & PropsLocale<'documentMarkdown'> & PropsStore<MarkdownStore>
+  & { readonly fileDrag: FileDragActions }
 
 /**
  * Render one accumulated document; EOF completes the primitive's full parse.
@@ -33,7 +34,9 @@ export type MarkdownBodyProps = DocumentPreviewProps & PropsLocale<'documentMark
  * @param props - owner-loaded contents and localized primitive labels.
  * @returns Markdown content, or nothing for a non-text delivery.
  */
-export function MarkdownBody({ content, editor, resourceAddress, scrollportRef, useResource, useStore, t }: MarkdownBodyProps): ReactNode {
+export function MarkdownBody({
+  content, editor, fileDrag, resourceAddress, scrollportRef, useResource, useStore, t,
+}: MarkdownBodyProps): ReactNode {
   useEffect(() => {
     if (content.kind === 'text' && editor?.phase === 'idle') editor.begin()
   }, [content.kind, editor])
@@ -42,6 +45,16 @@ export function MarkdownBody({ content, editor, resourceAddress, scrollportRef, 
   const pathImages = useMemo(() => ({
     resolve: (value: string) => markdownImageUrl(document.baseURI, absolutePath, value),
   }), [absolutePath])
+  const delegate = useMarkdownDelegate()
+  const fileImages = useMemo(() => ({
+    fileDrag,
+    // The delegate receives a decoded path. Re-encode before resolving it relative to this document.
+    resolve: (path: string) => pathImages.resolve(encodeURIComponent(path)),
+    labels: {
+      open: t('image.open'), loading: t('image.loading'), failed: t('image.failed'),
+      dialog: t('image.dialog'), close: t('image.close'),
+    },
+  }), [fileDrag, pathImages, t])
   const copyLabel = t('code.copy')
   const copiedLabel = t('code.copied')
   const footnotes = t('footnotes')
@@ -75,7 +88,9 @@ export function MarkdownBody({ content, editor, resourceAddress, scrollportRef, 
       {!editing && (
         <div className={css.document} data-document-markdown data-markdown-layout={layout}>
           {split === undefined ? null : <FrontmatterBox source={split.source} />}
-          <MarkdownText text={split?.body ?? text} streaming={!content.eof} labels={labels} pathImages={pathImages} />
+          <MarkdownDelegateProvider {...delegate} fileImages={fileImages}>
+            <MarkdownText text={split?.body ?? text} streaming={!content.eof} labels={labels} pathImages={pathImages} />
+          </MarkdownDelegateProvider>
         </div>
       )}
     </>

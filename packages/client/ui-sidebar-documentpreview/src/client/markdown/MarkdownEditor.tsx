@@ -1,5 +1,6 @@
 /** SoloMD-style Markdown editor backed by one retained CodeMirror state. */
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { ImageLightbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode, RefCallback } from 'react'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { javascriptLanguage, typescriptLanguage } from '@codemirror/lang-javascript'
@@ -99,7 +100,9 @@ export function MarkdownEditor({
   const initialValue = useRef(value)
   const profile = useRef(new Compartment())
   const sourceMode = useRef(source)
-  const visual = useMemo(() => [markdownLivePreview({ resolveImageSrc, t }), editingTools(t)], [resolveImageSrc, t])
+  const [image, openImage] = useState<{ src: string; alt: string }>()
+  const closeImage = useCallback(() => { openImage(undefined) }, [])
+  const visual = useMemo(() => [markdownLivePreview({ resolveImageSrc, t, openImage }), editingTools(t)], [resolveImageSrc, t])
   const changeOwner = useRef(onChange)
   const scrollOwner = useRef(scrollportRef)
   changeOwner.current = onChange
@@ -187,5 +190,8 @@ export function MarkdownEditor({
     current.focus()
   }, [active])
 
-  return <div ref={host} className={css.editorHost} data-markdown-codemirror />
+  return <>
+    <div ref={host} className={css.editorHost} data-markdown-codemirror />
+    {image && <ImageLightbox {...image} labels={{ dialog: t('image.dialog'), close: t('image.close') }} onClose={closeImage} />}
+  </>
 }

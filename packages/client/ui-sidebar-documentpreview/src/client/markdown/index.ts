@@ -29,7 +29,10 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register('documentMarkdown', { zh, en, ja, es, fr, de, ru, pt }), 'document-markdown: dictionaries')
   ctx.effect(() => ctx.documentPreviews.register(markdownDefinition(() => t('viewer.label'))), 'document-markdown: metadata')
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register(
-    { name: 'sidebar.right.tab.document', key: MARKDOWN_BODY_ID, locale: 'documentMarkdown', store }, MarkdownBody,
+    {
+      name: 'sidebar.right.tab.document', key: MARKDOWN_BODY_ID, locale: 'documentMarkdown', store,
+      inject: () => ({ fileDrag: ctx.fileDrag.actions }),
+    }, MarkdownBody,
   )), 'document-markdown: body')
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document.action', () => ctx.slots.register(
     { name: 'sidebar.right.tab.document.action', key: MARKDOWN_BODY_ID, locale: 'documentMarkdown', store },

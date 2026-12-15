@@ -9,6 +9,8 @@ import type { SyntaxNode, SyntaxNodeRef } from '@lezer/common'
 
 export interface MarkdownLivePreviewOptions {
   readonly t: (key: MarkdownPreviewKey) => string
+  /** Preview the original without moving the editor selection. */
+  readonly openImage: (image: { src: string; alt: string }) => void
   /** Resolve a Markdown image URL under the same authenticated policy as reading view. */
   readonly resolveImageSrc: (value: string) => string | undefined
 }
@@ -111,27 +113,68 @@ class FrontmatterWidget extends EditableWidget {
   }
 }
 
+/** SoloMD 55e996f, app/src/lib/md-image-url.ts (#506, MIT). */
+function unescapeMarkdownUrl(raw: string): string {
+  let out = raw.replace(/&amp;/gi, '&')
+  if (/^https?:\/\//i.test(out)) {
+    out = out.replace(/\\([!#$%&'()*+,/:;=?@[\]_~-])/g, '$1')
+  } else {
+    out = out.replace(/\\([()[\]])/g, '$1')
+  }
+  return out
+}
+
+function normalizeRefLabel(label: string): string {
+  return label.trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+/** Use the existing GFM tree to skip fenced and inline code, and resolve
+ * references after the image as well as before it. First definition wins. */
+function imageReferences(state: EditorState) {
+  const refs = new Map<string, string>()
+  syntaxTree(state).iterate({ enter(node) {
+    if (node.name !== 'LinkReference') return
+    const label = node.node.getChild('LinkLabel') as SyntaxNode
+    const url = node.node.getChild('URL') as SyntaxNode
+    const key = normalizeRefLabel(state.sliceDoc(label.from + 1, label.to - 1))
+    if (!refs.has(key)) refs.set(key, state.sliceDoc(url.from, url.to))
+  } })
+  return refs
+}
+
 class ImageWidget extends EditableWidget {
   constructor(
     from: number, to: number, private readonly alt: string, private readonly src: string,
+    private readonly label: string, private readonly open: MarkdownLivePreviewOptions['openImage'],
   ) { super(from, to) }
 
   override eq(other: ImageWidget): boolean {
-    return other.from === this.from && other.to === this.to && other.alt === this.alt && other.src === this.src
+    return other.from === this.from && other.to === this.to && other.alt === this.alt
+      && other.src === this.src && other.label === this.label
   }
 
   override toDOM(view: EditorView): HTMLElement {
     const frame = document.createElement('span')
     frame.className = 'maiko-lp-image'
     frame.dataset.markdownLiveWidget = 'image'
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.title = this.label
+    button.setAttribute('aria-label', this.alt ? `${this.label}: ${this.alt}` : this.label)
+    button.onmousedown = (event) => { event.stopPropagation() }
+    button.onclick = () => { this.open({ src: this.src, alt: this.alt }) }
     const image = document.createElement('img')
+    image.referrerPolicy = 'no-referrer'
     image.alt = this.alt
+    image.loading = 'lazy'
+    image.draggable = false
     image.src = this.src
     image.addEventListener('error', () => {
       frame.textContent = this.alt === '' ? this.src : this.alt
       frame.classList.add('maiko-lp-image-failed')
     }, { once: true })
-    frame.append(image)
+    button.append(image)
+    frame.append(button)
     return this.bind(frame, view)
   }
 }
@@ -256,6 +299,7 @@ export function markdownLivePreview(options: MarkdownLivePreviewOptions) {
     private build(view: EditorView): DecorationSet {
       const state = view.state
       const output: Range<Decoration>[] = []
+      let references: Map<string, string> | undefined
       const frontmatter = frontmatterRange(state)
       const frontmatterHidden = frontmatter !== undefined && !caretTouches(state, frontmatter.from, frontmatter.to)
       if (frontmatterHidden) {
@@ -349,16 +393,20 @@ export function markdownLivePreview(options: MarkdownLivePreviewOptions) {
           } else if (node.name === 'Table') {
             return false
           } else if (node.name === 'Image') {
-            if (!caretTouches(state, node.from, node.to)) {
-              const source = state.sliceDoc(node.from, node.to)
-              const matched = /^!\[([^\]]*)\]\((\S+?)(?:\s+["'][^"']*["'])?\)$/.exec(source)
-              if (matched !== null) {
-                const alt = matched[1] as string
-                const authoredSrc = matched[2] as string
+            if (!caretTouches(state, node.from + 1, node.to - 1)) {
+              const marks = node.node.getChildren('LinkMark')
+              const alt = state.sliceDoc(node.from + 2, (marks[1] as SyntaxNode).from)
+              const url = node.node.getChild('URL')
+              const label = node.node.getChild('LinkLabel')
+              const ref = label ? state.sliceDoc(label.from + 1, label.to - 1) : ''
+              const raw = url ? state.sliceDoc(url.from, url.to)
+                : (references ??= imageReferences(state)).get(normalizeRefLabel(ref || alt))
+              if (raw !== undefined) {
+                const authoredSrc = unescapeMarkdownUrl(raw.replace(/^<(.*)>$/, '$1'))
                 const src = options.resolveImageSrc(authoredSrc)
                 if (src === undefined) return false
                 output.push(Decoration.replace({
-                  widget: new ImageWidget(node.from, node.to, alt, src),
+                  widget: new ImageWidget(node.from, node.to, alt, src, options.t('image.open'), options.openImage),
                 }).range(node.from, node.to))
                 return false
               }
@@ -480,6 +528,9 @@ const livePreviewTheme = EditorView.theme({
   '.maiko-lp-properties dt': { color: 'var(--dsw-alias-label-secondary)' },
   '.maiko-lp-properties dd': { margin: '0' },
   '.maiko-lp-image': { display: 'inline-block', maxWidth: '100%', verticalAlign: 'middle' },
-  '.maiko-lp-image img': { display: 'block', maxWidth: '100%', maxHeight: '520px', borderRadius: '6px' },
+  '.maiko-lp-image button': {
+    display: 'block', maxWidth: '100%', padding: '0', border: 'none', background: 'transparent', cursor: 'zoom-in',
+  },
+  '.maiko-lp-image img': { display: 'block', maxWidth: 'min(100%, 640px)', maxHeight: '360px', borderRadius: 'var(--dsw-radius-md)' },
   '.maiko-lp-image-failed': { color: 'var(--dsw-alias-label-tertiary)' },
 })

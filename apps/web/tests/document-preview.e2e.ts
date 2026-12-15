@@ -1717,8 +1717,7 @@ else process.exit(1);
     expect(tripwire.pageErrors).toEqual([])
   })
 
-  it('keeps Markdown page widths consistent across modes and aligns headings, prose, lists, tables and code when switching views', async () => {
-    onTestFailed(() => saveFailureShot(page, `screenshots/0908-document-preview/layout-${process.pid}`))
+  async function openMarkdownSample(name: string, markdown: string, imageName?: string) {
     if (await page.getByText('LIGHTHOUSE', { exact: true }).count() === 0) {
       const settled = scaffold.whenTurnSettled()
       const input = page.locator('[data-composer-input]').first()
@@ -1729,9 +1728,8 @@ else process.exit(1);
     }
     const cwd = scaffold.ctx.agents.list()[0]?.session.header.cwd
     if (cwd === undefined) throw new Error('Session has no workspace cwd')
-    const path = join(cwd, 'layout.md')
-    const markdown = ['# 周报', '', '本周工作进展。', '', '## 工作安排', '', '- 整理文档', '- 校对数据', '',
-      '| 任务 | 状态 |', '| --- | --- |', '| 项目 | 进行中 |', '', '下周继续。', '', '~~~~ts', 'const score = 1', '~~~~'].join('\n')
+    const path = join(cwd, name)
+    if (imageName) await writeFile(join(cwd, imageName), TINY_PNG)
     await writeFile(path, markdown)
     const column = page.locator('[data-rightbar-col]')
     const expand = page.locator('[data-sidebar-right-expand]')
@@ -1741,7 +1739,39 @@ else process.exit(1);
     await filesTab.click()
     await column.locator('[data-files-reload]').click()
     const preview = column.locator('[data-textpreview-url]')
-    await openPreviewFile(column, filesTab, preview, 'layout.md')
+    await openPreviewFile(column, filesTab, preview, name)
+    return { column, preview, path, cwd }
+  }
+
+  it('opens an embedded workspace image from edit and reading views and returns without changing the file', async () => {
+    onTestFailed(() => saveFailureShot(page, `screenshots/0908-document-preview/image-lightbox-${process.pid}`))
+    const markdown = '![周报截图](report%20image.png)\n\n周报正文'
+    const { column, preview, path, cwd } = await openMarkdownSample('illustrated.md', markdown, 'report image.png')
+    const dialog = page.getByRole('dialog', { name: 'Image preview' })
+    for (const mode of ['Edit', 'Reading view']) {
+      if (mode === 'Reading view') {
+        await column.locator('[data-document-edit-toggle]').click()
+        await page.getByRole('menuitem', { name: mode, exact: true }).click()
+      }
+      const opener = preview.getByRole('button', { name: 'View full image: 周报截图' })
+      await opener.click()
+      const image = dialog.getByRole('img', { name: '周报截图' })
+      await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true)
+      expect(new URL((await image.getAttribute('src'))!).searchParams.get('path')).toBe(join(cwd, 'report image.png'))
+      if (mode === 'Edit') await page.keyboard.press('Escape')
+      else await dialog.getByRole('button', { name: 'Close image preview' }).click()
+      await dialog.waitFor({ state: 'detached' })
+      expect(await opener.evaluate(node => document.activeElement === node)).toBe(true)
+    }
+    expect(await readFile(path, 'utf8')).toBe(markdown)
+    expect(tripwire.pageErrors).toEqual([])
+  })
+
+  it('keeps Markdown page widths consistent across modes and aligns headings, prose, lists, tables and code when switching views', async () => {
+    onTestFailed(() => saveFailureShot(page, `screenshots/0908-document-preview/layout-${process.pid}`))
+    const markdown = ['# 周报', '', '本周工作进展。', '', '## 工作安排', '', '- 整理文档', '- 校对数据', '',
+      '| 任务 | 状态 |', '| --- | --- |', '| 项目 | 进行中 |', '', '下周继续。', '', '~~~~ts', 'const score = 1', '~~~~'].join('\n')
+    const { column, preview, path } = await openMarkdownSample('layout.md', markdown)
     const original = page.viewportSize()!
     const choose = async (control: string, label: string) => {
       await column.locator(control).click()

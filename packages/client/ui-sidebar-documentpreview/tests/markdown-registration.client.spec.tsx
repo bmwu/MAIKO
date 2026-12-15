@@ -41,6 +41,7 @@ describe('Markdown implementation registration', () => {
     runtimes.push(runtime)
     const previews = new DocumentPreviewRegistry()
     runtime.ctx.provide('documentPreviews', previews)
+    runtime.ctx.provide('fileDrag', { actions: { prepare: vi.fn(), reportFailure: vi.fn() }, read: () => undefined })
     const locale = new LocaleRuntime(runtime.ctx)
     runtime.ctx.provide('locale', locale)
     runtime.slots.installLocale(locale)
@@ -56,7 +57,7 @@ describe('Markdown implementation registration', () => {
         yield { ok: true as const, value: { absolutePath: '/work/guide/notes.md', version: 'v1' } }
       },
     }))
-    const feature = await runtime.mount({ inject: ['slots', 'locale', 'documentPreviews'], apply })
+    const feature = await runtime.mount({ inject: ['slots', 'locale', 'documentPreviews', 'fileDrag'], apply })
     expect(previews.getSnapshot().map(definition => definition.id)).toEqual([MARKDOWN_BODY_ID])
     const useTabInfo = vi.fn<UseSidebarRightTabInfo>(() => { throw new Error('Markdown rendering does not need tab actions') })
     const content = {

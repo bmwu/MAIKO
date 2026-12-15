@@ -28,7 +28,7 @@ function props(
 ): MarkdownBodyProps {
   return {
     resourceAddress: 'dsh-resource://file/session/markdown/notes.md', content: value, wrap: false, t,
-    scrollportRef: vi.fn(),
+    scrollportRef: vi.fn(), fileDrag: { prepare: vi.fn(), reportFailure: vi.fn() },
     ...(editor === undefined ? {} : { editor }),
     useStore: selector => selector({ layout: 'centered' }),
     useResource: () => ({
@@ -526,7 +526,8 @@ describe('MarkdownBody', () => {
     const closing = text.lastIndexOf('```')
     act(() => { codeMirror.dispatch({ selection: { anchor: closing + 3 } }) })
     expect(codeMirror.state.selection.main.head).toBe(closing - 1)
-    expect(view.container.querySelector('.cm-content')?.textContent).toContain('![reference][asset]')
+    expect(new URL(view.getByAltText('reference').getAttribute('src')!).searchParams.get('path')).toBe('/work/images/reference.png')
+    expect(codeMirror.state.doc.toString()).toContain('![reference][asset]')
 
     const imageFrame = view.container.querySelector('[data-markdown-live-widget="image"]')!
     expect(new URL(imageFrame.querySelector('img')!.src).searchParams.get('path')).toBe('/work/images/missing.png')
@@ -607,7 +608,57 @@ describe('MarkdownBody', () => {
     expect(new URL(view.getByAltText('relative').getAttribute('src')!).protocol).toBe(new URL(base).protocol)
     expect(view.getByAltText('external').getAttribute('src')).toBe('https://example.test/a.png')
     fireEvent.error(view.getByAltText('relative'))
-    expect(view.getByText('relative').tagName).toBe('SPAN')
+    expect(view.getByText('Image preview unavailable · relative').tagName).toBe('SPAN')
+  })
+
+  it('SoloMD #506 resolves local images in lists, quotes, links and case-insensitive references, excluding code', () => {
+    const markdown = [
+      '![plain](images/img.png)', '', '- ![列表](<images/图 片.png>)', '', '> ![[图1] 引用](images/a(1).png)',
+      '', '[![badge](images/badge.png)](https://example.test)', '', '![附图][FIG  1]', '', '![缩写][]', '',
+      '`![code](x.png)`', '', '~~~md', '[FIG 1]: wrong.png', '![fenced](x.png)', '~~~', '',
+      '[fig 1]: images/ref.png "图一"', '[FIG 1]: duplicate.png', '[缩写]: images/short.png',
+      '', '![external](https://example.test/not-local.png)', '', '![unknown][undefined]',
+    ].join('\n')
+    const { view, editor } = weekly(markdown)
+    const images = Array.from(view.container.querySelectorAll<HTMLImageElement>('[data-markdown-live-widget="image"] img'))
+    expect(images.map(image => image.alt)).toEqual(['plain', '列表', '[图1] 引用', 'badge', '附图', '缩写'])
+    expect(images.map(image => new URL(image.src).searchParams.get('path'))).toEqual([
+      '/work/images/img.png', '/work/images/图 片.png', '/work/images/a(1).png',
+      '/work/images/badge.png', '/work/images/ref.png', '/work/images/short.png',
+    ])
+    for (const image of images) {
+      expect(image.referrerPolicy).toBe('no-referrer')
+      expect(image.draggable).toBe(false)
+      fireEvent.click(image)
+      expect(view.getByRole('dialog').querySelector('img')!.src).toBe(image.src)
+      fireEvent.keyDown(window, { key: 'Escape' })
+    }
+    expect(editor.update).not.toHaveBeenCalled()
+  })
+
+  it('opens a local image in edit and reading views, restoring the opener and leaving Markdown and the caret intact', () => {
+    const text = '![示意图](images/a%20b.png)\n\n说明'
+    const { view, cm, fixture, editor } = weekly(text)
+    const button = view.getByRole('button', { name: '查看大图: 示意图' })
+    const before = cm.state.selection
+    act(() => { button.focus() })
+    fireEvent.mouseDown(button)
+    fireEvent.click(button)
+    const dialog = view.getByRole('dialog', { name: '图片预览' })
+    expect(new URL(dialog.querySelector('img')!.src).searchParams.get('path')).toBe('/work/images/a b.png')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(view.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(button)
+    expect(cm.state.selection.eq(before)).toBe(true)
+    act(() => { cm.dispatch({ selection: { anchor: 2 } }) })
+    expect(cm.contentDOM.textContent).toContain('![示意图]')
+    view.rerender(<MarkdownBody {...fixture} editor={{ ...editor, mode: 'read' }} />)
+    fireEvent.click(view.getByRole('button', { name: '查看大图: 示意图' }))
+    const original = view.getByRole('dialog').querySelector('img')!
+    expect(new URL(original.src).searchParams.get('path')).toBe('/work/images/a b.png')
+    fireEvent.click(view.getByRole('button', { name: '关闭图片预览' }))
+    expect(view.queryByRole('dialog')).toBeNull()
+    expect(editor.update).not.toHaveBeenCalled()
   })
 
   it('resolves reference images at EOF and updates their directory when metadata changes', () => {
