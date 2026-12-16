@@ -9,7 +9,9 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { apply as applyHindsight } from '@vectorize-io/hindsight-coding-agents/dsh'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-tools'
+import { apply as applyHindsight, hasMemory } from '@vectorize-io/hindsight-coding-agents/dsh'
 
 export const name = 'maiko-hindsight-memory'
 export const inject = ['agents']
@@ -76,4 +78,29 @@ export function apply(ctx: Context): void {
     ctx.logger.info('Hindsight memory will use the local daemon because no endpoint is configured')
   }
   applyHindsight(ctx)
+  // This DSH version ignores the upstream register(tool, { when }) argument.
+  // Reuse the native workspace decision for inherited tools, including already-open chats.
+  ctx.inject(['tools'], (scoped) => {
+    const deny = [
+      'hindsight_search_pages', 'hindsight_read_page', 'hindsight_list_pages', 'hindsight_reflect',
+      'hindsight_capture_initiative', 'hindsight_ingest_document', 'hindsight_diagnose', 'hindsight_sync_status',
+    ]
+    const masks = new Map<Agent, () => void>()
+    const attach = (agent: Agent) => {
+      if (!hasMemory(agent) && !masks.has(agent)) masks.set(agent, agent.ctx.tools.restrict({ deny }))
+    }
+    scoped.on('agent/created', ({ agent }) => {
+      attach(agent)
+      return undefined
+    }, { global: true })
+    scoped.on('agent/disposed', ({ agent }) => {
+      masks.get(agent)?.()
+      masks.delete(agent)
+    }, { global: true })
+    scoped.effect(() => () => {
+      for (const dispose of masks.values()) dispose()
+      masks.clear()
+    }, 'hindsight: workspace tool visibility')
+    for (const agent of scoped.agents.list()) attach(agent)
+  })
 }

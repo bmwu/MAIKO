@@ -41,6 +41,8 @@ kind: "package-bundle"
 
 `configureHindsightBootstrap` 先检查上游配置路径和明确的运行时变量，只有完全未配置时才设置 `HINDSIGHT_SERVER_MODE=daemon`。随后 Bundle 直接调用已发布的 DSH 原生 `apply` 入口。Session 事件监听、工作区到记忆库的解析、daemon 启动、召回去重、留存以及 `hindsight_*` 工具集都由 Hindsight 自己负责。
 
+当前 DSH 版本会忽略注册工具时传入的可见性条件。插件对已打开和新建的会话调用上游 `hasMemory`，对未启用记忆的工作区和子智能体隐藏记忆工具。工作台 CLI 只提供搜索、列出和读取页面三个操作。自动召回和留存仍由原生适配器负责。
+
 已发布的 Hindsight 0.9.1 包没有为 `./dsh` export 映射 TypeScript 声明。本包只为这个已公开的 Cordis 入口补充一条窄声明，不复制 Hindsight 的实现类型。
 
 </details>

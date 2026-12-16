@@ -125,7 +125,7 @@ An empty `prompt.content` array requests a new turn only for an eligible failed,
 
 #### What the model sees
 
-Claude Code receives the DSH system prompt through `--append-system-prompt-file` in a temporary file. Codex reads its existing developer instructions through the local app server and appends the DSH instructions. Editable workspace preferences stay in user context.
+Claude Code receives the DSH system prompt through `--append-system-prompt-file` in a temporary file. Codex reads its existing developer instructions through the local app server and appends the DSH instructions. Editable workspace preferences stay in user context. When the current session exposes Hindsight, the CLI can search, list and read pages through DSH. Recalled material is labeled as background. The CLI bridge excludes ingestion, initiative capture and diagnostics.
 
 #### Token effect
 

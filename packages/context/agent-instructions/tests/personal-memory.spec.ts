@@ -1,4 +1,4 @@
-/** DSH Loader, real file tools and workbench CLI adapters. Only the model processes are scripted. */
+/** DSH Loader, real file tools and workbench CLI adapters. External model and memory responses are scripted. */
 import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -31,6 +31,7 @@ async function fixture() {
   const ctx = new Context()
   onTestFinished(async () => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     vi.unstubAllEnvs()
     await ctx.fiber.dispose()
     await rm(home, { recursive: true, force: true })
@@ -165,4 +166,79 @@ it('does not follow a linked directory or file, silently load part of a large pr
   vi.spyOn(ctx.fs, 'lstat').mockRejectedValueOnce(new Error('read error'))
   expect(await render()).toContain('Do not assume')
   expect(renderPrompt(await ctx.systemPrompt.assemble())).not.toContain('Personal memory')
+})
+
+it('routes native Hindsight page recall and a full page read through the workbench, scoped to the opted-in vault', async () => {
+  const { ctx, cwd, create, home } = await fixture()
+  vi.stubEnv('HOME', home)
+  vi.stubEnv('USERPROFILE', home)
+  for (const key of ['TMPDIR', 'TMP', 'TEMP']) vi.stubEnv(key, home)
+  for (const key of Object.keys(process.env)) if (key.startsWith('HINDSIGHT_')) vi.stubEnv(key, undefined)
+  const config = join(home, 'coding-agent.json')
+  vi.stubEnv('HINDSIGHT_CONFIG', config)
+  await writeFile(config, JSON.stringify({
+    serverMode: 'self-hosted', apiUrl: 'http://127.0.0.1:1', autoSeed: false, autoUpdate: false,
+    autoInject: 'pages', retainSessions: false, optInOnly: true, mapPathToBank: { [cwd]: 'fixture-vault' },
+  }))
+  const routes: string[] = []
+  const page = { id: 'kp-decision', name: 'Tradeoffs', kind: 'page' }
+  vi.stubGlobal('fetch', async (url: string) => {
+    const { pathname } = new URL(url)
+    routes.push(pathname)
+    if (pathname.endsWith('/pages/search')) return Response.json({ results: [{ ...page, snippet: 'prior-decision-excerpt' }] })
+    if (pathname.endsWith('/pages/kp-decision')) return Response.json({ ...page, body: 'full-decision-detail' })
+    if (pathname.endsWith('/pages/tree')) return Response.json({ roots: [page] })
+    return Response.json({})
+  })
+  const existing = await ctx.agents.create({
+    sessionId: brandString<SessionId>('pre-existing'), agentOptions: { provider: 'maiko-claude', model: 'default' },
+    meta: { cwd: home },
+  })
+  const hindsight = await import('../../../extensions/hindsight-memory/src/index.ts')
+  ctx.loader.builtins.hindsight = hindsight
+  await ctx.loader.root.update([
+    { id: 'instructions', name: 'cordis:instructions', config: { maxBytes: 65536, personalMemoryBytes: 8192 } },
+    { id: 'memory', name: 'cordis:hindsight' },
+  ])
+  await ctx.loader.await()
+  expect(ctx.tools.get('hindsight_search_pages', existing.agent)).toBeUndefined()
+  await existing.dispose()
+  const prompts: string[] = []
+  ctx.provide('subprocess', {
+    spawn() {
+      const stdin = new PassThrough()
+      const stdout = new PassThrough()
+      stdin.on('data', (data: Buffer) => {
+        const input = data.toString()
+        prompts.push(input)
+        const tag = input.match(/MAIKO_TOOL_[a-f0-9-]+ /)?.[0] ?? ''
+        const result = prompts.length === 1
+          ? tag + JSON.stringify({ name: 'hindsight_read_page', arguments: { page_id: page.id } }) : 'ok'
+        stdout.end(JSON.stringify({ type: 'result', subtype: 'success', result, session_id: 'native' }) + '\n')
+      })
+      return { stdin, stdout, terminate: () => stdout.end(), done: Promise.resolve() }
+    },
+  } as never)
+  installWorkbenchCli(ctx)
+  const ask = async (id: string, dir: string) => {
+    const agent = await create(id, 'maiko-claude', dir)
+    agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Which tradeoff did we choose?' }] }))
+    await agent.whenIdle()
+  }
+  await ask('enabled-workspace', cwd)
+  expect(routes, JSON.stringify(routes)).toContain('/v1/default/banks/fixture-vault/pages/search')
+  expect(prompts[0]).toContain('Recalled background only')
+  expect(prompts[0]).toContain('prior-decision-excerpt')
+  expect(prompts[0]).toContain('"name":"hindsight_read_page"')
+  expect(prompts[0]).not.toContain('"name":"hindsight_ingest_document"')
+  expect(routes, JSON.stringify(routes)).toContain('/v1/default/banks/fixture-vault/pages/kp-decision')
+  expect(prompts[1]).toContain('full-decision-detail')
+  expect(prompts[1]).not.toContain('prior-decision-excerpt')
+  const before = routes.length
+  await ask('excluded-workspace', home)
+  expect(prompts[2]).not.toContain('hindsight_')
+  expect(routes).toHaveLength(before)
+  await ctx.loader.root.update([])
+  await ctx.loader.await()
+  expect(ctx.tools.get('hindsight_search_pages')).toBeUndefined()
 })

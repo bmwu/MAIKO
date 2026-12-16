@@ -29,7 +29,7 @@ it('preserves an explicit Hindsight opt-out when the Bundle mounts', async () =>
   process.env.HINDSIGHT_DISABLED = 'true'
   delete process.env.HINDSIGHT_SERVER_MODE
   const ctx = new Context()
-  ctx.provide('agents', {} as never)
+  ctx.provide('agents', { list: () => [] } as never)
 
   apply(ctx)
 
@@ -45,7 +45,7 @@ it('loads the native Hindsight DSH tools through a real Loader tree', async () =
   delete process.env.HINDSIGHT_SERVER_MODE
   const registered: string[] = []
   const ctx = new Context()
-  ctx.provide('agents', {} as never)
+  ctx.provide('agents', { list: () => [] } as never)
   ctx.provide('tools', {
     register(definition: { name: string }) { registered.push(definition.name) },
     schemas: () => registered.map(name => ({ name })),

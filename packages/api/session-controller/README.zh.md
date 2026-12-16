@@ -125,7 +125,7 @@ Blockquote 作为普通 prompt 文本传递，不携带 quote 元数据。本地
 
 #### 模型看到什么
 
-Claude Code 通过 `--append-system-prompt-file` 指定的临时文件接收 DSH 系统提示。Codex 通过本地应用服务读取已有开发者指令，再追加 DSH 指令。可编辑的工作区偏好保留在用户上下文中。
+Claude Code 通过 `--append-system-prompt-file` 指定的临时文件接收 DSH 系统提示。Codex 通过本地应用服务读取已有开发者指令，再追加 DSH 指令。可编辑的工作区偏好保留在用户上下文中。当前会话启用 Hindsight 后，CLI 可以通过 DSH 搜索、列出和读取知识页面。召回内容会标记为背景资料。CLI 工具列表不包含导入文档、记录项目和诊断功能。
 
 #### Token 影响
 

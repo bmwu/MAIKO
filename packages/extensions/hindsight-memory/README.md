@@ -41,6 +41,8 @@ One DSH Web process can serve sessions from several directories. The upstream ad
 
 `configureHindsightBootstrap` checks the upstream config path and explicit runtime variables before setting `HINDSIGHT_SERVER_MODE=daemon`. The Bundle then calls the published native DSH `apply` entry directly. Hindsight owns session event listeners, workspace-to-bank resolution, daemon startup, recall deduplication, retention, and the `hindsight_*` tool suite.
 
+This DSH version ignores the optional tool registration condition. The Bundle checks Hindsight’s own `hasMemory` for existing and new agents and hides inherited memory tools in excluded workspaces and subagents. The workbench CLI bridge offers search, list and read operations only. The native adapter still owns automatic recall and retention.
+
 The published Hindsight 0.9.1 package omits a TypeScript declaration mapping for its `./dsh` export. This package carries a narrow declaration for that documented Cordis entry only; it does not mirror Hindsight's implementation types.
 
 </details>
