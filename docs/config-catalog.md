@@ -89,6 +89,8 @@ export interface Config {
 ```ts config-catalog
 /** User-facing workspace instruction loader configuration. */
 export interface Config {
+  /** Enable workspace Markdown memory with this UTF-8 source limit. Omitted or zero disables it. */
+  personalMemoryBytes?: number
   /** Directory entries that identify the project root while walking upward from the current working directory. */
   projectRootMarkers?: string[]
   /**

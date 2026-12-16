@@ -121,11 +121,19 @@ An empty `prompt.content` array requests a new turn only for an eligible failed,
 <a id="model-experience"></a>
 ## Model Experience
 
-None, as invoked Agent commands own any model-visible effect.
+### Workbench CLI
+
+#### What the model sees
+
+Claude Code receives the DSH system prompt through `--append-system-prompt-file` in a temporary file. Codex reads its existing developer instructions through the local app server and appends the DSH instructions. Editable workspace preferences stay in user context.
+
+#### Token effect
+
+Document tool guidance and turn input consume request context. Switching tools or starting a replacement native thread replays visible DSH text history.
 
 #### KV Cache effect
 
-No direct effect; model requests remain owned by the Agent and LLM packages.
+A change to the DSH system instructions starts a fresh Codex thread to avoid stale instructions. The workbench keeps the same conversation.
 
 ## Known Limitations and Deferred Work
 

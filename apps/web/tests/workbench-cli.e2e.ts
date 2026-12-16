@@ -7,7 +7,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { launchWebScaffold } from './scaffold.ts'
 import { connectFreshWorkspaceZh, openSettings, ZH_BROWSER_LOCALE } from './support.ts'
 
-it.skipIf(process.platform === 'win32')('resumes Claude Code with per-chat effort and opens the generated Markdown, its Changes diff and matching tree entry', async () => {
+it.skipIf(process.platform === 'win32')('refreshes workspace preferences, resumes Claude Code with per-chat effort and opens the generated Markdown, its Changes diff and matching tree entry', async () => {
   const root = await mkdtemp(join(tmpdir(), 'workbench-cli-'))
   onTestFinished(async () => { vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }) })
   vi.stubEnv('PATH', root + delimiter + (process.env.PATH ?? ''))
@@ -25,8 +25,10 @@ case "$input" in
     fi ;;
 esac
 case "$*" in
-  *"--effort high"*"--resume test-native"*) message=continued-test-answer ;;
-  *"--effort medium"*) message=first-test-answer ;;
+  *"--effort high"*"--resume test-native"*)
+    case "$input" in *updated-workflow*|*from-dsh*) message=continued-test-answer ;; *) message=missing-update ;; esac ;;
+  *"--effort medium"*)
+    case "$input" in *initial-workflow*) message=first-test-answer ;; *) message=missing-preference ;; esac ;;
   *) message=incorrect-effort ;;
 esac
 echo '{"type":"result","subtype":"success","result":"'"$message"'","session_id":"test-native","usage":{"input_tokens":10,"output_tokens":5}}'
@@ -55,6 +57,9 @@ echo '{"type":"result","subtype":"success","result":"'"$message"'","session_id":
   await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
   const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
   await page.getByRole('button', { name: /选择模型.*Claude Code.*MiniMax-Test/ }).first().waitFor()
+  const memory = join(scaffold.workspaceCwd, 'workspace', '_memory')
+  await mkdir(memory)
+  await writeFile(join(memory, '_preferences.md'), '## Active\n- initial-workflow')
   await composer.fill('hello')
   await composer.press('Enter')
   await page.getByText('first-test-answer', { exact: true }).first().waitFor()
@@ -67,6 +72,7 @@ echo '{"type":"result","subtype":"success","result":"'"$message"'","session_id":
   await page.getByText('first-test-answer', { exact: true }).first().waitFor()
   await expect.poll(() => trigger.textContent()).toContain('High')
   expect(scaffold.ctx.agentDefaultModel.currentSelection().reasoningEffort).toBe('medium')
+  await writeFile(join(memory, '_preferences.md'), '## Active\n- updated-workflow')
   await composer.fill('again')
   await composer.press('Enter')
   await page.getByText('continued-test-answer', { exact: true }).first().waitFor()

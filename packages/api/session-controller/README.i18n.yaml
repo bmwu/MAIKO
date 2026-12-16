@@ -27,11 +27,20 @@
   en: 8f62f7183c67fc02
   zh: 0e2db400b376629f
 /session-controller/model-experience:
-  en: 30b917bf822bb4df
-  zh: b0b023b5b526c317
-/session-controller/model-experience/kv-cache-effect:
-  en: 22fc0c9dbedd3bb6
-  zh: fad040ca55fd0e0a
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/session-controller/model-experience/workbench-cli:
+  en: 1b36b6c077d76367
+  zh: 5d3f7f8a4951413d
+/session-controller/model-experience/workbench-cli/what-the-model-sees:
+  en: efb08384dfc483c0
+  zh: e5fa361873c50a1a
+/session-controller/model-experience/workbench-cli/token-effect:
+  en: 4d90d47e6b1abc6b
+  zh: 70285bdb3b91469f
+/session-controller/model-experience/workbench-cli/kv-cache-effect:
+  en: 01e2e68a1a413c8c
+  zh: 86dc613d5dee3560
 /session-controller/known-limitations-and-deferred-work:
   en: 23bc3db43e84daa6
   zh: 0242338ac7bd24fa

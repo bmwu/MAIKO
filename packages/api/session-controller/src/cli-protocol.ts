@@ -1,4 +1,7 @@
 /** One CLI subprocess per turn. The native conversation outlives that process. */
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import type { TokenUsage } from '@deepseek-ai/dsh-llm'
@@ -12,6 +15,7 @@ type Run = {
   model: string
   effort?: string | undefined
   prompt: string
+  instructions?: string
   ephemeral: boolean
   resume?: string
   signal: AbortSignal
@@ -74,8 +78,23 @@ async function* messages(child: SubprocessHandle, signal: AbortSignal): AsyncGen
  * @returns Text deltas followed by the acknowledged native session ID.
  */
 export async function* claudeTurn(run: Run): AsyncGenerator<Output> {
+  if (!run.instructions) {
+    yield* streamClaude(run, [])
+    return
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'maiko-claude-'))
+  try {
+    const path = join(dir, 'instructions.md')
+    await writeFile(path, run.instructions, { flag: 'wx', mode: 0o600, signal: run.signal })
+    yield* streamClaude(run, ['--append-system-prompt-file', path, '--system-prompt-snapshot', 'off'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+async function* streamClaude(run: Run, instructions: string[]): AsyncGenerator<Output> {
   const child = start(run, [
-    '-p', '--verbose', '--output-format', 'stream-json', '--include-partial-messages',
+    ...instructions, '-p', '--verbose', '--output-format', 'stream-json', '--include-partial-messages',
     '--setting-sources', 'user', '--tools', '', '--strict-mcp-config', '--disable-slash-commands',
     '--permission-mode', 'dontAsk',
     ...run.model === 'default' ? [] : ['--model', run.model],
@@ -119,6 +138,12 @@ export async function* codexTurn(run: Run): AsyncGenerator<Output> {
   const child = start(run, ['app-server', '--stdio'])
   const send = (packet: RecordValue) => child.stdin?.write(JSON.stringify(packet) + '\n')
   const model = run.model === 'default' ? {} : { model: run.model }
+  const openThread = (developerInstructions?: string) => send({
+    id: 2, method: run.resume ? 'thread/resume' : 'thread/start', params: {
+      ...run.resume ? { threadId: run.resume } : { ephemeral: run.ephemeral },
+      cwd: run.cwd, ...model, approvalPolicy: 'never', sandbox: 'read-only', developerInstructions,
+    },
+  })
   let threadId: string | undefined
   let turnId: string | undefined
   let usage: TokenUsage | undefined
@@ -137,10 +162,12 @@ export async function* codexTurn(run: Run): AsyncGenerator<Output> {
       const result = record(frame.result)
       if (frame.id === 1) {
         send({ method: 'initialized', params: {} })
-        send({ id: 2, method: run.resume ? 'thread/resume' : 'thread/start', params: {
-          ...run.resume ? { threadId: run.resume } : { ephemeral: run.ephemeral },
-          cwd: run.cwd, ...model, approvalPolicy: 'never', sandbox: 'read-only',
-        } })
+        if (run.instructions) send({ id: 4, method: 'config/read', params: { includeLayers: false, cwd: run.cwd } })
+        else openThread()
+      } else if (frame.id === 4 && run.instructions) {
+        if (!result.config) throw new Error('Codex config/read returned no configuration')
+        const existing = record(result.config).developer_instructions
+        openThread(typeof existing === 'string' && existing.trim() ? existing + '\n\n' + run.instructions : run.instructions)
       } else if (frame.id === 2) {
         const id = record(result.thread).id
         if (typeof id !== 'string' || !id || (run.resume && id !== run.resume)) throw new Error('Unexpected Codex thread')

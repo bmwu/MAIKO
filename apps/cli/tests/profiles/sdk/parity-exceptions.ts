@@ -9,10 +9,14 @@ const webSurface = 'Desktop tells the model about the Web GUI that serves it; th
 const harnessSource = 'Desktop composes harness-dev-context to name the Harness checkout that serves its GUI; SDK embedders do not run the GUI.'
 const primaryRuntime = 'Desktop always ships the primary runtime and selects it for the desktop profile; the SDK uses it only when the caller provides DSH_PRIMARY_RUNTIME or downloads it, and otherwise points the Office skills at the user Python.'
 const presetRegistry = 'Desktop mounts each Session agent from an agent preset selected through the registry; the SDK composes its agent rows directly, so its base row stays disabled.'
+const personalMemory = 'The workbench shares editable Markdown preferences between providers. SDK callers must opt in to workspace memory.'
 const sdkTransport = 'The SDK serves JSON-RPC over stdio instead of a Web server; the rows contribute no model context.'
 
 /** Every accepted difference; an entry that no longer matches an observed difference fails the comparison. */
 export const parityExceptions: readonly ParityException[] = [
+  { kind: 'config', key: 'agent-instructions:/config/personalMemoryBytes', reason: personalMemory },
+  { kind: 'section', key: 'personal-memory', side: 'desktop', reason: personalMemory },
+  { kind: 'section', key: 'runtime-context/personal-memory', side: 'desktop', reason: personalMemory },
   { kind: 'tool', key: 'list_subagent_models', side: 'desktop', reason: modelSelection },
   { kind: 'schema', key: 'subagent:/parameters/properties/provider', reason: modelSelection },
   { kind: 'schema', key: 'subagent:/parameters/properties/model', reason: modelSelection },

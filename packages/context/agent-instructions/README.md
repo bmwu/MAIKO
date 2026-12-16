@@ -25,6 +25,10 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
+The standard, PTC and Cordis workbench presets set `personalMemoryBytes` to 8192. Each request reads interaction preferences from `_memory/_preferences.md` in the current working directory, skipping front matter and everything from `## Fading` onward. Oversized files produce an on-demand reading notice. Omit the option or set it to zero to disable personal memory. Minimal mode, child agents and the standalone SDK omit it by default.
+
+Ask the agent to remember a preference, for example “Always review the source before drafting a product proposal.” The model creates or updates the note through ordinary document tools with workspace approvals and change tracking. You can also edit it in the file tree. Other notes are read on demand only, including `_identity.md`, `_voice.md`, `_goals.md`, `_beliefs.md`, `_people.md`, `_state.md` and `_events.md`. The selected model receives preferences as session context. Editing or deleting a note does not erase historical messages.
+
 Changing the Session's working directory reloads the applicable project instruction chain before the next request.
 
 Mount this plugin when agents should work from the workspace's own instruction files. `dsh-base` already includes it with a 65,536-byte budget for each instruction chain, so base-backed profiles only need to replace the row when they want another `maxBytes`; providerless trees load nothing until a filesystem provider is present.

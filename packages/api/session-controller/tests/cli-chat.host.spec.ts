@@ -281,3 +281,45 @@ it.each(['{', '{}', '{"name":"bash","arguments":{}}', '{"name":"write","argument
     } else await expect(events).rejects.toThrow('Invalid workbench tool request')
   },
 )
+
+it('passes DSH guidance when Codex has no configured instructions and rejects missing config responses', async () => {
+  const t = transport([started[0], { id: 4, result: { config: {} } }, ...started.slice(1), complete])
+  await collect(codexTurn({ ...t.run, resume: 'native', instructions: 'workbench guidance' }))
+  expect(JSON.parse(t.writes[3]!)).toMatchObject({
+    method: 'thread/resume', params: { threadId: 'native', developerInstructions: 'workbench guidance' },
+  })
+  const invalid = transport([started[0], { id: 4, result: {} }])
+  await expect(collect(codexTurn({ ...invalid.run, instructions: 'guidance' }))).rejects.toThrow('config/read')
+  expect(invalid.terminate).toHaveBeenCalledOnce()
+})
+
+it('sends only text system blocks through Claude’s temporary instruction file and removes it after a failed turn', async () => {
+  const { adapter, spawn, writes } = await fixture([{ ...success, is_error: true }])
+  await expect(collect(adapter.stream({ ...base, messages: [
+    { role: 'system', content: [{ type: 'text', text: 'workbench rules' }, { type: 'image' }] } as never,
+    user('my question'),
+  ] }))).rejects.toThrow('请求失败')
+  const { argv } = spawn.mock.calls[0]![0]
+  const path = argv[argv.indexOf('--append-system-prompt-file') + 1]!
+  expect(path).toContain('instructions.md')
+  await expect(access(path)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(writes).toEqual(['user: my question'])
+})
+
+it('uses the original Codex thread only for unchanged guidance and replays DSH history when instructions change', async () => {
+  const frames = [started[0], { id: 4, result: { config: {} } }, ...started.slice(1),
+    { method: 'item/agentMessage/delta', params: { ...turn, delta: 'answer' } }, complete]
+  const first = await fixture(frames)
+  const options = { ...base, provider: 'maiko-codex', system: 'initial DSH instructions' }
+  const reply = await collect(first.adapter.stream(options))
+  const replayState = reply.find(event => event.type === 'finish')!.replayState
+  const messages = [...base.messages, { role: 'assistant', content: [{ type: 'text', text: 'answer' }],
+    source: { kind: 'model', model: options.model, provider: options.provider, replayState } }, user('second')]
+  for (const changed of [false, true]) {
+    const t = transport(frames)
+    first.spawn.mockImplementationOnce(t.spawn)
+    await collect(first.adapter.stream({ ...options, messages, system: changed ? 'new guidance' : options.system } as GenerateOptions))
+    expect(t.writes[3]).toContain(changed ? 'thread/start' : 'thread/resume')
+    expect(t.writes[4]?.includes('user: hello')).toBe(changed)
+  }
+})

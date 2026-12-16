@@ -16,6 +16,8 @@ const RESERVED_PATH_SEGMENTS = new Set(['', '.', '..'])
 
 /** User-facing workspace instruction loader configuration. */
 export interface Config {
+  /** Enable workspace Markdown memory with this UTF-8 source limit. Omitted or zero disables it. */
+  personalMemoryBytes?: number
   /** Directory entries that identify the project root while walking upward from the current working directory. */
   projectRootMarkers?: string[]
   /**
@@ -39,6 +41,7 @@ export interface Config {
 }
 
 export const Config: z<Config> = z.object({
+  personalMemoryBytes: z.number().step(1).min(0),
   projectRootMarkers: z.array(z.string()).default([...DEFAULT_PROJECT_ROOT_MARKERS]),
   maxBytes: z.number().required(),
   maxSourceBytes: z.number().step(1).min(1).default(DEFAULT_MAX_SOURCE_BYTES),

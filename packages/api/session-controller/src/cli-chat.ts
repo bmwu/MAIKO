@@ -1,5 +1,5 @@
 /** Web workbench providers. DSH owns the conversation, file tools, approvals and changes. */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -91,23 +91,37 @@ function requestInput(options: GenerateOptions<string>, cwd: string, tag: string
   const previous = messages[last]
   const state = previous?.role === 'assistant' && previous.source.provider === provider
     ? record(record(previous.source.replayState).response) : {}
+  const system = [options.system]
+  for (const message of messages) {
+    if (message.role === 'system') {
+      for (const block of message.content) if (block.type === 'text') system.push(block.text)
+    }
+  }
+  const instructions = system.filter(Boolean).join('\n\n')
+  // Codex may keep the original developer instructions when resuming a thread.
+  const instructionHash = provider === 'maiko-codex' && instructions
+    ? createHash('sha256').update(instructions).digest('hex') : undefined
   const resume = sessionId && !options.purpose && state.sessionId === sessionId && state.cwd === cwd
+    && state.instructionHash === instructionHash
     && typeof state.nativeId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(state.nativeId) ? state.nativeId : undefined
   const tools = (options.tools ?? []).filter(tool => documentTools.has(tool.name))
   const parts: string[] = []
-  if (options.system) parts.push(options.system)
   for (const message of messages.slice(resume ? last + 1 : 0)) {
+    if (message.role === 'system') continue
     const text = message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
     if (text.trim()) parts.push(message.role + ': ' + text)
   }
   if (!parts.length) throw new Error('No text to send to this CLI')
   // Only an exact, single tagged request is admitted as a DSH tool call. All validation,
   // execution, authorization and file snapshots stay in the normal Agent loop.
-  const instructions = tools.length
+  const toolRequest = tools.length
     ? 'For document access use only these workbench tools: ' + JSON.stringify(tools.map(({ name, parameters }) => ({ name, parameters })))
       + '\nTo request one, reply ONLY with ' + tag + '{"name":"read","arguments":{...}} using this turn’s tag. Otherwise reply normally.'
     : ''
-  return { resume, tools, prompt: [instructions, ...parts].filter(Boolean).join('\n\n') }
+  return {
+    resume, tools, instructions, instructionHash,
+    prompt: [...parts, toolRequest].filter(Boolean).join('\n\n'),
+  }
 }
 
 /** Register a CLI route only in the desktop/Web Session owner, never in the base SDK. */
@@ -160,7 +174,8 @@ class WorkbenchAdapter extends LlmAdapter {
     let visible = false
     for await (const event of run({
       spawn: spec => this.ctx.subprocess.spawn(spec), executable, cwd: directory, model, signal,
-      effort: options.reasoningEffort, ephemeral: !!options.purpose, prompt: input.prompt, ...input.resume ? { resume: input.resume } : {},
+      effort: options.reasoningEffort, ephemeral: !!options.purpose, prompt: input.prompt,
+      instructions: input.instructions, ...input.resume ? { resume: input.resume } : {},
     })) {
       if ('text' in event) {
         text += event.text
@@ -190,7 +205,10 @@ class WorkbenchAdapter extends LlmAdapter {
       }
       if (event.usage) yield { type: 'usage', usage: event.usage }
       yield { type: 'finish', reason: { kind: tool ? 'tool-calls' : 'stop' },
-        ...sessionId && !options.purpose ? { replayState: { response: { nativeId: event.nativeId, sessionId, cwd: directory } } } : {} }
+        ...sessionId && !options.purpose ? { replayState: { response: {
+          nativeId: event.nativeId, sessionId, cwd: directory,
+          ...input.instructionHash ? { instructionHash: input.instructionHash } : {},
+        } } } : {} }
     }
   }
 }

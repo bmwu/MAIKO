@@ -1,0 +1,168 @@
+/** DSH Loader, real file tools and workbench CLI adapters. Only the model processes are scripted. */
+import { readFileSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
+import { Context } from '@deepseek-ai/cordis'
+import Loader from '@deepseek-ai/cordis-plugin-loader'
+import AgentRegistry from '@deepseek-ai/dsh-agent'
+import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
+import LlmRuntime, { createUserMessage } from '@deepseek-ai/dsh-llm'
+import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SystemPrompt, { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
+import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { installWorkbenchCli } from '../../../api/session-controller/src/cli-chat.ts'
+import * as instructions from '../src/index.ts'
+
+const preference = '撰写产品方案前先调研已有源码。'
+type Packet = { id?: number; method: string; params: { developerInstructions?: string; input?: { text: string }[] } }
+const note = '_memory/_preferences.md'
+
+async function fixture() {
+  const home = await mkdtemp(join(tmpdir(), 'maiko-memory-'))
+  const ctx = new Context()
+  onTestFinished(async () => {
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+    await ctx.fiber.dispose()
+    await rm(home, { recursive: true, force: true })
+  })
+  const cwd = join(home, 'vault')
+  await mkdir(cwd)
+  vi.stubEnv('DSH_HOME', home)
+  vi.stubEnv('DSH_AGENTS_HOME', home)
+  vi.stubEnv('PATH', home)
+  vi.stubEnv('CODEX_HOME', home)
+  for (const bin of ['claude', 'codex']) await writeFile(join(home, process.platform === 'win32' ? bin + '.exe' : bin), '', { mode: 0o755 })
+  provideWorkingDirectoryFixture(ctx)
+  await ctx.plugin(LlmRuntime)
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SystemPrompt)
+  await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
+  await ctx.plugin(AgentRegistry)
+  await ctx.plugin(LocalFileSystem, { cwd })
+  await ctx.plugin(ToolFs)
+  await ctx.plugin(Loader)
+  ctx.loader.builtins.instructions = instructions
+  await ctx.loader.root.update([{ id: 'instructions', name: 'cordis:instructions', config: { maxBytes: 65536, personalMemoryBytes: 8192 } }])
+  await ctx.loader.await()
+  await ctx.plugin(AgentLoop, { agents: [] })
+  const create = (id: string, provider: string, directory = cwd) =>
+    ctx.agentLoop.create(brandString<SessionId>(id), { provider, model: 'default' }, { cwd: directory })
+  return { ctx, home, cwd, create }
+}
+
+it('persists Claude’s explicit preference through DSH write and supplies it to a new Codex chat without replaying the old conversation', async () => {
+  const { ctx, cwd, create } = await fixture()
+  const claudeInstructions: string[] = []
+  const codexRequests: string[] = []
+  ctx.provide('subprocess', {
+    spawn({ argv }: { argv: string[] }) {
+      const stdin = new PassThrough()
+      const stdout = new PassThrough()
+      const send = (value: unknown) => stdout.write(JSON.stringify(value) + '\n')
+      const index = argv.indexOf('--append-system-prompt-file')
+      if (index !== -1) claudeInstructions.push(readFileSync(argv[index + 1]!, 'utf8'))
+      stdin.on('data', (data: Buffer) => {
+        const text = data.toString()
+        if (index !== -1) {
+          const tag = text.match(/MAIKO_TOOL_[a-f0-9-]+ /)?.[0] ?? ''
+          const result = claudeInstructions.length === 1
+            ? tag + JSON.stringify({ name: 'write', arguments: { file_path: note, content: '## Active\n- ' + preference } })
+            : '已保存'
+          send({ type: 'result', subtype: 'success', result, session_id: 'claude-thread' })
+        } else {
+          codexRequests.push(text)
+          const { id } = JSON.parse(text) as Packet
+          if (id === 1) send({ id, result: {} })
+          if (id === 4) send({ id, result: { config: { developer_instructions: 'Existing guidance' } } })
+          if (id === 2) send({ id, result: { thread: { id: 'new' } } })
+          if (id === 3) {
+            send({ id, result: { turn: { id: 'turn' } } })
+            send({ method: 'item/agentMessage/delta', params: { threadId: 'new', delta: 'ok' } })
+            send({ method: 'turn/completed', params: { threadId: 'new', turn: { id: 'turn', status: 'completed' } } })
+          }
+        }
+      })
+      return { stdin, stdout, terminate: () => stdout.end(), done: Promise.resolve() }
+    },
+  } as never)
+  installWorkbenchCli(ctx)
+  const run = async (provider: string, text: string) => {
+    const agent = await create(provider, provider)
+    agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] }))
+    await agent.whenIdle()
+    return agent.session.snapshotEvents()
+  }
+  const events = await run('maiko-claude', '记住这个，以后都这样做。' + preference)
+  expect(claudeInstructions[0]).toContain('Personal memory')
+  expect(events.some(event => event.type === 'tool/result')).toBe(true)
+  expect(await readFile(join(cwd, note), 'utf8')).toContain(preference)
+  await writeFile(join(cwd, '_memory/_people.md'), 'private unrelated contact')
+  const fresh = await run('maiko-codex', '帮我写个产品方案')
+  const packets = codexRequests.map(text => JSON.parse(text) as Packet)
+  const system = packets.find(packet => packet.method === 'thread/start')?.params.developerInstructions
+  expect(system).toContain('Existing guidance')
+  expect(system).toContain('Personal memory')
+  expect(system).not.toContain(preference)
+  const input = packets.find(packet => packet.method === 'turn/start')?.params.input?.[0]?.text
+  expect(input).toContain(preference)
+  expect(input).not.toContain('记住这个')
+  expect(input).not.toContain('private unrelated contact')
+  expect(JSON.stringify(fresh.filter(event => event.type === 'user/message'))).toContain(preference)
+})
+
+it('respects manual edits, removals, literal placeholders, working directories and Loader disposal', async () => {
+  const { ctx, cwd, create, home } = await fixture()
+  const agent = await create('manual', 'deepseek')
+  const render = async (current = agent) => renderContextSnapshot(await ctx.systemPrompt.assemble({ agent: current }))
+  await mkdir(join(cwd, '_memory'))
+  expect(await render()).toContain('(none)')
+  await writeFile(join(cwd, note), '---\nkey: hidden\n---\n## Active\n- {{literal}}\n## Fading\n- obsolete')
+  const snapshot = await render()
+  expect(snapshot).toContain('{{literal}}')
+  expect(snapshot).not.toMatch(/hidden|obsolete/)
+  await writeFile(join(cwd, note), preference)
+  expect(await render()).toContain(preference)
+  expect(await render(await create('other', 'deepseek', home))).not.toContain(preference)
+  await rm(join(cwd, note))
+  expect(await render()).toContain('(none)')
+  await ctx.loader.root.update([])
+  await ctx.loader.await()
+  expect(await render()).not.toContain('_preferences.md')
+  expect(renderPrompt(await ctx.systemPrompt.assemble({ agent }))).not.toContain('Personal memory')
+})
+
+it('does not follow a linked directory or file, silently load part of a large preference, or block a chat on I/O failure', async () => {
+  const { ctx, cwd, create, home } = await fixture()
+  const agent = await create('safe', 'deepseek')
+  const render = async () => renderContextSnapshot(await ctx.systemPrompt.assemble({ agent }))
+  const dir = join(cwd, '_memory')
+  const path = join(cwd, note)
+  await symlink(home, dir, 'junction')
+  expect(await render()).toContain('directory unavailable')
+  await rm(dir)
+  await mkdir(dir)
+  await symlink(home, path, 'junction')
+  expect(await render()).toContain('Preferences unavailable')
+  await rm(path)
+  await writeFile(path, '好'.repeat(2731))
+  expect(await render()).toContain('too large')
+  await writeFile(path, '好'.repeat(2730) + 'ok')
+  expect(await render()).toContain('好ok')
+  vi.spyOn(ctx.fs, 'contains').mockReturnValueOnce(false)
+  expect(await render()).toContain('outside workspace')
+  vi.spyOn(ctx.fs, 'lstat').mockRejectedValueOnce(new Error('read error'))
+  expect(await render()).toContain('Do not assume')
+  expect(renderPrompt(await ctx.systemPrompt.assemble())).not.toContain('Personal memory')
+})
