@@ -82,6 +82,8 @@ Package groups: [packages/README.md](packages/README.md). [Experimental status](
 
 ## Commands
 
+Maintain [MAIKO_CHECKLIST.md](MAIKO_CHECKLIST.md).
+
 ```sh
 pnpm install            # node ^24.22.3 || >=26.13.1
 pnpm run clean           # remove build outputs and safe residue from deleted packages
