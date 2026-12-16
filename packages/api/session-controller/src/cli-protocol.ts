@@ -1,7 +1,4 @@
-/** One CLI subprocess per turn. The native conversation outlives that process. */
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+/** Codex app-server transport. One subprocess per model step. */
 import { createInterface } from 'node:readline'
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import type { TokenUsage } from '@deepseek-ai/dsh-llm'
@@ -29,12 +26,12 @@ function count(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0
 }
 
-function tokenCounts(value: unknown, codex: boolean): TokenUsage {
+function tokenCounts(value: unknown): TokenUsage {
   const usage = record(value)
-  const cached = count(codex ? usage.cachedInputTokens : usage.cache_read_input_tokens)
+  const cached = count(usage.cachedInputTokens)
   return {
-    inputTokens: codex ? Math.max(0, count(usage.inputTokens) - cached) : count(usage.input_tokens),
-    outputTokens: count(codex ? usage.outputTokens : usage.output_tokens),
+    inputTokens: Math.max(0, count(usage.inputTokens) - cached),
+    outputTokens: count(usage.outputTokens),
     cacheReadTokens: cached,
     cacheWriteTokens: count(usage.cache_creation_input_tokens),
   }
@@ -45,7 +42,7 @@ function start(run: Run, args: string[]): SubprocessHandle {
   const child = run.spawn({
     argv: [run.executable, ...args], cwd: run.cwd, signal: run.signal, graceMs: 2000,
     stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' },
-    // Never override the user's Claude Code settings with the Host's provider credentials.
+    // Keep the Host's provider credentials out of the Codex process.
     env: { CLAUDECODE: undefined, ANTHROPIC_API_KEY: undefined, ANTHROPIC_AUTH_TOKEN: undefined,
       ANTHROPIC_BASE_URL: undefined, ANTHROPIC_MODEL: undefined },
   })
@@ -70,63 +67,6 @@ async function* messages(child: SubprocessHandle, signal: AbortSignal): AsyncGen
     await child.done
     throw new Error('CLI exited without a result. Check the CLI login and model configuration.')
   } finally { lines.close() }
-}
-
-/**
- * Use Claude Code's user settings on each launch, including the current CC Switch route.
- * @param run - Workspace, prompt and optional previous native session.
- * @returns Text deltas followed by the acknowledged native session ID.
- */
-export async function* claudeTurn(run: Run): AsyncGenerator<Output> {
-  if (!run.instructions) {
-    yield* streamClaude(run, [])
-    return
-  }
-  const dir = await mkdtemp(join(tmpdir(), 'maiko-claude-'))
-  try {
-    const path = join(dir, 'instructions.md')
-    await writeFile(path, run.instructions, { flag: 'wx', mode: 0o600, signal: run.signal })
-    yield* streamClaude(run, ['--append-system-prompt-file', path, '--system-prompt-snapshot', 'off'])
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
-}
-
-async function* streamClaude(run: Run, instructions: string[]): AsyncGenerator<Output> {
-  const child = start(run, [
-    ...instructions, '-p', '--verbose', '--output-format', 'stream-json', '--include-partial-messages',
-    '--setting-sources', 'user', '--tools', '', '--strict-mcp-config', '--disable-slash-commands',
-    '--permission-mode', 'dontAsk',
-    ...run.model === 'default' ? [] : ['--model', run.model],
-    ...run.effort ? ['--effort', run.effort] : [],
-    ...run.resume ? ['--resume', run.resume] : run.ephemeral ? ['--no-session-persistence'] : [],
-  ])
-  let streamed = false
-  try {
-    child.stdin?.end(run.prompt)
-    for await (const frame of messages(child, run.signal)) {
-      if (frame.type === 'stream_event') {
-        const event = record(frame.event)
-        const delta = record(event.delta)
-        if (event.type === 'content_block_delta' && delta.type === 'text_delta' && typeof delta.text === 'string') {
-          streamed = true
-          yield { text: delta.text }
-        }
-      }
-      if (frame.type !== 'result') continue
-      if (frame.is_error || frame.subtype !== 'success' || typeof frame.session_id !== 'string' || !frame.session_id) {
-        throw new Error(run.resume
-          ? 'Claude Code 未能继续会话，请检查原会话、CC Switch 账号及额度。历史已保留。'
-          : 'Claude Code 请求失败，请检查 CLI 登录、CC Switch 账号、模型及额度。')
-      }
-      if (!streamed && typeof frame.result === 'string' && frame.result) yield { text: frame.result }
-      yield { nativeId: frame.session_id, ...frame.usage ? { usage: tokenCounts(frame.usage, false) } : {} }
-      return
-    }
-  } finally {
-    child.terminate()
-    await child.done.catch(() => {})
-  }
 }
 
 /**
@@ -189,7 +129,7 @@ export async function* codexTurn(run: Run): AsyncGenerator<Output> {
         const item = record(params.item)
         if (item.type === 'agentMessage' && !emitted.has(item.id) && typeof item.text === 'string') yield { text: item.text }
       } else if (frame.method === 'thread/tokenUsage/updated') {
-        usage = tokenCounts(record(params.tokenUsage).last, true)
+        usage = tokenCounts(record(params.tokenUsage).last)
       } else if (frame.method === 'turn/completed') {
         const turn = record(params.turn)
         if (turn.id !== turnId) continue

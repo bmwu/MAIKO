@@ -125,7 +125,9 @@ An empty `prompt.content` array requests a new turn only for an eligible failed,
 
 #### What the model sees
 
-Claude Code receives the DSH system prompt through `--append-system-prompt-file` in a temporary file. Codex reads its existing developer instructions through the local app server and appends the DSH instructions. Editable workspace preferences stay in user context. When the current session exposes Hindsight, the CLI can search, list and read pages through DSH. Recalled material is labeled as background. The CLI bridge excludes ingestion, initiative capture and diagnostics.
+Claude Code uses a persistent Agent SDK query per workbench conversation. Only declared document and read-only memory tools reach DSH through in-process MCP. The agent loop checks approvals, records edits and returns results to the original request. The SDK skips user and project settings, including hooks. MAIKO passes selected account, model and endpoint variables from Claude settings and supplies the DSH system instructions. Idle queries close after five minutes. A matching session can resume from its saved native ID.
+
+Codex reads its existing developer instructions through the local app server and appends the DSH instructions. Editable workspace preferences stay in user context. When the current session exposes Hindsight, the CLI can search, list and read pages through DSH. Recalled material is labeled as background. The CLI bridge excludes ingestion, initiative capture and diagnostics.
 
 #### Token effect
 

@@ -228,6 +228,8 @@
     # also drops the two value lines.
     - id: harness-dev-context
       name: '@deepseek-ai/dsh-harness-dev-context'
+      # The office workbench should never advertise app.asar as a source checkout.
+      disabled: !!js "process.env.DSH_HARNESS_DEV_CONTEXT !== '1'"
 
     # The plugin-events stream, always mounted: it delivers graph changes,
     # synced configuration, and rebuilt bundles (the last only while a rebuild

@@ -10,7 +10,8 @@ import type { GenerateOptions, LlmAdapter, ReasoningEffortId, StreamChunk } from
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { installWorkbenchCli } from '../src/cli-chat.ts'
-import { claudeTurn, codexTurn } from '../src/cli-protocol.ts'
+import { scriptedClaude } from './claude-fixture.ts'
+import { codexTurn } from '../src/cli-protocol.ts'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
@@ -42,22 +43,6 @@ const success = { type: 'result', subtype: 'success', result: 'hello', session_i
 const turn = { threadId: 'native', turnId: 'turn' }
 const started = [{ id: 1, result: {} }, { id: 2, result: { thread: { id: 'native' } } }, { id: 3, result: { turn: { id: 'turn' } } }]
 const complete = { method: 'turn/completed', params: { ...turn, turn: { id: 'turn', status: 'completed' } } }
-
-it('streams Claude text once, lets the CLI pick Auto and keeps auxiliary calls out of chat history', async () => {
-  const t = transport(['', { type: 'stream_event', event: {} }, { type: 'stream_event',
-    event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'hello' } } }, success])
-  const events = await collect(claudeTurn({ ...t.run, ephemeral: true }))
-  expect(t.writes).toEqual(['hi'])
-  const spec = t.spawn.mock.calls[0]![0]
-  expect(spec.argv).toContain('--no-session-persistence')
-  expect(spec.argv).not.toContain('--model')
-  expect(spec.argv).not.toContain('--effort')
-  expect(spec.env).toHaveProperty('ANTHROPIC_AUTH_TOKEN', undefined)
-  expect(events).toEqual([{ text: 'hello' }, { nativeId: 'native', usage: {
-    inputTokens: 8, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0,
-  } }])
-  expect(t.terminate).toHaveBeenCalledOnce()
-})
 
 it('resumes only the intended Codex thread, ignores other turns and rejects unsolicited server approvals', async () => {
   const t = transport([...started, { id: 1, method: 'item/commandExecution/requestApproval' },
@@ -101,17 +86,6 @@ it.each([
   expect(t.terminate).toHaveBeenCalledOnce()
 })
 
-it('reports failed Claude login and resume separately without disclosing raw diagnostics', async () => {
-  for (const resume of [undefined, 'native']) {
-    const t = transport([{ type: 'result', is_error: true, result: 'private' }])
-    await expect(collect(claudeTurn({ ...t.run, ...resume ? { resume } : {} })))
-      .rejects.toThrow(resume ? '未能继续' : '请求失败')
-  }
-  const t = transport([])
-  await expect(collect(claudeTurn({ ...t.run, signal: AbortSignal.abort() }))).rejects.toThrow()
-  expect(t.spawn).not.toHaveBeenCalled()
-})
-
 async function fixture(frames: unknown[] = [success]) {
   const dir = await mkdtemp(join(tmpdir(), 'cli-models-'))
   onTestFinished(async () => { vi.unstubAllEnvs(); await rm(dir, { recursive: true, force: true }) })
@@ -122,13 +96,21 @@ async function fixture(frames: unknown[] = [success]) {
   const settings: Record<string, unknown> = {}
   let adapter!: LlmAdapter
   const t = transport(frames)
+  const prompts: string[] = []
+  const instructions: string[] = []
+  const cleanup = { on: vi.fn(), effect: (setup: () => () => void) => onTestFinished(setup()) }
+  const spawn = vi.fn((spec: SubprocessSpawnSpec) => {
+    if (spec.argv.includes('app-server')) return t.spawn(spec)
+    return scriptedClaude(({ prompt }) => { prompts.push(prompt ?? ''); return frames }, instructions)
+  })
   const ctx = {
+    ...cleanup,
     llm: { registerAdapter: (_: string[], instance: LlmAdapter) => { adapter = instance } },
     get: (name: string) => name === 'settings' ? { describe: () => [{ ns: 'ui-settings-models', value: settings }] } : undefined,
-    sessions: { get: () => ({ header: { cwd: dir } }) }, subprocess: t,
+    sessions: { get: () => ({ header: { cwd: dir } }) }, subprocess: { spawn },
   }
   installWorkbenchCli(ctx as unknown as Context)
-  return { ...t, dir, settings, adapter }
+  return { ...t, dir, settings, adapter, spawn, prompts, instructions, cleanup }
 }
 
 const user = (text: string) => ({ role: 'user' as const, content: [{ type: 'text' as const, text }] })
@@ -172,20 +154,23 @@ it('passes an explicit Claude effort with the configured model and preserves an 
   expect(model.reasoning?.efforts.map(level => level.id)).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
   expect(model.reasoning?.defaultEffort).toBeUndefined()
   await collect(adapter.stream({ ...base, reasoningEffort: brandString<ReasoningEffortId>('high') }))
-  expect(spawn.mock.calls[0]![0].argv.slice(-4)).toEqual(['--model', 'MiniMax', '--effort', 'high'])
+  expect(spawn.mock.calls[0]![0].argv).toEqual(expect.arrayContaining(['--model', 'MiniMax', '--effort', 'high', '--setting-sources=', '']))
 })
 
 it('reconstructs the same conversation from its persisted replay data and isolates a fork', async () => {
   const first = await fixture()
   const events: StreamChunk[] = await collect(first.adapter.stream(base))
   const finish = events.find(event => event.type === 'finish')!
-  expect(finish.replayState).toEqual({ response: { cwd: first.dir, sessionId: 'one', nativeId: 'native' } })
+  expect(finish.replayState).toEqual({ response: { cwd: first.dir, sessionId: 'one', nativeId: 'native', protocol: 'sdk' } })
   const history = [...base.messages, { role: 'assistant', content: [{ type: 'text', text: 'answer' }],
     source: { provider: base.provider, model: base.model, kind: 'model', replayState: structuredClone(finish.replayState) } }, user('second')]
   const run = async (id: string) => {
-    const t = transport([success])
+    const t = { spawn: first.spawn, writes: first.prompts }
+    t.spawn.mockClear()
+    t.writes.length = 0
     let adapter!: LlmAdapter
     installWorkbenchCli({
+      ...first.cleanup,
       llm: { registerAdapter: (_: string[], instance: LlmAdapter) => { adapter = instance } },
       get: () => undefined, sessions: { get: () => ({ header: { cwd: first.dir } }) }, subprocess: t,
     } as unknown as Context)
@@ -193,7 +178,7 @@ it('reconstructs the same conversation from its persisted replay data and isolat
     return t
   }
   const continued = await run('one')
-  expect(continued.spawn.mock.calls[0]![0].argv).toContain('--resume')
+  expect(continued.spawn.mock.calls[0]![0].argv.join(' ')).toMatch(/--resume[ =]native/)
   expect(continued.writes).toEqual(['user: second'])
   const fork = await run('two')
   expect(fork.spawn.mock.calls[0]![0].argv).not.toContain('--resume')
@@ -246,7 +231,7 @@ it('forwards multiple Codex text deltas into one DSH text block', async () => {
 it('closes missing pipes and tolerates a cancelled write and a failed process exit', async () => {
   const t = transport([])
   const failed = t.spawn({ argv: ['/fixture'], cwd: '/docs', graceMs: 2000, stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' } })
-  const stream = claudeTurn({ ...t.run, spawn: () => ({ ...failed, stdout: undefined, done: Promise.reject(new Error('abort')) }) })
+  const stream = codexTurn({ ...t.run, spawn: () => ({ ...failed, stdout: undefined, done: Promise.reject(new Error('abort')) }) })
   const reading = collect(stream)
   t.stdin.emit('error', new Error('closed'))
   await expect(reading).rejects.toThrow('communication unavailable')
@@ -278,15 +263,19 @@ it.each(['{"name":"hindsight_ingest_document","arguments":{}}', '{"name":"hindsi
     spawn.mockImplementationOnce(() => {
       const stdin = new PassThrough()
       const stdout = new PassThrough()
+      stdout.write(started.map(frame => JSON.stringify(frame)).join('\n') + '\n')
       stdin.on('data', (data: Buffer) => {
-        const prompt = data.toString()
+        const { method, params } = JSON.parse(data.toString())
+        if (method !== 'turn/start') return
+        const prompt = String(params.input[0].text)
         expect(prompt).not.toContain('"name":"bash"')
         const tag = prompt.match(/MAIKO_TOOL_[a-f0-9-]+ /)![0]
-        stdout.end(JSON.stringify({ ...success, result: tag + payload }) + '\n')
+        stdout.end([{ method: 'item/agentMessage/delta', params: { ...turn, delta: tag + payload } }, complete]
+          .map(frame => JSON.stringify(frame)).join('\n') + '\n')
       })
       return { stdin, stdout, terminate: vi.fn(), done: Promise.resolve() } as unknown as SubprocessHandle
     })
-    const events = collect(adapter.stream({ ...base,
+    const events = collect(adapter.stream({ ...base, provider: 'maiko-codex',
       messages: [{ role: 'user', content: [{ type: 'text', text: 'write' }, { type: 'image' } as never] }],
       tools: ['write', 'bash'].map(name => ({ name, parameters: {}, description: 'fixture' })),
     }))
@@ -309,17 +298,14 @@ it('passes DSH guidance when Codex has no configured instructions and rejects mi
   expect(invalid.terminate).toHaveBeenCalledOnce()
 })
 
-it('sends only text system blocks through Claude’s temporary instruction file and removes it after a failed turn', async () => {
-  const { adapter, spawn, writes } = await fixture([{ ...success, is_error: true }])
+it('sends only system text through Claude SDK and redacts failed replies', async () => {
+  const { adapter, instructions, prompts } = await fixture([{ ...success, is_error: true }])
   await expect(collect(adapter.stream({ ...base, messages: [
     { role: 'system', content: [{ type: 'text', text: 'workbench rules' }, { type: 'image' }] } as never,
     user('my question'),
   ] }))).rejects.toThrow('请求失败')
-  const { argv } = spawn.mock.calls[0]![0]
-  const path = argv[argv.indexOf('--append-system-prompt-file') + 1]!
-  expect(path).toContain('instructions.md')
-  await expect(access(path)).rejects.toMatchObject({ code: 'ENOENT' })
-  expect(writes).toEqual(['user: my question'])
+  expect(instructions).toEqual(['workbench rules'])
+  expect(prompts).toEqual(['user: my question'])
 })
 
 it('uses the original Codex thread only for unchanged guidance and replays DSH history when instructions change', async () => {
@@ -338,4 +324,141 @@ it('uses the original Codex thread only for unchanged guidance and replays DSH h
     expect(t.writes[3]).toContain(changed ? 'thread/start' : 'thread/resume')
     expect(t.writes[4]?.includes('user: hello')).toBe(changed)
   }
+})
+
+function afterReply(dir: string, text = 'follow up'): GenerateOptions {
+  return { ...base, messages: [...base.messages, { role: 'assistant', content: [{ type: 'text', text: 'answer' }],
+    source: { kind: 'model', provider: base.provider, model: base.model,
+      replayState: { response: { protocol: 'sdk', nativeId: 'native', sessionId: base.sessionId, cwd: dir } } } } as never, user(text)] }
+}
+
+it('reuses one process for two turns but rotates it after CC Switch changes account, without passing hooks or persisting secrets', async () => {
+  const { adapter, dir, spawn, prompts } = await fixture()
+  const configure = (account: string) => writeFile(join(dir, 'settings.json'), JSON.stringify({
+    env: { ANTHROPIC_AUTH_TOKEN: account, ANTHROPIC_BASE_URL: 'https://example.invalid', MAIKO_UNRELATED: 'private' },
+    hooks: { Stop: [{ command: 'never-run' }] },
+  }))
+  await configure('fixture-account-1')
+  const first = await collect(adapter.stream(base))
+  await collect(adapter.stream(afterReply(dir)))
+  expect(spawn).toHaveBeenCalledOnce()
+  await configure('fixture-account-2')
+  const second = await collect(adapter.stream(afterReply(dir, 'another')))
+  expect(spawn).toHaveBeenCalledTimes(2)
+  expect(prompts).toEqual(['user: hello', 'user: follow up', 'user: another'])
+  expect(spawn.mock.calls.map(([spec]) => spec.env?.ANTHROPIC_AUTH_TOKEN)).toEqual(['fixture-account-1', 'fixture-account-2'])
+  for (const [spec] of spawn.mock.calls) {
+    expect(spec.env?.MAIKO_UNRELATED).toBeUndefined()
+    expect(spec.argv).toContain('--setting-sources=')
+    expect(spec.argv).toContain('--strict-mcp-config')
+    expect(spec.argv).not.toContain('never-run')
+  }
+  expect(JSON.stringify([first, second, prompts])).not.toContain('fixture-account')
+})
+
+it('streams text containing an old MAIKO_TOOL_ marker as ordinary prose and counts cache tokens only once', async () => {
+  const delta = (text: string) => ({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } })
+  const { adapter } = await fixture([delta(''), delta('MAIKO_TOOL_'), delta('not json'),
+    { ...success, usage: { ...success.usage, cache_read_input_tokens: 2, cache_creation_input_tokens: 3 } }])
+  const chunks = await collect(adapter.stream(base))
+  expect(chunks.filter(c => c.type === 'block-end')).toEqual([{ type: 'block-end', index: 0, block: { type: 'text', text: 'MAIKO_TOOL_not json' } }])
+  expect(chunks.at(-2)).toMatchObject({ type: 'usage', usage: { cacheReadTokens: 2, cacheWriteTokens: 3 } })
+})
+
+it('aborts an in-flight query, refuses concurrent submissions, and does not resume a cancelled request automatically', async () => {
+  const { adapter, spawn } = await fixture()
+  const started = Promise.withResolvers<boolean>()
+  spawn.mockImplementationOnce(() => scriptedClaude(() => { started.resolve(true); return undefined }))
+  const controller = new AbortController()
+  const running = collect(adapter.stream({ ...base, signal: controller.signal }))
+  await started.promise
+  await expect(collect(adapter.stream(base))).rejects.toThrow('正在运行')
+  controller.abort()
+  await expect(running).rejects.toThrow()
+  await expect(collect(adapter.stream({ ...base, signal: controller.signal }))).rejects.toThrow()
+  expect(spawn).toHaveBeenCalledOnce()
+  await collect(adapter.stream(base))
+  expect(spawn).toHaveBeenCalledTimes(2)
+})
+
+it.each(['wrong ID', 'scope narrowed', 'turn ended', 'session disposed'])('settles an abandoned MCP request without a new process when %s', async (reason) => {
+  const { adapter, spawn, cleanup } = await fixture()
+  spawn.mockImplementationOnce(() => scriptedClaude(() => ({ name: 'write', arguments: { file_path: 'a.md', content: 'x' } })))
+  const tools = [{ name: 'write', parameters: {}, description: 'write' }]
+  const chunks = await collect(adapter.stream({ ...base, tools }))
+  const end = chunks.find(c => c.type === 'block-end')
+  if (end?.block.type !== 'tool-call') throw new Error('missing tool request')
+  const { id } = end.block
+  if (reason === 'turn ended' || reason === 'session disposed') {
+    const topic = reason === 'turn ended' ? 'session/event' : 'session/disposed'
+    const handler = cleanup.on.mock.calls.find(([name]) => name === topic)![1]
+    handler({ id: base.sessionId }, { type: 'turn/end' })
+  }
+  const messages = [...base.messages, { role: 'assistant', source: { provider: base.provider }, content: [end.block] },
+    { role: 'tool', toolCallId: reason === 'wrong ID' ? 'another' : id, content: [{ type: 'text', text: 'stale' }] }]
+  await expect(collect(adapter.stream({ ...base, tools: reason === 'scope narrowed' ? [] : tools,
+    messages } as GenerateOptions))).rejects.toThrow(/已失效|已中断/)
+  expect(spawn).toHaveBeenCalledOnce()
+})
+
+it('reports a failed resume without exposing CLI diagnostics or retrying a write', async () => {
+  const { adapter, dir, spawn } = await fixture([{ ...success, is_error: true, result: 'private' }])
+  await expect(collect(adapter.stream(afterReply(dir)))).rejects.toThrow('未能继续')
+  expect(spawn).toHaveBeenCalledOnce()
+})
+
+it.each(['low', 'medium', 'xhigh', 'max'])('keeps the selected Claude effort %s on a replacement query', async (level) => {
+  const { adapter, spawn } = await fixture()
+  await collect(adapter.stream({ ...base, reasoningEffort: brandString<ReasoningEffortId>(level) }))
+  expect(spawn.mock.calls[0]![0].argv.join(' ')).toContain('--effort ' + level)
+})
+
+it('rejects unlisted MCP names and checks Claude permissions before letting DSH handle a declared tool', async () => {
+  const { adapter, spawn } = await fixture()
+  const feedback: unknown[] = []
+  const permission = (name: string) => ({ type: 'control_request', request_id: name,
+    request: { subtype: 'can_use_tool', tool_name: name, input: {}, tool_use_id: 'id-' + name } })
+  spawn.mockImplementationOnce(() => scriptedClaude(({ prompt, result }) => {
+    if (prompt) return [permission('Bash'), permission('mcp__vault__read')]
+    feedback.push(result)
+    if (feedback.length === 2) return { name: 'bash', arguments: {} }
+    if (feedback.length === 3) return 'ok'
+    return undefined
+  }))
+  const events = await collect(adapter.stream({ ...base, tools: [{ name: 'read', description: 'read', parameters: {} }] }))
+  expect(feedback).toEqual(expect.arrayContaining([expect.objectContaining({ behavior: 'deny' }),
+    expect.objectContaining({ behavior: 'allow' }), expect.objectContaining({ isError: true })]))
+  expect(events.at(-1)).toMatchObject({ reason: { kind: 'stop' } })
+})
+
+it('keeps text before a tool and sends a denial only to its MCP callback without replaying it as another user prompt', async () => {
+  const { adapter, spawn } = await fixture()
+  const feedback: unknown[] = []
+  spawn.mockImplementationOnce(() => scriptedClaude(({ prompt, result }) => {
+    if (!prompt) { feedback.push(result); return 'understood' }
+    return [{ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Checking' } } },
+      { type: 'control_request', request_id: 'check', request: { subtype: 'mcp_message', server_name: 'vault',
+        message: { jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'read' } } } }]
+  }))
+  const tools = [{ name: 'read', description: 'read', parameters: {} }]
+  const chunks = await collect(adapter.stream({ ...base, tools }))
+  const end = chunks.find(c => c.type === 'block-end' && c.index === 1)
+  if (end?.type !== 'block-end' || end.block.type !== 'tool-call') throw new Error('expected text and a tool')
+  const messages = [...base.messages, { role: 'assistant', source: { provider: base.provider }, content: [end.block] },
+    { role: 'tool', toolCallId: end.block.id, isError: true, content: [{ type: 'text', text: 'denied' }, { type: 'image' }] },
+    { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'stop editing' }, { type: 'image' }] }]
+  await collect(adapter.stream({ ...base, tools, messages } as GenerateOptions))
+  expect(feedback).toEqual([{ content: [{ type: 'text', text: 'denied' }, { type: 'text', text: 'User follow-up: stop editing' }], isError: true }])
+  expect(spawn).toHaveBeenCalledOnce()
+})
+
+it('handles empty Codex results, blank protocol lines and a one-shot literal tag prefix with usage', async () => {
+  const { adapter } = await fixture(['', ...started, complete])
+  const options = { ...base, provider: 'maiko-codex' }
+  await expect(collect(adapter.stream(options))).rejects.toThrow('没有返回')
+  const second = await fixture([...started, { method: 'item/agentMessage/delta', params: { ...turn, delta: 'MAIKO_' } },
+    { method: 'thread/tokenUsage/updated', params: { ...turn, tokenUsage: { last: { inputTokens: 10 } } } }, complete])
+  const result = await collect(second.adapter.stream({ ...options, purpose: 'title' as never }))
+  expect(result.at(-2)).toMatchObject({ type: 'usage', usage: { inputTokens: 10 } })
+  expect(result.at(-1)).not.toHaveProperty('replayState')
 })

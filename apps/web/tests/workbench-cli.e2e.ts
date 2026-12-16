@@ -14,24 +14,30 @@ it.skipIf(process.platform === 'win32')('refreshes workspace preferences, resume
   vi.stubEnv('CLAUDE_CONFIG_DIR', root)
   vi.stubEnv('CODEX_HOME', root)
   await writeFile(join(root, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_MODEL: 'MiniMax-Test' } }))
-  await writeFile(join(root, 'claude'), `#!/bin/sh
-input=$(cat)
-case "$input" in
-  *write-test-note*)
-    tag=$(printf '%s' "$input" | grep -Eo 'MAIKO_TOOL_[0-9a-f-]+' | head -1)
-    if [ -n "$tag" ]; then
-      printf '%s\\n' '{"type":"result","subtype":"success","result":"'"$tag"' {\\"name\\":\\"write\\",\\"arguments\\":{\\"file_path\\":\\"fixture.md\\",\\"content\\":\\"from-dsh\\"}}","session_id":"test-native"}'
-      exit 0
-    fi ;;
-esac
-case "$*" in
-  *"--effort high"*"--resume test-native"*)
-    case "$input" in *updated-workflow*|*from-dsh*) message=continued-test-answer ;; *) message=missing-update ;; esac ;;
-  *"--effort medium"*)
-    case "$input" in *initial-workflow*) message=first-test-answer ;; *) message=missing-preference ;; esac ;;
-  *) message=incorrect-effort ;;
-esac
-echo '{"type":"result","subtype":"success","result":"'"$message"'","session_id":"test-native","usage":{"input_tokens":10,"output_tokens":5}}'
+  await writeFile(join(root, 'claude'), `#!/usr/bin/env node
+const send = frame => console.log(JSON.stringify(frame))
+const finish = result => send({ type: 'result', subtype: 'success', result, session_id: 'test-native', usage: { input_tokens: 10, output_tokens: 5 } })
+const args = process.argv.slice(2).join(' ')
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const frame = JSON.parse(line)
+  if (frame.type === 'control_request') {
+    send({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response: {} } })
+  } else if (frame.type === 'user') {
+    const input = frame.message.content
+    if (input.includes('Current DeepSeek Harness implementation checkout:')) finish('unexpected development context')
+    else if (input.includes('write-test-note')) {
+      send({ type: 'control_request', request_id: 'file', request: { subtype: 'mcp_message', server_name: 'vault',
+        message: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'write',
+          arguments: { file_path: 'fixture.md', content: 'from-dsh' } } } } })
+    } else if (args.includes('--effort high') && /--resume[ =]test-native/.test(args) && input.includes('updated-workflow')) {
+      finish('continued-test-answer')
+    } else if (args.includes('--effort medium') && input.includes('initial-workflow')) {
+      finish('first-test-answer')
+    } else finish('incorrect-effort-or-context')
+  } else if (frame.response?.request_id === 'file') {
+    finish(frame.response.response?.mcp_response?.result?.isError ? 'write denied' : 'file written')
+  }
+})
 `, { mode: 0o755 })
   await writeFile(join(root, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
   const scaffold = await launchWebScaffold({ workbenchCli: true, developerTools: true })

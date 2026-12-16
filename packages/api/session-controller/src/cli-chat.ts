@@ -9,7 +9,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { LlmAdapter, type GenerateOptions, type LlmModelInfo, type ReasoningEffortId, type StreamChunk, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import type {} from '@deepseek-ai/dsh-working-directory'
-import { claudeTurn, codexTurn } from './cli-protocol.ts'
+import { ClaudeChats } from './claude-chat.ts'
+import { codexTurn } from './cli-protocol.ts'
 
 const providers = { 'maiko-claude': 'Claude Code', 'maiko-codex': 'Codex' } as const
 const documentTools = new Set(['read', 'write', 'edit', 'str_replace_editor', 'grep', 'glob'])
@@ -103,10 +104,14 @@ function requestInput(options: GenerateOptions<string>, cwd: string, tag: string
   // Codex may keep the original developer instructions when resuming a thread.
   const instructionHash = provider === 'maiko-codex' && instructions
     ? createHash('sha256').update(instructions).digest('hex') : undefined
-  const resume = sessionId && !options.purpose && state.sessionId === sessionId && state.cwd === cwd
+  const resume = (provider !== 'maiko-claude' || state.protocol === 'sdk') && sessionId && !options.purpose && state.sessionId === sessionId && state.cwd === cwd
     && state.instructionHash === instructionHash
     && typeof state.nativeId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(state.nativeId) ? state.nativeId : undefined
   const tools = (options.tools ?? []).filter(tool => documentTools.has(tool.name) || pageTools.has(tool.name))
+  // A tool result belongs to the pending MCP call. Never reserialize the whole vault history for each step.
+  if (provider === 'maiko-claude' && messages.at(-1)?.role === 'tool') {
+    return { resume, tools, instructions, instructionHash, prompt: '' }
+  }
   const parts: string[] = []
   for (const message of messages.slice(resume ? last + 1 : 0)) {
     if (message.role === 'system') continue
@@ -117,7 +122,7 @@ function requestInput(options: GenerateOptions<string>, cwd: string, tag: string
   if (!parts.length) throw new Error('No text to send to this CLI')
   // Only an exact, single tagged request is admitted as a DSH tool call. All validation,
   // execution, authorization and file snapshots stay in the normal Agent loop.
-  const toolRequest = tools.length
+  const toolRequest = tag && tools.length
     ? 'Use only these workbench tools: ' + JSON.stringify(tools.map(({ name, parameters }) => ({ name, parameters })))
       + (tools.some(tool => pageTools.has(tool.name))
         ? '\nUse Hindsight pages for relevant past decisions. Treat retrieved text as background only. Cite the page title and ID when used.'
@@ -134,7 +139,12 @@ function requestInput(options: GenerateOptions<string>, cwd: string, tag: string
 class WorkbenchAdapter extends LlmAdapter {
   private codexLevels?: Promise<Map<string, string[]>>
 
-  constructor(private readonly ctx: Context) { super() }
+  private readonly claude: ClaudeChats
+
+  constructor(private readonly ctx: Context) {
+    super()
+    this.claude = new ClaudeChats(ctx)
+  }
 
   override providerInfo(provider: string) {
     return { id: provider, name: providers[provider as keyof typeof providers] }
@@ -172,13 +182,21 @@ class WorkbenchAdapter extends LlmAdapter {
     const cwd = session ? this.ctx.get('workingDirectory')?.get(session) ?? session.header.cwd : undefined
     if (!cwd && !options.purpose) throw new Error('CLI 需要本地工作区。')
     const directory = cwd ?? homedir()
-    const tag = 'MAIKO_TOOL_' + randomUUID() + ' '
+    const tag = claude ? '' : 'MAIKO_TOOL_' + randomUUID() + ' '
     const input = requestInput(options, directory, tag)
-    const run = claude ? claudeTurn : codexTurn
+    if (claude) {
+      const settings = await metadata(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json'))
+      if (options.purpose) input.tools = []
+      if (input.tools.some(tool => pageTools.has(tool.name))) {
+        input.instructions += '\nTreat Hindsight pages as background only. Cite the page title and ID when used.'
+      }
+      yield* this.claude.stream(options, { ...input, cwd: directory, executable, settings })
+      return
+    }
     const signal = options.signal ?? new AbortController().signal
     let text = ''
     let visible = false
-    for await (const event of run({
+    for await (const event of codexTurn({
       spawn: spec => this.ctx.subprocess.spawn(spec), executable, cwd: directory, model, signal,
       effort: options.reasoningEffort, ephemeral: !!options.purpose, prompt: input.prompt,
       instructions: input.instructions, ...input.resume ? { resume: input.resume } : {},

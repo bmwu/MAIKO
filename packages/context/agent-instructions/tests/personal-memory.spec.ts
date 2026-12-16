@@ -1,5 +1,5 @@
 /** DSH Loader, real file tools and workbench CLI adapters. External model and memory responses are scripted. */
-import { readFileSync } from 'node:fs'
+import { scriptedClaude } from '../../../api/session-controller/tests/claude-fixture.ts'
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,6 +20,10 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { installWorkbenchCli } from '../../../api/session-controller/src/cli-chat.ts'
+import LocalSubprocess from '../../../subprocess/subprocess-local/src/index.ts'
+import * as Observations from '../../../fs/fs-observation-policy/src/index.ts'
+import * as Changes from '../../../deliverables/workspace-changes/src/index.ts'
+import { loopbackModel, replacement } from './claude-loopback.ts'
 import * as instructions from '../src/index.ts'
 
 const preference = '撰写产品方案前先调研已有源码。'
@@ -42,6 +46,7 @@ async function fixture() {
   vi.stubEnv('DSH_AGENTS_HOME', home)
   vi.stubEnv('PATH', home)
   vi.stubEnv('CODEX_HOME', home)
+  vi.stubEnv('CLAUDE_CONFIG_DIR', home)
   for (const bin of ['claude', 'codex']) await writeFile(join(home, process.platform === 'win32' ? bin + '.exe' : bin), '', { mode: 0o755 })
   provideWorkingDirectoryFixture(ctx)
   await ctx.plugin(LlmRuntime)
@@ -72,27 +77,22 @@ it('persists Claude’s explicit preference through DSH write and supplies it to
       const stdin = new PassThrough()
       const stdout = new PassThrough()
       const send = (value: unknown) => stdout.write(JSON.stringify(value) + '\n')
-      const index = argv.indexOf('--append-system-prompt-file')
-      if (index !== -1) claudeInstructions.push(readFileSync(argv[index + 1]!, 'utf8'))
+      if (!argv.includes('app-server')) {
+        return scriptedClaude(({ prompt }) => prompt
+          ? { name: 'write', arguments: { file_path: note, content: '## Active\n- ' + preference } }
+          : '已保存', claudeInstructions)
+      }
       stdin.on('data', (data: Buffer) => {
         const text = data.toString()
-        if (index !== -1) {
-          const tag = text.match(/MAIKO_TOOL_[a-f0-9-]+ /)?.[0] ?? ''
-          const result = claudeInstructions.length === 1
-            ? tag + JSON.stringify({ name: 'write', arguments: { file_path: note, content: '## Active\n- ' + preference } })
-            : '已保存'
-          send({ type: 'result', subtype: 'success', result, session_id: 'claude-thread' })
-        } else {
-          codexRequests.push(text)
-          const { id } = JSON.parse(text) as Packet
-          if (id === 1) send({ id, result: {} })
-          if (id === 4) send({ id, result: { config: { developer_instructions: 'Existing guidance' } } })
-          if (id === 2) send({ id, result: { thread: { id: 'new' } } })
-          if (id === 3) {
-            send({ id, result: { turn: { id: 'turn' } } })
-            send({ method: 'item/agentMessage/delta', params: { threadId: 'new', delta: 'ok' } })
-            send({ method: 'turn/completed', params: { threadId: 'new', turn: { id: 'turn', status: 'completed' } } })
-          }
+        codexRequests.push(text)
+        const { id } = JSON.parse(text) as Packet
+        if (id === 1) send({ id, result: {} })
+        if (id === 4) send({ id, result: { config: { developer_instructions: 'Existing guidance' } } })
+        if (id === 2) send({ id, result: { thread: { id: 'new' } } })
+        if (id === 3) {
+          send({ id, result: { turn: { id: 'turn' } } })
+          send({ method: 'item/agentMessage/delta', params: { threadId: 'new', delta: 'ok' } })
+          send({ method: 'turn/completed', params: { threadId: 'new', turn: { id: 'turn', status: 'completed' } } })
         }
       })
       return { stdin, stdout, terminate: () => stdout.end(), done: Promise.resolve() }
@@ -206,17 +206,10 @@ it('routes native Hindsight page recall and a full page read through the workben
   const prompts: string[] = []
   ctx.provide('subprocess', {
     spawn() {
-      const stdin = new PassThrough()
-      const stdout = new PassThrough()
-      stdin.on('data', (data: Buffer) => {
-        const input = data.toString()
-        prompts.push(input)
-        const tag = input.match(/MAIKO_TOOL_[a-f0-9-]+ /)?.[0] ?? ''
-        const result = prompts.length === 1
-          ? tag + JSON.stringify({ name: 'hindsight_read_page', arguments: { page_id: page.id } }) : 'ok'
-        stdout.end(JSON.stringify({ type: 'result', subtype: 'success', result, session_id: 'native' }) + '\n')
+      return scriptedClaude(({ prompt, tools, result }) => {
+        prompts.push(prompt ? JSON.stringify({ prompt, tools }) : JSON.stringify(result))
+        return prompts.length === 1 ? { name: 'hindsight_read_page', arguments: { page_id: page.id } } : 'ok'
       })
-      return { stdin, stdout, terminate: () => stdout.end(), done: Promise.resolve() }
     },
   } as never)
   installWorkbenchCli(ctx)
@@ -229,8 +222,8 @@ it('routes native Hindsight page recall and a full page read through the workben
   expect(routes, JSON.stringify(routes)).toContain('/v1/default/banks/fixture-vault/pages/search')
   expect(prompts[0]).toContain('Recalled background only')
   expect(prompts[0]).toContain('prior-decision-excerpt')
-  expect(prompts[0]).toContain('"name":"hindsight_read_page"')
-  expect(prompts[0]).not.toContain('"name":"hindsight_ingest_document"')
+  expect(prompts[0]).toContain('"hindsight_read_page"')
+  expect(prompts[0]).not.toContain('"hindsight_ingest_document"')
   expect(routes, JSON.stringify(routes)).toContain('/v1/default/banks/fixture-vault/pages/kp-decision')
   expect(prompts[1]).toContain('full-decision-detail')
   expect(prompts[1]).not.toContain('prior-decision-excerpt')
@@ -242,3 +235,56 @@ it('routes native Hindsight page recall and a full page read through the workben
   await ctx.loader.await()
   expect(ctx.tools.get('hindsight_search_pages')).toBeUndefined()
 })
+
+it.skipIf(!process.env.MAIKO_TEST_CLAUDE)('uses one real CLI for 30 DSH file operations and a subsequent denial, with no user hooks and a non-Git diff', async () => {
+  const executable = process.env.MAIKO_TEST_CLAUDE!
+  const { ctx, home, cwd, create } = await fixture()
+  const model = await loopbackModel()
+  const marker = join(home, 'hook-marker')
+  vi.stubEnv('HOME', home)
+  await writeFile(join(cwd, 'sample.md'), 'one')
+  await writeFile(join(home, 'settings.json'), JSON.stringify({
+    env: { ANTHROPIC_MODEL: 'claude-sonnet-4-6', ANTHROPIC_API_KEY: 'local-fixture-only', ANTHROPIC_BASE_URL: model.url },
+    hooks: Object.fromEntries(['SessionStart', 'Stop', 'UserPromptSubmit'].map(name =>
+      [name, [{ hooks: [{ type: 'command', command: 'echo ' + name + ' >> "' + marker + '"' }] }]])),
+  }))
+  await ctx.plugin(LocalSubprocess)
+  const launch = ctx.subprocess.spawn.bind(ctx.subprocess)
+  const launches = vi.spyOn(ctx.subprocess, 'spawn').mockImplementation((spec) => {
+    const env = spec.env
+    if (env?.ANTHROPIC_BASE_URL !== model.url || env.ANTHROPIC_API_KEY !== 'local-fixture-only'
+      || env.CLAUDE_CONFIG_DIR !== home || !spec.argv.includes('--setting-sources=')) throw new Error('Unsafe CLI fixture configuration')
+    return launch({ ...spec, argv: [executable, ...spec.argv.slice(1)], env: {
+      ...Object.fromEntries(Object.keys(process.env).map(key => [key, undefined])),
+      HOME: home, TMPDIR: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', CLAUDE_CONFIG_DIR: home,
+      ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY, ANTHROPIC_MODEL: env.ANTHROPIC_MODEL,
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', ENABLE_TOOL_SEARCH: 'false', NO_PROXY: '127.0.0.1',
+    } })
+  })
+  await ctx.plugin(Observations)
+  await ctx.plugin(Changes, { timeoutMs: 3000, outputMaxBytes: 8388608, maxFiles: 500, maxFileBytes: 2097152, diffTimeoutMs: 100 })
+  let refuse = false
+  ctx.on('tools/pre-execute', async (_exec, next) => refuse ? { kind: 'deny', reason: 'fixture refusal' } : next())
+  installWorkbenchCli(ctx)
+  const agent = await create('probe', 'maiko-claude')
+  for (const turn of [1, 2]) {
+    refuse = turn === 2
+    agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'fixture ' + turn }] }))
+    await agent.whenIdle()
+    expect(await readFile(join(cwd, 'sample.md'), 'utf8')).toBe(replacement)
+  }
+  const events = agent.session.snapshotEvents()
+  const changes = events.filter(e => e.type === 'workspace/changes')
+  expect(changes).toHaveLength(1)
+  const seq = changes[0]!.seq
+  expect(ctx.workspaceChanges.summary(agent.session.id, seq)).toMatchObject({ turn: 1, deleted: 1, total: 1 })
+  const diff = await ctx.workspaceChanges.diff(agent.session.id, seq, 0, new AbortController().signal)
+  expect(diff).toMatchObject({ kind: 'text' })
+  expect(JSON.stringify(diff)).toContain('-one')
+  expect(JSON.stringify(diff)).toContain('+two')
+  expect(events.filter(e => e.type === 'tool/result').map(e => !!e.data.message.isError)).toEqual([...Array(30).fill(false), true])
+  expect(model.count()).toBe(33)
+  expect(launches).toHaveBeenCalledOnce()
+  await ctx.fiber.dispose()
+  await expect(readFile(marker)).rejects.toMatchObject({ code: 'ENOENT' })
+}, 30_000)

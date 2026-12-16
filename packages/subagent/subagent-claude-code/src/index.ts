@@ -145,3 +145,5 @@ export function apply(ctx: Context, config: Config): void {
   ))
 }
 /* jscpd:ignore-end */
+
+export { claudeSpawnSpec, ManagedClaudeCodeProcess } from './process.ts'
