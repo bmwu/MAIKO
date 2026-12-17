@@ -10,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import { createDirectoryWatch, type WorkspaceFileParams } from '@deepseek-ai/dsh-api-workspace-files/client'
+import { createDirectoryWatch } from '@deepseek-ai/dsh-api-workspace-files/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -41,16 +41,8 @@ export type { ExclusionRule, WorkspaceSearchPreferences } from './search-rules.t
 export type { FilesBodyProps } from './FilesBody.tsx'
 // Also keeps the Factory declaration in this entry's emitted types, which an `import type {}` would not.
 export type { TreeEntry, TreeEntryMeta, TreeEntryKind, TreeDirectoryState, FileTreeInput } from './FileTree.tsx'
-export type { WorkspaceFileParams }
 export type { FileNavigatorInput } from './FileNavigator.tsx'
 export type { NavigatorToggleInput } from './NavigatorToggle.tsx'
-
-declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
-  interface SidebarRightResourceParamsMap {
-    /** Per-navigation file tree and line reveal instructions. */
-    file: WorkspaceFileParams
-  }
-}
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {

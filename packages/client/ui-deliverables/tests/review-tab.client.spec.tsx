@@ -362,11 +362,11 @@ describe('ReviewTab', () => {
     const outside = mount({ summaries, cwd: moved, params: { index: 0 } })
     fireEvent.click(outside.view.getByRole('button', { name: 'Open notes.txt in sidebar' }))
     // The Session's directory no longer contains the file, so its address carries the absolute path.
-    expect(outside.tabActions.openResource).toHaveBeenCalledWith(fileAddressFor(SESSION, moved, '/work/app/notes.txt'), { params: { showFileTree: true } })
+    expect(outside.tabActions.openResource).toHaveBeenCalledWith(fileAddressFor(SESSION, moved, '/work/app/notes.txt'))
     outside.view.unmount()
     const inside = mount({ summaries, cwd: moved, params: { index: 1 } })
     fireEvent.click(inside.view.getByRole('button', { name: 'Open .agents/worktrees/topic/src/a.ts in sidebar' }))
-    expect(inside.tabActions.openResource).toHaveBeenCalledWith(fileAddressFor(SESSION, moved, 'src/a.ts'), { params: { showFileTree: true } })
+    expect(inside.tabActions.openResource).toHaveBeenCalledWith(fileAddressFor(SESSION, moved, 'src/a.ts'))
   })
 
   it('opens the whole file in the sidebar and the native open only with a desktop', () => {
@@ -378,7 +378,7 @@ describe('ReviewTab', () => {
     expect(injected.reloadPresentedHost).not.toHaveBeenCalled()
     expect(view.container.querySelector('[data-review-tool="open-file"] svg')?.getAttribute('width')).toBe('12')
     fireEvent.click(view.getByRole('button', { name: 'Open ~/out/big.bin in sidebar' }))
-    expect(tabActions.openResource).toHaveBeenCalledWith(fileAddressFor(SESSION, '/work/app', '/tmp/out/big.bin'), { params: { showFileTree: true } })
+    expect(tabActions.openResource).toHaveBeenCalledWith(fileAddressFor(SESSION, '/work/app', '/tmp/out/big.bin'))
     fireEvent.click(view.getByRole('button', { name: 'Native file action' }))
     expect(injected.openChanged).toHaveBeenCalledWith('viewed', 5, 1, 'open', undefined)
     act(() => { controller.state.set({ 'api/changes.open?sessionId=viewed&seq=5&index=1': 'opening' }) })

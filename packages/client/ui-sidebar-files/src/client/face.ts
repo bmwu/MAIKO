@@ -615,14 +615,8 @@ export function filesFace(
       if (navigation.revision <= home.revision) return
       const { pane, paneId } = home
       if (store.getSnapshot().byPane[paneId]?.open !== true) {
-        const { params } = navigation
-        if (params === undefined || !('showFileTree' in params) || !params.showFileTree) {
-          home.revision = navigation.revision
-          return
-        }
-        // Open only the destination's tree. Let the normal layout check below
-        // dismiss it once drawn if it would cover the entire document.
-        actions.shown(paneId, true)
+        home.revision = navigation.revision
+        return
       }
       const navigator = pane.navigator
       if (navigator === undefined || pane.drawn?.address !== navigation.address) return

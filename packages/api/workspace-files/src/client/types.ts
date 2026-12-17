@@ -21,8 +21,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export interface WorkspaceFileParams {
   /** 1-based line to scroll into view; absent leaves the position alone. */
   readonly line?: number
-  /** Reveal the workspace tree in the target pane on this navigation only. */
-  readonly showFileTree?: boolean
 }
 
 declare module '@deepseek-ai/dsh-typert-protocol' {

@@ -51,9 +51,6 @@
       "path": "../ui-slots"
     },
     {
-      "path": "../ui-sidebar-files"
-    },
-    {
       "path": "../ui-sidebar-right"
     }
   ]
