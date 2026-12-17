@@ -336,6 +336,44 @@ describe('TextPreview — pages', () => {
 })
 
 describe('TextPreview — the file\'s metadata', () => {
+  it('retries a failed external refresh in the mounted editor', () => {
+    const h = harness()
+    h.instance.actions.editorReady(TAB_ID, 'before', 'v1')
+    h.instance.actions.editorFailed(TAB_ID, new RemoteError('gateway/internal', 'read failed', {}), 'v2')
+    const props = { ...h.props(), reloadPages: vi.fn() }
+    const view = render(<TextPreview {...props} />)
+    click(view.container, '[data-document-editor-failed] button')
+    expect(props.reloadPages).toHaveBeenCalledOnce()
+  })
+
+  it('coalesces repeated editor changes without inserting a banner or replacing the document body', async () => {
+    vi.useFakeTimers()
+    try {
+      const h = harness()
+      h.instance.actions.editorReady(TAB_ID, 'before', 'v1')
+      const props = { ...h.props(), reloadPages: vi.fn() }
+      const view = render(<TextPreview {...props} />)
+      const original = body(view.container)
+      for (const version of ['v2', 'v3', 'v4']) {
+        h.setVersion(version)
+        view.rerender(<TextPreview {...props} />)
+        act(() => { vi.advanceTimersByTime(100) })
+        expect(view.container.querySelector('[data-textpreview-changed]')).toBeNull()
+        expect(body(view.container)).toBe(original)
+        expect(props.reloadPages).not.toHaveBeenCalled()
+      }
+      act(() => { vi.advanceTimersByTime(150) })
+      expect(props.reloadPages).toHaveBeenCalledOnce()
+      expect(props.reloadPages.mock.calls[0]![3]).toBe('v4')
+      h.setVersion('v5')
+      view.rerender(<TextPreview {...props} />)
+      act(() => { h.instance.actions.editorChanged(TAB_ID, 'draft') })
+      act(() => { vi.advanceTimersByTime(500) })
+      expect(props.reloadPages).toHaveBeenCalledOnce()
+      expect(view.container.querySelector('[data-textpreview-changed]')).toBeNull()
+    } finally { vi.useRealTimers() }
+  })
+
   it('refreshes by default with the toggle hidden and catches up when automatic refresh resumes', async () => {
     const h = harness({ 1: page(1, ['old'], true) })
     const view = render(<TextPreview {...h.props()} />)

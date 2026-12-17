@@ -218,9 +218,15 @@ export function TextPreview({
   }, [canRead, mode, reloadPages, reloadAll, rendererReload, tab.id, file, signal, observedVersion])
   useEffect(() => tab.actions.bindCommands({ refresh: reload }), [tab.actions, reload])
   const editorOpen = editor !== undefined && (editor.phase !== 'ready' || editor.saving || editor.text !== editor.savedText)
+  const autoReload = state?.autoRefresh && !editorOpen && changed && current !== undefined && !current.loading && meta.status === 'live'
+  const liveEditor = editor?.phase === 'ready'
   useEffect(() => {
-    if (state?.autoRefresh && !editorOpen && changed && current !== undefined && !current.loading && meta.status === 'live') reload()
-  }, [state?.autoRefresh, editorOpen, changed, current?.loading, meta.status, reload])
+    if (!autoReload) return
+    if (!liveEditor) { reload(); return }
+    // Coalesce bursts of file writes. Keep the mounted editor and its scrollport in place.
+    const timer = window.setTimeout(reload, 250)
+    return () => { window.clearTimeout(timer) }
+  }, [autoReload, liveEditor, reload])
   const content = useMemo((): DocumentContent | undefined => {
     if (mode === 'renderer') {
       if (current === undefined) return undefined
@@ -317,7 +323,7 @@ export function TextPreview({
           ? (
             <p className={css.changed} role="alert" data-document-editor-failed={editor.failure.code}>
               <span>{t('edit.readFailed', { message: editor.failure.message })}</span>
-              <button type="button" className={css.action} onClick={editorOwner?.begin}>{t('retry')}</button>
+              <button type="button" className={css.action} onClick={liveEditor ? reload : editorOwner?.begin}>{t('retry')}</button>
             </p>
           )
           : editor?.saveFailure !== undefined
@@ -327,7 +333,7 @@ export function TextPreview({
                   ? t('edit.stale') : t('edit.writeFailed', { message: editor.saveFailure.message })}</span>
               </p>
             )
-            : changed && (
+            : changed && !(liveEditor && state.autoRefresh) && (
               <p className={css.changed} data-textpreview-changed>
                 <span>{t('changed')}</span>
                 <button

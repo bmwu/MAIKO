@@ -449,6 +449,55 @@ describe('textFace', () => {
     expect(tab()).toBeUndefined()
   })
 
+  it.each([
+    ['intro\nbody\nend', 'mine\nbody\nend', 'intro\nbody\nAI', 'mine\nbody\nAI'],
+    ['a\r\nb\r\nc\r\n', 'a\r\nb\r\nmine\r\n', 'AI\r\na\r\nb\r\nc\r\n', 'AI\r\na\r\nb\r\nmine\r\n'],
+    ['a\nb\nc', 'a\nc', 'a\nb\nc\nAI', 'a\nc\nAI'],
+    ['a\nb', 'a\nmine', 'a\nb', 'a\nmine'],
+    ['a\nb', 'a\nmine', 'a\nmine', 'a\nmine'],
+  ])('merges separate Markdown lines in edit mode using a fresh guarded version %#', async (base, draft, disk, expected) => {
+    const { face, write, bytes, settleAll, controller, tab, flush } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode(base)))
+    write.mockResolvedValueOnce(failure('workspace-file/stale-version'))
+    bytes.mockResolvedValueOnce(complete('external', new TextEncoder().encode(disk)))
+    face.updateEdit(TAB_1, draft)
+    await expect(flush()).resolves.toBe(true)
+    if (disk === expected) expect(write).toHaveBeenCalledOnce()
+    else expect(write).toHaveBeenLastCalledWith(FILE, expected, 'external', expect.any(AbortSignal))
+    expect(tab()?.editor).toMatchObject({ mode: 'edit', text: expected, savedText: expected, saving: false })
+  })
+
+  it('includes typing during reconciliation and stops if another external edit races the retry', async () => {
+    const { face, write, settleAll, controller, tab, flush, outstandingAll } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('a\nb')))
+    write.mockResolvedValue(failure('workspace-file/stale-version'))
+    face.updateEdit(TAB_1, 'mine\nb')
+    const pending = flush()
+    await vi.waitFor(() => { expect(outstandingAll()).toEqual([2]) })
+    face.updateEdit(TAB_1, 'mine now\nb')
+    await settleAll(complete('v2', new TextEncoder().encode('a\nAI')))
+    await expect(pending).resolves.toBe(false)
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(write).toHaveBeenLastCalledWith(FILE, 'mine now\nAI', 'v2', expect.any(AbortSignal))
+    expect(tab()?.editor).toMatchObject({
+      text: 'mine now\nAI', savedText: 'a\nAI', saving: false, saveFailure: { code: 'workspace-file/stale-version' },
+    })
+  })
+
+  it.each(['a\nAI\nc', 'AI\nc', null])('keeps my draft when a fresh read overlaps it or fails %#', async (disk) => {
+    const { face, write, bytes, settleAll, controller, tab, flush } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('a\nb\nc')))
+    write.mockResolvedValueOnce(failure('workspace-file/stale-version'))
+    bytes.mockResolvedValueOnce(disk === null ? bytesFailure() : complete('v2', new TextEncoder().encode(disk)))
+    face.updateEdit(TAB_1, 'a\nmine\nc')
+    await expect(flush()).resolves.toBe(false)
+    expect(write).toHaveBeenCalledOnce()
+    expect(tab()?.editor).toMatchObject({ mode: 'edit', text: 'a\nmine\nc', saveFailure: { code: 'workspace-file/stale-version' } })
+  })
+
   it('waits for the latest version before closing a dirty tab and refuses stale reloads', async () => {
     const { face, write, settleAll, tab, controller, flush, read } = bench()
     face.beginEdit(TAB_1, FILE, controller.signal)
@@ -470,6 +519,40 @@ describe('textFace', () => {
     expect(tab()?.editor?.text).toBe('conflict')
     controller.abort()
     expect(flush()).toBeUndefined()
+  })
+
+  it('keeps the ready editor and scroll offset through external refresh, failure and retry', async () => {
+    const { face, settleAll, tab, controller, instance } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('before')))
+    instance.actions.scrolled(TAB_1, 320)
+    const before = tab()?.editor
+    face.reloadPages(TAB_1, FILE, controller.signal, 'v2')
+    expect(tab()?.editor).toBe(before)
+    await settleAll(bytesFailure())
+    expect(tab()?.editor).toMatchObject({ phase: 'ready', text: 'before', failure: { code: 'workspace-file/outside-workspace' } })
+    expect(tab()?.observedVersion).toBe('v2')
+    face.reloadPages(TAB_1, FILE, controller.signal, 'v2')
+    await settleAll(complete('v3', new TextEncoder().encode('external')))
+    expect(tab()).toMatchObject({ version: 'v3', observedVersion: 'v2', scrollTop: 320,
+      editor: { phase: 'ready', text: 'external', savedText: 'external', failure: undefined } })
+  })
+
+  it('retires a pending external refresh as soon as typing starts and saves against the original version', async () => {
+    const { face, settleAll, tab, controller, bytes, write, flush } = bench()
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    await settleAll(complete('v1', new TextEncoder().encode('before')))
+    face.reloadPages(TAB_1, FILE, controller.signal, 'v2')
+    face.updateEdit(TAB_1, 'local draft')
+    expect(bytes.mock.calls[1]![1].aborted).toBe(true)
+    face.beginEdit(TAB_1, FILE, controller.signal)
+    expect(bytes).toHaveBeenCalledTimes(2)
+    await settleAll(complete('v2', new TextEncoder().encode('external')))
+    expect(tab()?.editor).toMatchObject({ text: 'local draft', savedText: 'before', version: 'v1' })
+    write.mockResolvedValueOnce(failure('workspace-file/stale-version', { path: PATH }))
+    await expect(flush()).resolves.toBe(false)
+    expect(write).toHaveBeenCalledWith(FILE, 'local draft', 'v1', expect.any(AbortSignal))
+    expect(tab()?.editor).toMatchObject({ text: 'local draft', saveFailure: { code: 'workspace-file/stale-version' } })
   })
 
   it('retries a transient save before reloading, waits for active writes and keeps reading mode', async () => {
@@ -517,13 +600,13 @@ describe('textFace', () => {
   it('flushes a pending automatic save when switching to reading view', async () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
-    const { face, write, settleAll, tab, controller } = bench()
+    const { face, write, settleAll, tab, controller, flush } = bench()
     face.beginEdit(TAB_1, FILE, controller.signal)
     await settleAll(complete('v1', new TextEncoder().encode('before')))
     face.updateEdit(TAB_1, 'read this')
     face.setEditMode(TAB_1, 'read')
     expect(write).toHaveBeenCalledExactlyOnceWith(FILE, 'read this', 'v1', expect.any(AbortSignal))
-    await Promise.resolve()
+    await expect(flush()).resolves.toBe(true)
     expect(tab()?.editor).toMatchObject({ mode: 'read', text: 'read this', savedText: 'read this', version: 'v2' })
     await vi.advanceTimersByTimeAsync(800)
     expect(write).toHaveBeenCalledOnce()

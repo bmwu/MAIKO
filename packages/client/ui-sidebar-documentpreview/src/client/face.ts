@@ -19,7 +19,7 @@
 import type { BoundActions } from '@deepseek-ai/dsh-client-store'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { ReadDocumentBytes, ReadWorkspaceFilePage, SessionFile, WriteDocumentText } from './rpc.ts'
+import type { DocumentFileBytes, ReadDocumentBytes, ReadWorkspaceFilePage, SessionFile, WriteDocumentText } from './rpc.ts'
 import type { DocumentEditMode, TextStore } from './store.ts'
 import type { DocumentLoadMode } from './document/registry.ts'
 import type { Resources } from '@deepseek-ai/dsh-client-resources/client'
@@ -97,6 +97,33 @@ export interface TextInjected {
 
 /** Hylo-compatible idle window before a draft is automatically written. */
 const AUTOSAVE_DELAY_MS = 800
+
+function markdownText(file: DocumentFileBytes): string {
+  if (!file.eof || file.offset !== 0) throw new Error('Incomplete Markdown file')
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(file.data)
+}
+
+/** Treat each side's first through last changed line as one range. Never guess inside an overlap. */
+function mergeDraft(base: string, local: string, disk: string): string | null {
+  if (local === disk || local === base) return disk
+  if (base === disk) return local
+  const lines = base.split('\n')
+  function range(value: string) {
+    const next = value.split('\n')
+    let start = 0
+    while (start < lines.length && lines[start] === next[start]) start++
+    let end = lines.length
+    let tail = next.length
+    while (end > start && tail > start && lines[end - 1] === next[tail - 1]) { end--; tail-- }
+    return { start, end, insert: next.slice(start, tail) }
+  }
+  const ours = range(local)
+  const theirs = range(disk)
+  const [first, last] = ours.start < theirs.start ? [ours, theirs] : [theirs, ours]
+  if (first.start === last.start || first.end > last.start) return null
+  return lines.slice(0, first.start).concat(first.insert, lines.slice(first.end, last.start),
+    last.insert, lines.slice(last.end)).join('\n')
+}
 
 /** Full-file editing data kept beside, but outside, the serializable view store. */
 interface TabEdit {
@@ -254,7 +281,7 @@ export function textFace(
         return
       }
       if (mode === 'text-pages' && reads.edit) {
-        beginEdit(tabId, file, signal)
+        beginEdit(tabId, file, signal, observedVersion)
         return
       }
       reads.controller?.abort()
@@ -281,10 +308,28 @@ export function textFace(
       reads.saveController = controller
       reads.saveQueued = false
       const lifetime = AbortSignal.any([edit.signal, controller.signal])
-      const text = edit.text
-      const version = edit.version
+      let text = edit.text
+      const persist = async () => {
+        const result = await write(edit.file, text, edit.version, lifetime)
+        if (result.ok || result.error.code !== 'workspace-file/stale-version'
+          || lifetime.aborted || !edit.savedText.includes('\n')) return result
+        // Only retry once, against a complete fresh snapshot. Include keystrokes made during the read.
+        const fresh = await readAll(edit.file, lifetime)
+        lifetime.throwIfAborted()
+        if (!fresh.ok) return result
+        const disk = markdownText(fresh.value)
+        const merged = mergeDraft(edit.savedText, edit.text, disk)
+        if (merged === null) return result
+        text = merged
+        edit.text = merged
+        edit.savedText = disk
+        edit.version = fresh.value.version
+        actions.editorReady(tabId, disk, edit.version, edit.version, merged)
+        if (merged === disk) return { ok: true as const, value: { version: edit.version } }
+        return write(edit.file, merged, edit.version, lifetime)
+      }
       actions.editorSaving(tabId)
-      reads.pendingWrite = write(edit.file, text, version, lifetime).then((result) => {
+      reads.pendingWrite = persist().then((result) => {
         if (lifetime.aborted || reads.saveController !== controller || reads.edit !== edit) return
         delete reads.saveController
         if (!result.ok) {
@@ -334,38 +379,37 @@ export function textFace(
       }
       return drain(edit)
     }
-    const beginEdit = (tabId: TabId, file: SessionFile, signal: AbortSignal): void => {
+    const beginEdit = (tabId: TabId, file: SessionFile, signal: AbortSignal, observedVersion?: string): void => {
       if (signal.aborted) return
       const reads = readsOf(tabId, signal)
+      // A refresh must leave the live editor mounted and its guarded writer usable.
+      // A new local keystroke cancels this read before its result can replace the draft.
+      if (reads.saveController || (reads.edit && reads.edit.text !== reads.edit.savedText)) return
       reads.editorController?.abort()
-      reads.saveController?.abort()
-      delete reads.saveController
       clearSaveTimer(reads)
-      delete reads.edit
       reads.saveQueued = false
       const controller = new AbortController()
       reads.editorController = controller
       const lifetime = AbortSignal.any([signal, controller.signal])
-      actions.editorLoading(tabId)
+      if (!reads.edit) actions.editorLoading(tabId)
       void readAll(file, lifetime).then((result) => {
         if (lifetime.aborted || reads.editorController !== controller) return
         delete reads.editorController
         if (!result.ok) {
-          actions.editorFailed(tabId, result.error)
+          actions.editorFailed(tabId, result.error, observedVersion)
           return
         }
         try {
-          if (!result.value.eof || result.value.offset !== 0) throw new Error('Incomplete Markdown file')
-          const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(result.value.data)
+          const text = markdownText(result.value)
           reads.edit = { file, signal, text, savedText: text, version: result.value.version }
-          actions.editorReady(tabId, text, result.value.version)
+          actions.editorReady(tabId, text, result.value.version, observedVersion)
         } catch (error: unknown) {
-          actions.editorFailed(tabId, unexpectedFailure(error))
+          actions.editorFailed(tabId, unexpectedFailure(error), observedVersion)
         }
       }, (error: unknown) => {
         if (lifetime.aborted || reads.editorController !== controller) return
         delete reads.editorController
-        actions.editorFailed(tabId, unexpectedFailure(error))
+        actions.editorFailed(tabId, unexpectedFailure(error), observedVersion)
       })
     }
     return {
@@ -394,6 +438,8 @@ export function textFace(
         const reads = tabs.get(tabId)
         const edit = reads?.edit
         if (reads === undefined || edit === undefined) return
+        reads.editorController?.abort()
+        delete reads.editorController
         edit.text = text
         if (edit.blocked === 'failure') delete edit.blocked
         scheduleSave(tabId, reads)

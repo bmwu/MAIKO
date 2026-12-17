@@ -127,8 +127,8 @@ type TextActions = {
   scrolled: (draft: TextState, tabId: TabId, scrollTop: number) => void
   toggledWrap: (draft: TextState, tabId: TabId) => void
   editorLoading: (draft: TextState, tabId: TabId) => void
-  editorReady: (draft: TextState, tabId: TabId, text: string, version: string) => void
-  editorFailed: (draft: TextState, tabId: TabId, failure: RemoteFailure) => void
+  editorReady: (draft: TextState, tabId: TabId, text: string, version: string, observedVersion?: string, mergedDraft?: string) => void
+  editorFailed: (draft: TextState, tabId: TabId, failure: RemoteFailure, observedVersion?: string) => void
   editorMode: (draft: TextState, tabId: TabId, mode: DocumentEditMode) => void
   editorChanged: (draft: TextState, tabId: TabId, text: string) => void
   editorSaving: (draft: TextState, tabId: TabId) => void
@@ -276,26 +276,28 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
         }
       },
       /** Adopt one complete file as the editor source and the current preview. */
-      editorReady: (d, tabId: TabId, text: string, version: string) => {
+      editorReady: (d, tabId: TabId, text: string, version: string, observedVersion = version, mergedDraft = text) => {
         const state = bucket(d, tabId)
         state.editor = {
-          phase: 'ready', mode: state.editor?.mode ?? 'edit', text, savedText: text,
-          version, failure: undefined, saving: false, saveFailure: undefined,
+          phase: 'ready', mode: state.editor?.mode ?? 'edit', text: mergedDraft, savedText: text,
+          version, failure: undefined, saving: mergedDraft !== text, saveFailure: undefined,
         }
         state.pages = { 1: { text, lines: text.length === 0 ? 0 : text.split('\n').length } }
         delete state.complete
         state.version = version
-        state.observedVersion = version
+        state.observedVersion = observedVersion
         state.eof = true
         state.loading = false
         state.failure = undefined
         state.resourcesDirty = false
       },
       /** Retain the old preview when the editor's complete-file read fails. */
-      editorFailed: (d, tabId: TabId, failure: RemoteFailure) => {
-        const editor = bucket(d, tabId).editor
+      editorFailed: (d, tabId: TabId, failure: RemoteFailure, observedVersion?: string) => {
+        const state = bucket(d, tabId)
+        const editor = state.editor
         if (editor === undefined) return
-        editor.phase = 'failed'
+        if (editor.phase === 'ready') state.observedVersion = observedVersion
+        else editor.phase = 'failed'
         editor.failure = failure
       },
       /** Switch the full-file editor between editing and reading views. */
