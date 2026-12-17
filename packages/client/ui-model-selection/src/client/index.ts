@@ -123,6 +123,11 @@ export function apply(ctx: ClientContext): void {
 
   ctx.plugin(ModelDirectoryResolver)
 
+  const readQuota = async (provider: string, model: string) => {
+    const result = await ctx.remote.session.modelQuota(provider, model)
+    return result.ok ? result.value : null
+  }
+
   // Entry 1: the /model popupSelect over the shared directory.
   ctx.inject(['commandUi', 'modelDirectories'], (scope: ClientContext) => {
     const command = scope.get('commandUi') as CommandUiContract
@@ -185,6 +190,7 @@ export function apply(ctx: ClientContext): void {
         return {
           available,
           directory: directory.store,
+          readQuota,
           load: () => {
             if (available) directory.load().catch(() => { /* surfaced on the store */ })
           },

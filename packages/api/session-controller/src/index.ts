@@ -22,6 +22,7 @@ import {
   type ApiSessionAgentResult,
 } from './agent.ts'
 import { installWorkbenchCli } from './cli-chat.ts'
+import { ModelQuotaReader } from './model-quota.ts'
 import { SessionCommandController, hasPromptContent } from './commands.ts'
 import { resolveSessionResource } from './session-resource.ts'
 import { SessionControlController } from './control.ts'
@@ -36,6 +37,7 @@ import { SessionMediaReferences } from './media-references.ts'
 import { ArchivedSessionGate } from './archived-session-gate.ts'
 import type {
   ModelCatalog,
+  ModelQuotaWindow,
   SessionWorkspacePathApplication,
   SessionAttachmentRequest,
   SessionAttachmentValue,
@@ -145,6 +147,7 @@ export class SessionController extends TypertRemoteService {
   private readonly revealPath: (path: string, signal: AbortSignal) => Promise<void>
   private readonly canOpenPath: () => boolean
   private readonly listWorkSliceMs: number
+  private readonly quotas?: ModelQuotaReader
   private readonly promotions = new Set<Promise<void>>()
 
   /**
@@ -155,7 +158,10 @@ export class SessionController extends TypertRemoteService {
   constructor(ctx: Context, config: Config, internals: SessionControllerInternals = {}) {
     super(ctx, 'sessionController', { namespace: 'session' })
     this.listWorkSliceMs = SessionController.Config(config).listWorkSliceMs
-    if (config.workbenchCli) ctx.inject(['llm', 'sessions', 'subprocess'], installWorkbenchCli)
+    if (config.workbenchCli) {
+      ctx.inject(['llm', 'sessions', 'subprocess'], installWorkbenchCli)
+      this.quotas = new ModelQuotaReader(ctx)
+    }
     this.fileApplications = internals.fileApplications ?? nativeFileApplications
     this.openFileApplication = internals.openFileApplication ?? openNativeFileApplication
     this.openPath = internals.openPath ?? openNativeAssociatedPath
@@ -327,6 +333,17 @@ export class SessionController extends TypertRemoteService {
   @Remote('modelCatalog')
   modelCatalog(): Promise<ModelCatalog> {
     return buildModelCatalog(this.ctx)
+  }
+
+  /**
+   * Read plan limits without creating a conversation or invoking a model.
+   * @param provider - selected workbench route.
+   * @param model - selected model for accounts with multiple quota buckets.
+   * @returns windows, an empty list for unsupported routes, or null on lookup failure.
+   */
+  @Remote('modelQuota')
+  async modelQuota(provider: string, model: string): Promise<ModelQuotaWindow[] | null> {
+    return this.quotas?.read(provider, model) ?? []
   }
 
   /**

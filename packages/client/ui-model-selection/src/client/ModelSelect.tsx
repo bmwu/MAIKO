@@ -42,6 +42,7 @@ import type { PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/d
 // Type-only: the `useMobile` standard prop merge.
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type { ModelLabelOwner, ModelMenuControls, ModelMenuPaneRef, ModelSelectInjected } from './slots.ts'
+import { ModelQuotaRing } from './ModelQuotaRing.tsx'
 import css from './ModelSelect.module.css'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { orderModelProviders } from './provider-order.ts'
@@ -74,7 +75,7 @@ interface EffortChoice {
  * @returns the trigger and, while open, the two-level menu.
  */
 export function ModelSelect(
-  { locked, available, directory, load, select, resolveText, t, renderSlot, useMobile, useDocumentPortal }:
+  { locked, available, directory, load, select, resolveText, readQuota, t, renderSlot, useMobile, useDocumentPortal }:
   ModelSelectInjected & Pick<PropsRuntime<'conversation.input.model'>, 'locked' | 'useMobile' | 'useDocumentPortal'> & PropsLocale<'model'>
     & Omit<PropsRenderSlots<'conversation.input.model.label' | 'conversation.input.model.options' | 'conversation.input.model.pane'>, 'SessionProvider'>,
 ) {
@@ -531,6 +532,11 @@ export function ModelSelect(
           ? <StateDot state="ongoing" />
           : <IconChevronDownOutlineRegular className={clsx(css.chevron, open && css.chevronOpen)} />}
       </button>
+
+      {readQuota && state.current && (state.current.provider === 'maiko-claude' || state.current.provider === 'maiko-codex') && (
+        <ModelQuotaRing key={JSON.stringify([state.current.provider, state.current.model])}
+          provider={state.current.provider} model={state.current.model} readQuota={readQuota} t={t} />
+      )}
 
       {/* Portaled to the application document's body so the sidebar and
           column overflow clips cannot crop the card; synthetic events still

@@ -99,6 +99,13 @@ export interface ModelReasoning {
   readonly defaultEffort?: string
 }
 
+/** Account-level usage for one rolling window. Reset timestamps are Unix milliseconds. */
+export interface ModelQuotaWindow {
+  readonly minutes: number | null
+  readonly usedPercent: number
+  readonly resetsAt: number | null
+}
+
 /** One model displayed inside its provider group. */
 export interface ModelCatalogModel {
   readonly id: string

@@ -1177,3 +1177,82 @@ it('dismisses contributed options with focus on the trigger before opening anoth
   })
   expect(screen.queryByRole('menu')).toBeNull()
 })
+
+describe('workbench plan usage', () => {
+  function mount(readQuota: NonNullable<ComponentProps<typeof ModelSelect>['readQuota']>) {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const directory = createSnapshotStore(state({ current: { provider: 'maiko-claude', model: 'M3' } }))
+    const view = render(<ModelSelect {...responsiveHooks()} locked={false} available directory={directory} load={vi.fn()}
+      resolveText={resolveText} select={vi.fn()} t={t} renderSlot={renderLabel} readQuota={readQuota} />)
+    return { directory, view, ring: () => view.container.querySelector('[data-model-quota]') }
+  }
+  const advance = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+  it('shows only remaining quota after the trigger, refreshes every five minutes and stops after unmount', async () => {
+    const read = vi.fn().mockResolvedValueOnce([
+      { minutes: 300, usedPercent: 22, resetsAt: 1893456000000 }, { minutes: 10080, usedPercent: 83, resetsAt: null },
+    ]).mockResolvedValueOnce([{ minutes: 60, usedPercent: 75, resetsAt: null }])
+      .mockResolvedValue([{ minutes: null, usedPercent: 95, resetsAt: null }])
+    const { ring, view } = mount(read)
+    expect(ring()?.previousElementSibling?.getAttribute('aria-haspopup')).toBe('menu')
+    await advance(0)
+    expect(ring()?.getAttribute('aria-label')).toContain('5 小时 · 剩余 78%')
+    expect(ring()?.getAttribute('aria-label')).toContain('7天 · 剩余 17%')
+    expect(ring()?.getAttribute('data-level')).toBe('low')
+    await advance(299_999)
+    expect(read).toHaveBeenCalledOnce()
+    await advance(1)
+    expect(ring()?.getAttribute('data-level')).toBe('medium')
+    await advance(300_000)
+    expect(ring()?.getAttribute('data-level')).toBe('high')
+    expect(ring()?.querySelector('svg')?.getAttribute('width')).toBe('16')
+    expect(ring()?.getAttribute('aria-label')).toContain('剩余 5%')
+    expect(ring()?.getAttribute('aria-label')).not.toContain('已用')
+    expect(ring()?.querySelector('[stroke-dasharray]')?.getAttribute('stroke-dasharray')).toBe('5 100')
+    view.unmount()
+    await advance(300_000)
+    expect(read).toHaveBeenCalledTimes(3)
+  })
+
+  it('uses clocks and local countdowns for both MiniMax and Codex without extra network polls', async () => {
+    const read = vi.fn(async () => [
+      { minutes: 300, usedPercent: 95, resetsAt: Date.now() + 75 * 60_000 },
+      { minutes: 10080, usedPercent: 8, resetsAt: Date.now() + 77 * 3600_000 },
+    ])
+    const { ring, directory } = mount(read)
+    await advance(0)
+    fireEvent.click(ring()!)
+    await advance(0)
+    const tip = screen.getByRole('tooltip')
+    expect(tip.textContent).toContain('5 小时 · 剩余 5% · 1h15m')
+    expect(tip.textContent).toContain('7天 · 剩余 92% · 3d5h')
+    expect(tip.textContent).not.toContain('重置')
+    expect(tip.querySelectorAll('svg')).toHaveLength(2)
+    await advance(60_000)
+    expect(tip.textContent).toContain('1h14m')
+    expect(read).toHaveBeenCalledOnce()
+    act(() => { directory.update((s) => { s.current = { provider: 'maiko-codex', model: 'default' } }) })
+    await advance(0)
+    expect(ring()?.getAttribute('aria-label')).toContain('7天 · 剩余 92% · 3d5h')
+    await advance(20 * 60_000)
+  })
+
+  it('drops a previous account response, bounds a stalled call and recovers on the next poll', async () => {
+    const old = Promise.withResolvers<never[]>()
+    const read = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(new Promise(() => {}))
+      .mockRejectedValueOnce(new Error('offline')).mockResolvedValue([])
+    const { directory, ring } = mount(read)
+    act(() => { directory.update((s) => { s.current = { provider: 'maiko-codex', model: 'default' } }) })
+    old.resolve([])
+    await advance(9999)
+    expect(read).toHaveBeenLastCalledWith('maiko-codex', 'default')
+    expect(ring()?.getAttribute('aria-label')).toContain('正在查询')
+    await advance(1)
+    expect(ring()?.getAttribute('aria-label')).toContain('暂时无法')
+    await advance(300_000)
+    expect(ring()?.getAttribute('aria-label')).toContain('暂时无法')
+    await advance(300_000)
+    expect(ring()).toBeNull()
+  })
+})

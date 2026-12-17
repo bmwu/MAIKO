@@ -10,6 +10,13 @@
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
+  'quota.title': '套餐用量',
+  'quota.loading': '正在查询用量…',
+  'quota.unavailable': '暂时无法获取用量',
+  'quota.remaining': '剩余 {value}%',
+  'quota.reset': '{time} 重置',
+  'quota.fiveHours': '5 小时',
+  'quota.weekly': '7天',
   'provider.account': 'DeepSeek 账号',
   'command.label': '模型',
   'command.description': '选择本会话使用的模型',
@@ -40,6 +47,13 @@ export type ModelKey = keyof typeof zh
 
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
+  'quota.title': 'Plan usage',
+  'quota.loading': 'Checking usage…',
+  'quota.unavailable': 'Usage unavailable',
+  'quota.remaining': '{value}% remaining',
+  'quota.reset': 'Resets {time}',
+  'quota.fiveHours': '5 hours',
+  'quota.weekly': '7 days',
   'provider.account': 'DeepSeek Account',
   'command.label': 'Model',
   'command.description': 'Select the model for this conversation',
@@ -67,6 +81,13 @@ export const en = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  'quota.title': 'プラン使用量',
+  'quota.loading': '使用量を確認中…',
+  'quota.unavailable': '使用量を取得できません',
+  'quota.remaining': '残り {value}%',
+  'quota.reset': '{time} リセット',
+  'quota.fiveHours': '5 時間',
+  'quota.weekly': '7日',
   'provider.account': 'DeepSeek アカウント',
   'command.label': 'モデル',
   'command.description': 'この会話で使用するモデルを選択',
@@ -94,6 +115,13 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  'quota.title': 'Uso del plan',
+  'quota.loading': 'Consultando uso…',
+  'quota.unavailable': 'Uso no disponible',
+  'quota.remaining': '{value}% restante',
+  'quota.reset': 'Se reinicia {time}',
+  'quota.fiveHours': '5 horas',
+  'quota.weekly': '7 días',
   'provider.account': 'Cuenta DeepSeek',
   'command.label': 'modelo',
   'command.description': 'Selecciona el modelo para esta conversación',
@@ -121,6 +149,13 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  'quota.title': 'Utilisation du forfait',
+  'quota.loading': 'Chargement…',
+  'quota.unavailable': 'Utilisation indisponible',
+  'quota.remaining': '{value} % restants',
+  'quota.reset': 'Réinitialisation {time}',
+  'quota.fiveHours': '5 heures',
+  'quota.weekly': '7 jours',
   'provider.account': 'Compte DeepSeek',
   'command.label': 'Modèle',
   'command.description': 'Sélectionnez le modèle pour cette conversation',
@@ -148,6 +183,13 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  'quota.title': 'Tarifnutzung',
+  'quota.loading': 'Nutzung wird geprüft…',
+  'quota.unavailable': 'Nutzung nicht verfügbar',
+  'quota.remaining': '{value} % übrig',
+  'quota.reset': 'Zurückgesetzt um {time}',
+  'quota.fiveHours': '5 Stunden',
+  'quota.weekly': '7 Tage',
   'provider.account': 'DeepSeek-Konto',
   'command.label': 'Modell',
   'command.description': 'Wählen Sie das Modell für dieses Gespräch aus',
@@ -175,6 +217,13 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  'quota.title': 'Использование тарифа',
+  'quota.loading': 'Проверка…',
+  'quota.unavailable': 'Данные недоступны',
+  'quota.remaining': 'Осталось {value}%',
+  'quota.reset': 'Сброс {time}',
+  'quota.fiveHours': '5 часов',
+  'quota.weekly': '7 дней',
   'provider.account': 'DeepSeek Аккаунт',
   'command.label': 'Модель',
   'command.description': 'Выберите модель для этого разговора',
@@ -202,6 +251,13 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  'quota.title': 'Uso do plano',
+  'quota.loading': 'Consultando uso…',
+  'quota.unavailable': 'Uso indisponível',
+  'quota.remaining': '{value}% restante',
+  'quota.reset': 'Reinicia {time}',
+  'quota.fiveHours': '5 horas',
+  'quota.weekly': '7 dias',
   'provider.account': 'DeepSeek Conta',
   'command.label': 'Modelo',
   'command.description': 'Selecione o modelo para esta conversa',

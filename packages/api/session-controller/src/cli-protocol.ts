@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline'
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import type { TokenUsage } from '@deepseek-ai/dsh-llm'
 
+const initialize = { id: 1, method: 'initialize', params: { clientInfo: { name: 'maiko', title: 'MAIKO', version: '1.0.0' } } }
 type RecordValue = Record<string, unknown>
 type Output = { text: string } | { nativeId: string; usage?: TokenUsage }
 type Run = {
@@ -38,7 +39,9 @@ function tokenCounts(value: unknown): TokenUsage {
   }
 }
 
-function start(run: Run, args: string[]): SubprocessHandle {
+type Connection = Pick<Run, 'spawn' | 'executable' | 'cwd' | 'signal'>
+
+function start(run: Connection, args: string[]): SubprocessHandle {
   run.signal.throwIfAborted()
   const child = run.spawn({
     argv: [run.executable, ...args], cwd: run.cwd, signal: run.signal, graceMs: 2000,
@@ -92,7 +95,7 @@ export async function* codexTurn(run: Run): AsyncGenerator<Output> {
   let usage: TokenUsage | undefined
   const emitted = new Set<unknown>()
   try {
-    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'maiko', title: 'MAIKO', version: '1.0.0' } } })
+    send(initialize)
     for await (const frame of messages(child, run.signal)) {
       if (frame.method !== undefined && frame.id !== undefined) {
         // A server-initiated approval must never be treated as our own RPC response.
@@ -140,6 +143,26 @@ export async function* codexTurn(run: Run): AsyncGenerator<Output> {
         yield { nativeId: threadId, ...usage ? { usage } : {} }
         return
       }
+    }
+  } finally {
+    child.terminate()
+    await child.done.catch(() => {})
+  }
+}
+
+/** Ask the signed-in Codex app-server for limits without starting a thread or turn. */
+export async function codexRateLimits(run: Connection): Promise<unknown> {
+  const child = start(run, ['app-server', '--stdio'])
+  const send = (packet: RecordValue) => child.stdin?.write(JSON.stringify(packet) + '\n')
+  try {
+    send(initialize)
+    for await (const frame of messages(child, run.signal)) {
+      if (frame.method !== undefined) continue
+      if (frame.error) throw new Error('Codex rate limits unavailable')
+      if (frame.id === 1) {
+        send({ method: 'initialized', params: {} })
+        send({ id: 2, method: 'account/rateLimits/read', params: {} })
+      } else if (frame.id === 2) return frame.result
     }
   } finally {
     child.terminate()

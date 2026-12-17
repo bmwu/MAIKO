@@ -15,6 +15,7 @@
     "src/catalog.ts",
     "src/commands.ts",
     "src/cli-chat.ts",
+    "src/model-quota.ts",
     "src/claude-chat.ts",
     "src/cli-protocol.ts",
     "src/control.ts",

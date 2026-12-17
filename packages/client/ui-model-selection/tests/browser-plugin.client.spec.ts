@@ -97,6 +97,8 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
     return Promise.resolve({ ok: true as const, value: { selected } })
   }
   const sessionRemote = {
+    modelQuota: (provider: string, model: string) => Promise.resolve(provider === 'maiko-codex'
+      ? { ok: true, value: [{ usedPercent: model === 'default' ? 60 : 50 }] } : { ok: false }),
     modelCatalog: () => {
       calls.models += 1
       if (catalogFailure) return Promise.reject(new Error('catalog offline'))
@@ -254,6 +256,14 @@ describe('ui-model-selection dual entry', () => {
     expect(b.seat().inject).toBeTypeOf('function')
     // Copy rides the standard locale seat.
     expect(b.seat().locale).toBe('model')
+  })
+
+  it('queries the chosen CLI and converts unavailable quota responses into an empty indicator', async () => {
+    const b = await bench()
+    b.mint('s1')
+    const seat = b.seat().inject!(sid('s1'))
+    await expect(seat.readQuota!('maiko-codex', 'default')).resolves.toEqual([{ usedPercent: 60 }])
+    await expect(seat.readQuota!('maiko-claude', 'default')).resolves.toBeNull()
   })
 
   it.each([['zh', '新'], ['en', 'New']] as const)('resolves seat badge text for the active %s locale', async (locale, expected) => {
