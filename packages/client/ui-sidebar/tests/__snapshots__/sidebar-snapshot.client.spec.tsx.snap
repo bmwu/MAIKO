@@ -745,7 +745,7 @@ exports[`sidebar shell snapshots > renders the expanded icon rail and Workbench 
         >
           <button
             aria-current="page"
-            aria-label="工作台"
+            aria-label="工作区"
             class="panelRow"
             type="button"
           >

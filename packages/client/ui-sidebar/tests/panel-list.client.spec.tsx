@@ -294,7 +294,7 @@ describe('sidebar global panels', () => {
     const entries = runtime.slots.entries('sidebar.panellist')
     act(() => { locale.setLocale('zh') })
     await waitFor(() => {
-      expect(within(navigation).getByRole('button', { name: '工作台' }).textContent).toBe('')
+      expect(within(navigation).getByRole('button', { name: '工作区' }).textContent).toBe('')
       expect(within(navigation).getByRole('button', { name: '甲面板' }).textContent).toBe('')
     })
     expect(within(navigation).getByRole('button', { name: 'Beta panel' }).textContent).toBe('')
