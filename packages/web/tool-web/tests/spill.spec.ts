@@ -80,7 +80,7 @@ afterEach(async () => {
  */
 async function fetchCall(): Promise<{ isError: boolean; content: { type: string; text?: string }[] }> {
   const current = (): Readonly<ModelSelection> | undefined => ({ provider: 'test', model: 'test' })
-  const agent = { session: { header: { id: brandString<SessionId>('web-sess') } }, model: { current } } as Agent
+  const agent = { session: { requestContext: () => undefined, header: { id: brandString<SessionId>('web-sess') } }, model: { current } } as Agent
   await agentEvents(ctx, agent).serial('agent/created', { source: 'startup' })
   const exec = { callId: brandString<ToolCallId>('call-1'), name: 'web_fetch', arguments: { url: base }, agent, signal: testToolSignal } as ToolExecution
   return await executeToolFixture(ctx, { ...exec, toolStep: ToolStep.capture(ctx.tools, agent) })

@@ -240,8 +240,24 @@ describe.each(OPERATIONS)('%s in a conversation on the DeepSeek account route', 
   })
 })
 
-describe.each(OPERATIONS)('%s in any other conversation', (operation) => {
-  const others = ['deepseek-official', 'moonshotai', undefined] as const
+describe.each(OPERATIONS)('%s initiated by a non-DeepSeek agent', (operation) => {
+  it.each(['maiko-claude', 'maiko-codex', 'moonshotai'])('blocks %s before reading credentials or making a request, even without a declared route', async (route) => {
+    for (const billing of ['auto', 'account', 'api-key']) {
+      const asked: string[] = []
+      const { ctx, sent } = await mount({
+        config: { [`${operation}Billing`]: billing }, routes: bothRoutes, account: signedIn(asked),
+        environment: { DEEPSEEK_API_KEY: 'chat-key' },
+      })
+      expect(await ready(ctx, operation, route)).toBe(operation === 'search' && route !== 'moonshotai')
+      await expect(operate(ctx, operation, route)).rejects.toMatchObject({ code: 'WEB_ROUTE_MISMATCH' })
+      expect(sent()).toEqual([])
+      expect(asked).toEqual([])
+    }
+  })
+})
+
+describe.each(OPERATIONS)('%s on the API-key route or outside a conversation', (operation) => {
+  const others = ['deepseek-official', undefined] as const
 
   it.each(others)('sends the key of the DeepSeek API-key route to its origin for route %s, never the account token', async (route) => {
     const asked: string[] = []
@@ -268,11 +284,11 @@ describe.each(OPERATIONS)('%s in any other conversation', (operation) => {
     expect(asked).toEqual([])
   })
 
-  it.each(['moonshotai', undefined])('sends the account token to the account route origin without a key for route %s', async (route) => {
+  it('sends the account token to the account route origin for standalone calls without a key', async () => {
     const asked: string[] = []
     const { ctx, sent } = await mount({ routes: bothRoutes, account: signedIn(asked) })
-    expect(await ready(ctx, operation, route)).toBe(true)
-    await operate(ctx, operation, route)
+    expect(await ready(ctx, operation, undefined)).toBe(true)
+    await operate(ctx, operation, undefined)
     expect(sent()).toEqual([{ endpoint: `${ACCOUNT}/${operation}`, authorization: null, token: 'account-token' }])
     expect(asked).toEqual([`${ACCOUNT}/${operation}`, `${ACCOUNT}/${operation}`])
   })
@@ -281,8 +297,8 @@ describe.each(OPERATIONS)('%s in any other conversation', (operation) => {
     const { ctx, sent } = await mount({
       routes: [officialRoute()], account: signedIn(), environment: { DEEPSEEK_BASE_URL: 'https://internal.deepseek.test/anthropic' },
     })
-    expect(await ready(ctx, operation, 'moonshotai')).toBe(true)
-    await operate(ctx, operation, 'moonshotai')
+    expect(await ready(ctx, operation, undefined)).toBe(true)
+    await operate(ctx, operation, undefined)
     expect(sent()).toEqual([{ endpoint: `https://internal.deepseek.test/v1/tools/${operation}`, authorization: null, token: 'account-token' }])
   })
 
@@ -314,8 +330,8 @@ describe.each(OPERATIONS)('%s in any other conversation', (operation) => {
     const subject = operation === 'search' ? 'Search' : 'Fetch'
     for (const account of [signedOut(), undefined]) {
       const { ctx, sent } = await mount({ routes: bothRoutes, ...account === undefined ? {} : { account } })
-      expect(await ready(ctx, operation, 'moonshotai')).toBe(false)
-      await expect(operate(ctx, operation, 'moonshotai')).rejects.toMatchObject({
+      expect(await ready(ctx, operation, undefined)).toBe(false)
+      await expect(operate(ctx, operation, undefined)).rejects.toMatchObject({
         code: 'WEB_PROVIDER_CREDENTIAL_MISSING',
         message: `DeepSeek ${subject} API uses the DeepSeek API key, then the DeepSeek account sign-in, and neither is available:`
           + ' no key is configured for "DEEPSEEK_API_KEY", and no signed-in DeepSeek account is available. Guide the user to'
@@ -330,13 +346,13 @@ describe.each(OPERATIONS)('%s in any other conversation', (operation) => {
     const subject = operation === 'search' ? 'Search' : 'Fetch'
     const routes = [officialRoute(), accountRoute({ thinking: 'disabled', reasoningEffort: 'high' })]
     const withKey = await mount({ routes, account: signedIn(), environment: { DEEPSEEK_API_KEY: 'chat-key' } })
-    expect(await ready(withKey.ctx, operation, 'moonshotai')).toBe(true)
-    await operate(withKey.ctx, operation, 'moonshotai')
+    expect(await ready(withKey.ctx, operation, undefined)).toBe(true)
+    await operate(withKey.ctx, operation, undefined)
     expect(withKey.sent()).toEqual([{ endpoint: `${ROUTE}/${operation}`, authorization: 'Bearer chat-key', token: null }])
     const asked: string[] = []
     const withoutKey = await mount({ routes, account: signedIn(asked) })
-    expect(await ready(withoutKey.ctx, operation, 'moonshotai')).toBe(false)
-    await expect(operate(withoutKey.ctx, operation, 'moonshotai')).rejects.toMatchObject({
+    expect(await ready(withoutKey.ctx, operation, undefined)).toBe(false)
+    await expect(operate(withoutKey.ctx, operation, undefined)).rejects.toMatchObject({
       code: 'WEB_PROVIDER_MISCONFIGURED',
       message: `DeepSeek ${subject} API sends the DeepSeek account sign-in to the origin of the DeepSeek account model`
         + ' provider, and that provider\'s settings do not resolve: llm-deepseek: only reasoningEffort "off" can be configured'
@@ -354,8 +370,8 @@ describe.each(OPERATIONS)('%s in any other conversation', (operation) => {
       routes: bothRoutes, account: signedIn(asked),
       credentials: { describe: () => Promise.reject(new Error('store locked')), resolve: () => Promise.reject(new Error('store locked')) },
     })
-    expect(await ready(ctx, operation, 'moonshotai')).toBe(false)
-    await expect(operate(ctx, operation, 'moonshotai')).rejects.toMatchObject({
+    expect(await ready(ctx, operation, undefined)).toBe(false)
+    await expect(operate(ctx, operation, undefined)).rejects.toMatchObject({
       code: 'WEB_PROVIDER_ERROR', message: 'DeepSeek web credential resolution failed: Error: store locked',
     })
     expect(sent()).toEqual([])
@@ -402,7 +418,7 @@ describe.each(OPERATIONS)('%s in any other conversation', (operation) => {
       routes: [officialRoute({ apiKeyEnv: 'TEAM_KEY', ...config })],
       environment: { DEEPSEEK_API_KEY: 'chat-key', TEAM_KEY: 'team-key' },
     })
-    for (const route of ['deepseek-official', 'moonshotai', undefined]) {
+    for (const route of ['deepseek-official', undefined]) {
       expect(await ready(ctx, operation, route)).toBe(false)
       await expect(operate(ctx, operation, route)).rejects.toMatchObject({
         code: 'WEB_PROVIDER_MISCONFIGURED',
@@ -453,7 +469,7 @@ describe.each(OPERATIONS)('%s in any other conversation', (operation) => {
   })
 })
 
-const ROUTES = ['deepseek-account', 'deepseek-official', 'moonshotai', undefined] as const
+const ROUTES = ['deepseek-account', 'deepseek-official', undefined] as const
 
 describe.each(OPERATIONS)('%s billed to the signed-in DeepSeek account', (operation) => {
   const subject = operation === 'search' ? 'Search' : 'Fetch'
@@ -503,8 +519,8 @@ describe.each(OPERATIONS)('%s billed to the signed-in DeepSeek account', (operat
       config, routes: [officialRoute(), accountRoute({ thinking: 'disabled', reasoningEffort: 'high' })],
       account: signedIn(asked), environment: { DEEPSEEK_API_KEY: 'chat-key' },
     })
-    expect(await ready(ctx, operation, 'moonshotai')).toBe(false)
-    const failure = operate(ctx, operation, 'moonshotai')
+    expect(await ready(ctx, operation, undefined)).toBe(false)
+    const failure = operate(ctx, operation, undefined)
     await expect(failure).rejects.toMatchObject({ code: 'WEB_PROVIDER_MISCONFIGURED' })
     await expect(failure).rejects.toThrow('DeepSeek account model provider, and that provider\'s settings do not resolve')
     expect(sent()).toEqual([])
@@ -513,8 +529,8 @@ describe.each(OPERATIONS)('%s billed to the signed-in DeepSeek account', (operat
 
   it('is not ready and never sends the key without the account route and the account service', async () => {
     const { ctx, sent } = await mount({ config, routes: [officialRoute()], environment: { DEEPSEEK_API_KEY: 'chat-key' } })
-    expect(await ready(ctx, operation, 'moonshotai')).toBe(false)
-    await expect(operate(ctx, operation, 'moonshotai')).rejects.toMatchObject({ code: 'WEB_PROVIDER_CREDENTIAL_MISSING' })
+    expect(await ready(ctx, operation, undefined)).toBe(false)
+    await expect(operate(ctx, operation, undefined)).rejects.toMatchObject({ code: 'WEB_PROVIDER_CREDENTIAL_MISSING' })
     expect(sent()).toEqual([])
   })
 
@@ -538,15 +554,15 @@ describe.each(OPERATIONS)('%s billed to the signed-in DeepSeek account', (operat
       config, routes: bothRoutes, account: unreadable(),
       environment: { DEEPSEEK_API_KEY: 'chat-key' },
     })
-    expect(await ready(ctx, operation, 'moonshotai')).toBe(false)
-    await expect(operate(ctx, operation, 'moonshotai')).rejects.toMatchObject({ code: 'WEB_PROVIDER_ERROR' })
+    expect(await ready(ctx, operation, undefined)).toBe(false)
+    await expect(operate(ctx, operation, undefined)).rejects.toMatchObject({ code: 'WEB_PROVIDER_ERROR' })
     expect(sent()).toEqual([])
   })
 
   it('invalidates the token the API rejects with 401', async () => {
     const rejectToken = vi.fn(async (_token: string) => {})
     const { ctx } = await mount({ config, routes: bothRoutes, account: signedIn([], rejectToken), status: 401 })
-    await expect(operate(ctx, operation, 'moonshotai')).rejects.toThrow('HTTP 401')
+    await expect(operate(ctx, operation, undefined)).rejects.toThrow('HTTP 401')
     expect(rejectToken).toHaveBeenCalledExactlyOnceWith('account-token')
   })
 })
@@ -625,12 +641,12 @@ describe.each(OPERATIONS)('%s with its own endpoint settings', (operation) => {
     ['only a key reference', { [apiKeyEnv]: 'OWN_KEY' }, { endpoint: `${OFFICIAL}/${operation}`, authorization: 'Bearer own-key', token: null }],
     ['both', { [baseURL]: OWN, [apiKeyEnv]: 'OWN_KEY' }, { endpoint: `${OWN}/${operation}`, authorization: 'Bearer own-key', token: null }],
     ['a base URL with trailing slashes', { [baseURL]: `${OWN}//` }, { endpoint: `${OWN}/${operation}`, authorization: 'Bearer chat-key', token: null }],
-  ])('uses %s on every conversation route and never the account token', async (_label, config, expected) => {
+  ])('uses %s on eligible routes and never the account token', async (_label, config, expected) => {
     const asked: string[] = []
     const { ctx, sent } = await mount({
       config, routes: bothRoutes, account: signedIn(asked), environment: { DEEPSEEK_API_KEY: 'chat-key', OWN_KEY: 'own-key' },
     })
-    for (const route of ['deepseek-account', 'deepseek-official', 'moonshotai']) {
+    for (const route of ['deepseek-account', 'deepseek-official', undefined]) {
       expect(await ready(ctx, operation, route)).toBe(true)
       await operate(ctx, operation, route)
     }
@@ -685,8 +701,8 @@ describe('independent capabilities', () => {
       config: { searchBilling: 'account', fetchBilling: 'api-key' }, routes: bothRoutes, account: signedIn(),
       environment: { DEEPSEEK_API_KEY: 'chat-key' },
     })
-    await operate(ctx, 'search', 'moonshotai')
-    await operate(ctx, 'fetch', 'moonshotai')
+    await operate(ctx, 'search', undefined)
+    await operate(ctx, 'fetch', undefined)
     expect(sent()).toEqual([
       { endpoint: `${ACCOUNT}/search`, authorization: null, token: 'account-token' },
       { endpoint: `${ROUTE}/fetch`, authorization: 'Bearer chat-key', token: null },

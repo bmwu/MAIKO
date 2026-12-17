@@ -14,6 +14,7 @@ type Run = {
   prompt: string
   instructions?: string
   ephemeral: boolean
+  nativeSearch?: boolean
   resume?: string
   signal: AbortSignal
 }
@@ -81,6 +82,8 @@ export async function* codexTurn(run: Run): AsyncGenerator<Output> {
   const openThread = (developerInstructions?: string) => send({
     id: 2, method: run.resume ? 'thread/resume' : 'thread/start', params: {
       ...run.resume ? { threadId: run.resume } : { ephemeral: run.ephemeral },
+      // Follow the selected Codex profile (including disabled/cached modes) unless this preset forbids search.
+      ...run.nativeSearch ? {} : { config: { web_search: 'disabled' } },
       cwd: run.cwd, ...model, approvalPolicy: 'never', sandbox: 'read-only', developerInstructions,
     },
   })

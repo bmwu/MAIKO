@@ -41,9 +41,6 @@ const testToolSignal = new AbortController().signal
 
 const available = true
 
-/** Model route of execution fixtures; their web providers implement no readiness. */
-const TEST_MODEL_SELECTION: ModelSelection = { provider: 'test', model: 'test' }
-
 /**
  * Announce a test Agent as the agent loop does after creation; tool-web checks readiness for the
  * Agent's route and adds the ready tools for it before the announcement completes.
@@ -96,7 +93,7 @@ function searchProvider(result: WebSearchResult, isAvailable = available): WebSe
  */
 function agentOnRoute(id: string, route?: string): Agent {
   const requestContext = () => route === undefined ? undefined : { provider: route, model: 'test' }
-  const current = (): Readonly<ModelSelection> | undefined => TEST_MODEL_SELECTION
+  const current = (): Readonly<ModelSelection> | undefined => requestContext()
   return { id: brandString<SessionId>(id), session: { requestContext }, model: { current } } as Agent
 }
 
@@ -821,9 +818,23 @@ describe('tool-web execution through the real registry', () => {
     await fiber.dispose()
   })
 
+  it.each(['maiko-claude', 'maiko-codex'])('prevents stale DSH search calls and uses local HTTP for %s even with pinned cloud tools', async (route) => {
+    const { fiber, call } = await mountTools({
+      route, webConfig: { searchProvider: 'deepseek-search-api', fetchProvider: 'deepseek-fetch-api' },
+      fetchProvider: { id: 'http', available: () => true, fetch: request => Promise.resolve({
+        url: request.url, statusCode: 200, body: { kind: 'text', content: 'local' }, truncated: false,
+      }) },
+    })
+    const search = await call('web_search', { queries: ['q'] })
+    expect(search.error?.info?.code).toBe('WEB_ROUTE_MISMATCH')
+    const fetch = await call('web_fetch', { url: 'https://example.com/' })
+    expect(fetch.isError).toBe(false)
+    expect(fetch.value).toMatchObject({ body: { content: 'local' } })
+    await fiber.dispose()
+  })
+
   it.each([
     ['Messages search for a model request on a DeepSeek model route', 'deepseek-account', 'deepseek-official'],
-    ['the Search API for a model request on another route', 'openai', 'deepseek-search-api'],
     ['the Search API for a Session that has made no model request', undefined, 'deepseek-search-api'],
   ])('with no provider configured, searches through %s', async (_label, route, expected) => {
     const requests: unknown[] = []

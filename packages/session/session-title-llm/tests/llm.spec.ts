@@ -356,6 +356,16 @@ describe('executeSessionTitleLlm', () => {
     expect(adapter.requests[0]).not.toHaveProperty('reasoningEffort')
   })
 
+  it.each(['maiko-claude', 'maiko-codex', 'deepseek-official', 'deepseek-account'])('keeps an automatic title on %s despite a global DeepSeek override', async (provider) => {
+    const { ctx, adapter } = await withScript(SCRIPT)
+    ctx.llm.registerAdapter([provider], adapter)
+    const route = { provider, model: 'chosen' }
+    const current = { ...request(ctx), route }
+    const config = resolveSessionTitleLlmConfig({ ...CONFIG, provider: 'deepseek-official', model: 'other' })
+    await executeSessionTitleLlm(ctx, config, current, TITLE_PROVIDER, prepared(current))
+    expect(adapter.requests[0]).toMatchObject(route)
+  })
+
   it('uses paired explicit overrides and bounds the final input before model dispatch', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())

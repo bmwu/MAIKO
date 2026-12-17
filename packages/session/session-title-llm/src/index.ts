@@ -180,11 +180,15 @@ export interface SessionTitleLlmResponse {
   readonly model: SessionTitleModelIdentity
 }
 
-/** Resolve the explicit pair or the exact route captured from `request/header`. */
+const workbenchProviders = new Set(['maiko-claude', 'maiko-codex', 'deepseek-account', 'deepseek-official'])
+
+/** Workbench titles follow the session. Other callers may supply an explicit pair. */
 function resolveRoute(
   config: ResolvedSessionTitleLlmConfig,
   request: SessionTitleProviderRequest,
 ): SessionTitleModelIdentity {
+  // Workbench conversations own their model, including automatic titles.
+  if (request.route && workbenchProviders.has(request.route.provider)) return request.route
   if (config.provider !== undefined && config.model !== undefined) {
     return { provider: config.provider, model: config.model }
   }

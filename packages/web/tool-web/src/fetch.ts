@@ -497,8 +497,9 @@ export function applyWebFetchTool(ctx: Context, timeoutMs: number, maxOutputChar
       // Availability follows the calling Agent's model route, so a call without an Agent has none.
       if (exec.agent === undefined) throw new ToolContextUnavailableError('web_fetch requires a calling agent')
       const input = parseFetchArgs(args)
+      const llmProvider = exec.agent.session.requestContext()?.provider ?? exec.agent.model.current()?.provider
       const result = await ctx.web.fetch(
-        { url: input.url },
+        { url: input.url, ...llmProvider === undefined ? {} : { llmProvider } },
         exec.signal,
       )
       return {

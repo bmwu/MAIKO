@@ -86,6 +86,8 @@ export interface WebSearchSource {
  * belong outside safe retrieval.
  */
 export interface WebFetchRequest {
+  /** The model request that initiated retrieval, when called from an agent. */
+  readonly llmProvider?: string
   readonly url: string
 }
 

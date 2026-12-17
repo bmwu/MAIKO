@@ -48,6 +48,8 @@ export type {
   ResolvedTargetPolicy,
 } from './types.ts'
 
+const workbenchProviders = new Set(['maiko-claude', 'maiko-codex', 'deepseek-account', 'deepseek-official'])
+
 /** Detach a route that names both provider and model; any other value is no route. */
 function completeRoute(route: { provider?: string; model?: string } | undefined): SummaryRoute | undefined {
   if (route?.provider === undefined || route.provider.length === 0
@@ -197,7 +199,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       if (switched !== undefined) {
         // The step's route is fixed here, and the claimed input is still
         // recoverable: a failure returns it to the queue instead of losing it
-        // behind `step/start`. The previous route summarizes the history.
+        // behind `step/start`. Pass the destination through to the summarizer for workbench switches.
         try {
           const result = await this.compactPressure(agent, switched, signal, true)
           if (result !== null) logResult(result, 'model switch')
@@ -290,10 +292,11 @@ export class BasicCompactionEngine extends CompactionEngine {
    * prompt, tools, and messages so the provider's KV cache is not invalidated.
    * Without a configured summary target the call goes to the route recorded
    * on the latest assistant message, then the latest request header, then the
-   * agent options. A model selected for a later request is not used.
+   * agent options. Workbench sessions use the selected route even on a switch.
    * Override this sole hook for a template or remote summarizer.
    * @param input - replayed conversation prefix (system, tools, and leading messages) to condense.
    * @param agent - supplies the session history, fallback model, and session id.
+   * @param selected - exact route being admitted before a step starts.
    * @param signal - optional cancellation forwarded to the adapter.
    * @returns safe text summary blocks and the exact auxiliary call envelope and output.
    */
@@ -301,12 +304,17 @@ export class BasicCompactionEngine extends CompactionEngine {
     input: SummarizationInput,
     agent: Agent,
     signal?: AbortSignal,
+    selected?: SummaryRoute,
   ): Promise<SummaryResult> {
-    const target = conversationTarget(agent, (await this.answeredRoute).stateOf(agent.session))
+    const previous = conversationTarget(agent, (await this.answeredRoute).stateOf(agent.session))
+    const active = selected ?? routedTarget(agent.session) ?? previous
+    const followSession = workbenchProviders.has(active?.provider ?? '') || workbenchProviders.has(previous?.provider ?? '')
+    const target = followSession ? active : previous
     const config = target === undefined
       ? this.config
       : resolveTargetPolicy(this.config, target)
-    return summarizeWithLlm(this.ctx, config, input, agent, target, signal)
+    const effective = followSession ? { ...config, summarizationProvider: '', summarizationModel: '' } : config
+    return summarizeWithLlm(this.ctx, effective, input, agent, target, signal)
   }
 
   /**
@@ -389,7 +397,7 @@ export class BasicCompactionEngine extends CompactionEngine {
           + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
         )
       }
-      result = await this.compactRegion(range.start, range.end, agent, signal)
+      result = await this.compactRegion(range.start, range.end, agent, signal, target)
       measurement = meter.measure(agent.session, header)
       if (measurement.totalTokens < spec.thresholdTokens) return result
     }
@@ -407,6 +415,7 @@ export class BasicCompactionEngine extends CompactionEngine {
    * @param end - inclusive last surface-node seq.
    * @param agent - owner of the target session, used by the summarizer.
    * @param signal - optional summarization cancellation signal.
+   * @param selected - route chosen for the step being admitted.
    * @returns the successful durable compaction result.
    */
   override async compactRegion(
@@ -414,9 +423,10 @@ export class BasicCompactionEngine extends CompactionEngine {
     end: SessionSeq,
     agent: Agent,
     signal?: AbortSignal,
+    selected?: SummaryRoute,
   ): Promise<CompactionResult> {
     return compactSurfaceRegion(
-      this.regionDependencies(),
+      this.regionDependencies(selected),
       agent.session,
       start,
       end,
@@ -489,10 +499,10 @@ export class BasicCompactionEngine extends CompactionEngine {
   }
 
   /** Bind the effective token meter and dynamically dispatched summarizer hook. */
-  private regionDependencies(): Parameters<typeof compactSurfaceRegion>[0] {
+  private regionDependencies(selected?: SummaryRoute): Parameters<typeof compactSurfaceRegion>[0] {
     return {
       meter: this.ctx.tokenMeter,
-      summarize: (input, owner, abort) => this.summarize(input, owner, abort),
+      summarize: (input, owner, abort) => this.summarize(input, owner, abort, selected),
       recover: (error, agent, sourceEventSeqs, signal) => this.ctx.waterfall('compaction/summary-error', {
         session: agent.session,
         sourceEventSeqs,

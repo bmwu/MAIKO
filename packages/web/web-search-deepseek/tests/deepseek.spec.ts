@@ -1105,12 +1105,13 @@ describe('web-search-deepseek search readiness', () => {
     ['the DeepSeek key', {}, { DEEPSEEK_API_KEY: 'env-key' }, true],
     ['a literal key', { apiKey: 'ds-key' }, {}, true],
     ['no key', {}, {}, false],
-  ])('answers for a model request on another provider route with %s, as on any route', async (_label, config, env, expected) => {
+  ])('checks the DeepSeek route with %s and refuses unrelated model routes', async (_label, config, env, expected) => {
     const saved = Object.fromEntries(Object.keys(env).map(name => [name, process.env[name]]))
     Object.assign(process.env, env)
     try {
       const ctx = await compose({ config })
-      expect(await ctx.web.searchReady('openai')).toBe(expected)
+      expect(await ctx.web.searchReady('deepseek-official')).toBe(expected)
+      expect(await ctx.web.searchReady('openai')).toBe(false)
     } finally {
       for (const [name, value] of Object.entries(saved)) {
         if (value === undefined) Reflect.deleteProperty(process.env, name)
@@ -1187,7 +1188,7 @@ describe('web-search-deepseek search readiness', () => {
   })
 })
 
-describe('web-search-deepseek on any model route', () => {
+describe('web-search-deepseek respects the initiating model route', () => {
   /**
    * Run one search for a Session whose latest model request used `route`.
    * @param route - provider route the Session's request context records.
@@ -1209,7 +1210,7 @@ describe('web-search-deepseek on any model route', () => {
       await ctx.plugin(deepseekPlugin, config)
       const session = ctx.sessions.create(brandString<SessionId>(`web-search-route-${route}`))
       session.append('turn/start', { turn: 1 })
-      session.append('request/context', { provider: route, model: 'gpt-5' })
+      session.append('request/context', { provider: route, model: 'chosen-model' })
       const search = ctx.agents.withInitiator({ session } as Agent, () => ctx.web.search({ query: 'q' }))
       const outcome: { result?: WebSearchResult; error?: unknown } = await search.then(
         result => ({ result }), (error: unknown) => ({ error }))
@@ -1224,10 +1225,14 @@ describe('web-search-deepseek on any model route', () => {
   it.each<[string, Record<string, unknown>, string]>([
     ['the DeepSeek key', {}, 'env-key'],
     ['a literal key', { apiKey: 'search-key' }, 'search-key'],
-  ])('searches with %s for a conversation on another provider route', async (_label, config, key) => {
-    const { fetchMock, result } = await searchOn('openai', config)
+  ])('uses %s only for eligible routes when a caller omits the provider', async (_label, config, key) => {
+    const blocked = await searchOn('maiko-claude', config)
+    expect(blocked.error).toMatchObject({ code: 'WEB_ROUTE_MISMATCH' })
+    expect(blocked.fetchMock).not.toHaveBeenCalled()
+    const { fetchMock, result } = await searchOn('deepseek-official', config)
     expect(result).toMatchObject({ truncated: false })
     const [, init] = fetchMock.mock.calls[0] ?? []
+    expect(JSON.parse(init?.body as string)).toMatchObject({ model: 'chosen-model' })
     expect((init?.headers as Record<string, string>)['x-api-key']).toBe(key)
   })
 })

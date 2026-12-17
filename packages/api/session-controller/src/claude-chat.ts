@@ -17,6 +17,7 @@ type Input = {
   parts: (string | ImageBlock)[]
   resume: string | undefined
   tools: ToolSchema[]
+  nativeSearch: boolean
   settings: Record<string, unknown>
 }
 type Call = { id: ToolCallId; name: string; args: string; resolve: (value: CallToolResult) => void }
@@ -79,14 +80,15 @@ class Conversation {
     })
     const model = options.model === 'default' ? input.settings.model : options.model
     const level = effort(options.reasoningEffort)
+    const nativeTools = input.nativeSearch ? ['WebSearch'] : []
     this.handle = query({ prompt: this.input, options: {
       cwd, env, abortController: this.controller, pathToClaudeCodeExecutable: executable,
-      settingSources: [], tools: [], strictMcpConfig: true, includePartialMessages: true,
+      settingSources: [], tools: nativeTools, strictMcpConfig: true, includePartialMessages: true,
       persistSession: !options.purpose, ...(resume && { resume }),
       ...(typeof model === 'string' && model && { model }), ...(level && { effort: level }),
       ...(instructions && { systemPrompt: { type: 'preset', preset: 'claude_code', append: instructions } }),
       mcpServers: tools.length ? { vault: { type: 'sdk', name: 'vault', instance: server } } : {},
-      canUseTool: (name, args) => Promise.resolve(tools.some(t => name === 'mcp__vault__' + t.name)
+      canUseTool: (name, args) => Promise.resolve(nativeTools.includes(name) || tools.some(t => name === 'mcp__vault__' + t.name)
         ? { behavior: 'allow', updatedInput: args } : { behavior: 'deny', message: 'Use only workbench tools' }),
       spawnClaudeCodeProcess: (spec) => {
         const child = ctx.subprocess.spawn({ ...claudeSpawnSpec(spec, 2000), stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' } })
@@ -175,7 +177,7 @@ export class ClaudeChats {
     const env = route(input.settings)
     // In-memory comparison only. Never persist account configuration in replay state.
     const key = createHash('sha256').update(JSON.stringify([cwd, executable, options.model, options.reasoningEffort, input.settings.model,
-      env.CLAUDE_CONFIG_DIR, routeKeys.map(name => env[name]), tools, instructions])).digest('hex')
+      env.CLAUDE_CONFIG_DIR, routeKeys.map(name => env[name]), tools, input.nativeSearch, instructions])).digest('hex')
     let chat = this.chats.get(slot)
     if (chat?.reading) throw new Error('Claude Code 会话正在运行。')
     const last = messages.findLastIndex(m => m.role === 'assistant')

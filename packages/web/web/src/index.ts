@@ -10,6 +10,7 @@
 import { Context, type Volatile } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import z from '@deepseek-ai/schemastery'
+import type {} from '@deepseek-ai/dsh-agent'
 import type {
   WebFetchProvider,
   WebFetchRequest,
@@ -63,7 +64,17 @@ const DEEPSEEK_MODEL_ROUTES: ReadonlySet<string> = new Set(['deepseek-official',
  */
 const DEEPSEEK_ROUTE_SEARCH_PROVIDER = 'deepseek-official'
 
-/** Search provider preferred on every other route and outside a model request while none is configured. */
+// Workbench adapters translate the preset's web_search declaration into native CLI permission.
+// They never dispatch a paid search through the registry, even when a stale tool call arrives.
+function nativeSearch(route: string | undefined): boolean {
+  return route === 'maiko-claude' || route === 'maiko-codex'
+}
+
+function outsideDeepSeek(route: string | undefined): boolean {
+  return route !== undefined && !DEEPSEEK_MODEL_ROUTES.has(route)
+}
+
+/** Preferred search backend outside a model request. */
 const OTHER_ROUTE_SEARCH_PROVIDER = 'deepseek-search-api'
 
 /**
@@ -89,14 +100,15 @@ export interface WebRuntimeConfig {
  * and exposed to Clients as the `web` Remote namespace (`listProviders`).
  *
  * Selection semantics (resolved at execution time, never order-dependent):
+ * - Workbench CLIs own search and may retrieve pages through anonymous HTTP only.
+ * - A non-DeepSeek model cannot charge a DeepSeek search or fetch provider.
  * - A configured id that is registered and `available()` → that provider.
  * - A configured id not registered → `WEB_PROVIDER_CONFIGURED_MISSING`.
  * - A configured id registered but unavailable →
  *   `WEB_PROVIDER_CONFIGURED_UNAVAILABLE`.
  * - No search id configured, and the provider assigned to the route of the model request
  *   the search serves is usable → that provider: `deepseek-official` (Messages search) on the
- *   `deepseek-official` and `deepseek-account` routes, `deepseek-search-api` on every other
- *   route and outside a model request.
+ *   `deepseek-official` and `deepseek-account` routes, `deepseek-search-api` outside a model request.
  * - No id configured, exactly one registered usable provider → that provider.
  * - No id configured, multiple usable providers → `WEB_PROVIDER_AMBIGUOUS`.
  * - No id configured, no usable provider → `WEB_PROVIDER_UNAVAILABLE`.
@@ -195,6 +207,13 @@ export class WebRuntime extends TypertRemoteService {
     this.ctx.logger.warn(error)
   }
 
+  // Calls from plugins may omit the route. Use the initiating request just as the
+  // billing providers do, so an omitted or stale route cannot authorize a charge.
+  private requestRoute(declared?: string): string | undefined {
+    const initiator = this.ctx.get('agents')?.currentInitiator()
+    return initiator?.session.requestContext()?.provider ?? declared
+  }
+
   /**
    * Run one search through the selected provider. Resolves the provider at call
    * time with the selection rules above; throws {@link WebError} when the
@@ -205,19 +224,21 @@ export class WebRuntime extends TypertRemoteService {
    * @returns the provider's results, capped to `request.maxResults`.
    */
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
-    const result = await this.selectSearchProvider(request.llmProvider).search(request, signal)
+    const result = await this.selectSearchProvider(this.requestRoute(request.llmProvider)).search(request, signal)
     return capSources(result, request.maxResults)
   }
 
   /**
-   * Whether the provider `search()` would select can authenticate a search made for a
+   * For workbench CLIs this declares native search permission, independent of DSH credentials.
+   * For other routes, whether the provider `search()` would select can authenticate a search made for a
    * model request on the `llmProvider` chat route. Asks only that provider's `ready()`;
    * one without `ready()` counts as ready. Makes no network calls. A selection failure
-   * answers true, because `search()` reports that failure as a structured `WebError`.
+   * other than a route mismatch answers true, because `search()` reports that failure as a structured `WebError`.
    * @param llmProvider - the provider route id of the model request, when known.
-   * @returns false only when the selected provider reports that it cannot authenticate.
+   * @returns false for a disallowed route or a provider without authentication.
    */
   async searchReady(llmProvider?: string): Promise<boolean> {
+    if (nativeSearch(llmProvider)) return true
     return await selectedProviderReady(() => this.selectSearchProvider(llmProvider), llmProvider)
   }
 
@@ -227,15 +248,20 @@ export class WebRuntime extends TypertRemoteService {
    * @returns the provider the search runs through.
    */
   private selectSearchProvider(llmProvider: string | undefined): WebSearchProvider {
+    if (nativeSearch(llmProvider)) throw new WebError('Use the current CLI’s native search.', 'WEB_ROUTE_MISMATCH')
     const configuredId = this.config.searchProvider.get() ?? this.searchProviderEnv
     const preferredId = llmProvider !== undefined && DEEPSEEK_MODEL_ROUTES.has(llmProvider)
       ? DEEPSEEK_ROUTE_SEARCH_PROVIDER
       : OTHER_ROUTE_SEARCH_PROVIDER
-    return resolveProvider({
+    const selected = resolveProvider({
       providers: this.searchProviders,
       preferredId,
       ...configuredId !== undefined ? { configuredId } : {},
     })
+    if (outsideDeepSeek(llmProvider) && (selected.id === OTHER_ROUTE_SEARCH_PROVIDER || selected.id === DEEPSEEK_ROUTE_SEARCH_PROVIDER)) {
+      throw new WebError('This model route cannot bill DeepSeek for search.', 'WEB_ROUTE_MISMATCH')
+    }
+    return selected
   }
 
   /**
@@ -247,28 +273,37 @@ export class WebRuntime extends TypertRemoteService {
    * @returns the retrieval outcome; non-2xx responses resolve descriptively.
    */
   async fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchResult> {
-    return await this.selectFetchProvider().fetch(request, signal)
+    return await this.selectFetchProvider(this.requestRoute(request.llmProvider)).fetch(request, signal)
   }
 
   /**
    * Whether the provider `fetch()` would select can authenticate a fetch made for a
    * model request on the `llmProvider` chat route. Asks only that provider's `ready()`;
    * one without `ready()` counts as ready. Makes no network calls. A selection failure
-   * answers true, because `fetch()` reports that failure as a structured `WebError`.
+   * other than a route mismatch answers true, because `fetch()` reports that failure as a structured `WebError`.
    * @param llmProvider - the provider route id of the model request, when known.
-   * @returns false only when the selected provider reports that it cannot authenticate.
+   * @returns false for a disallowed route or a provider without authentication.
    */
   async fetchReady(llmProvider?: string): Promise<boolean> {
-    return await selectedProviderReady(() => this.selectFetchProvider(), llmProvider)
+    return await selectedProviderReady(() => this.selectFetchProvider(llmProvider), llmProvider)
   }
 
   /** Select the fetch provider with the rules above, throwing the matching {@link WebError}. */
-  private selectFetchProvider(): WebFetchProvider {
+  private selectFetchProvider(llmProvider: string | undefined): WebFetchProvider {
     const configuredId = this.config.fetchProvider.get() ?? this.fetchProviderEnv
-    return resolveProvider({
+    if (nativeSearch(llmProvider) || (outsideDeepSeek(llmProvider) && configuredId === 'deepseek-fetch-api')) {
+      const local = this.fetchProviders.get('http')
+      if (!local?.available()) throw new WebError('Local HTTP fetch is unavailable for this session.', 'WEB_ROUTE_MISMATCH')
+      return local
+    }
+    const selected = resolveProvider({
       providers: this.fetchProviders,
       ...configuredId !== undefined ? { configuredId } : {},
     })
+    if (outsideDeepSeek(llmProvider) && selected.id === 'deepseek-fetch-api') {
+      throw new WebError('This model route cannot bill DeepSeek for retrieval.', 'WEB_ROUTE_MISMATCH')
+    }
+    return selected
   }
 }
 
@@ -297,7 +332,10 @@ interface ResolvableProvider {
 async function selectedProviderReady(select: () => ResolvableProvider, llmProvider: string | undefined): Promise<boolean> {
   let provider: ResolvableProvider
   try { provider = select() }
-  catch (_selectionFailure) { return true /* The operation surfaces the same failure when called. */ }
+  catch (error) {
+    // A different provider's credentials cannot make a forbidden tool usable.
+    return !(error instanceof WebError && error.code === 'WEB_ROUTE_MISMATCH')
+  }
   return await provider.ready?.(llmProvider) ?? true
 }
 

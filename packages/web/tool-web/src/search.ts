@@ -400,7 +400,7 @@ export function applyWebSearchTool(
       if (exec.agent === undefined) throw new ToolContextUnavailableError('web_search requires a calling agent')
       const queries = parseSearchArgs(args, maxQueries)
       // The latest request context names the route that served the model request which called this tool.
-      const llmProvider = exec.agent.session.requestContext()?.provider
+      const llmProvider = exec.agent.session.requestContext()?.provider ?? exec.agent.model.current()?.provider
       const result = await runSearchQueries(ctx, queries, maxResults, llmProvider, exec.signal)
       return {
         ...result.content !== undefined ? { content: result.content } : {},

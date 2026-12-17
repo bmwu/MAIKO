@@ -187,7 +187,9 @@ async function searchConfigured(
  */
 export function apply(ctx: Context, config: Config): void {
   const options = () => resolveOptions(ctx, {
-    apiKey: config.apiKey.get(), apiKeyEnv: config.apiKeyEnv.get(), baseURL: config.baseURL.get(), model: config.model.get(),
+    apiKey: config.apiKey.get(), apiKeyEnv: config.apiKeyEnv.get(), baseURL: config.baseURL.get(),
+    // Messages search consumes a model turn. Only standalone requests use the plugin default.
+    model: ctx.get('agents')?.currentInitiator()?.session.requestContext()?.model ?? config.model.get(),
     apiVersion: config.apiVersion.get(), maxTokens: config.maxTokens.get(), maxUses: config.maxUses.get(),
   })
   const provider = new DeepSeekSearchProvider(options)

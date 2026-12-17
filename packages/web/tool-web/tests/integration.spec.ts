@@ -40,7 +40,7 @@ let handler: Handler
 let ctx: Context
 let fiber: Awaited<ReturnType<Context['plugin']>>
 // tool-web adds web_search and web_fetch for an Agent once its creation is announced, so each context announces it.
-const current = (): Readonly<ModelSelection> | undefined => ({ provider: 'test', model: 'test' })
+const current = (): Readonly<ModelSelection> | undefined => ({ provider: 'deepseek-official', model: 'test' })
 const agent = { id: brandString<SessionId>('tool-web-integration'), session: { requestContext: () => undefined }, model: { current } } as Agent
 
 /** Announce the Agent's creation in one context, as the agent loop does. */

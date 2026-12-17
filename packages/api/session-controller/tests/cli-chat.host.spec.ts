@@ -69,7 +69,7 @@ it('resumes only the intended Codex thread, ignores other turns and rejects unso
 it('creates a new Codex thread without forcing a model on Auto', async () => {
   const t = transport([...started, { method: 'status', params: turn }, complete])
   expect(await collect(codexTurn(t.run))).toEqual([{ nativeId: 'native' }])
-  expect(JSON.parse(t.writes[2]!)).toMatchObject({ method: 'thread/start', params: { ephemeral: false } })
+  expect(JSON.parse(t.writes[2]!)).toMatchObject({ method: 'thread/start', params: { ephemeral: false, config: { web_search: 'disabled' } } })
   expect(t.writes.join('')).not.toContain('"model"')
   expect(t.writes.join('')).not.toContain('"effort"')
 })
@@ -426,6 +426,41 @@ it.each(['low', 'medium', 'xhigh', 'max'])('keeps the selected Claude effort %s 
   expect(spawn.mock.calls[0]![0].argv.join(' ')).toContain('--effort ' + level)
 })
 
+it.each(['enabled', 'not offered', 'title'])('authorizes native Claude WebSearch only for a permitted conversation (%s)', async (scenario) => {
+  const { adapter, spawn } = await fixture()
+  const feedback: unknown[] = []
+  const permission = (name: string) => ({ type: 'control_request', request_id: name,
+    request: { subtype: 'can_use_tool', tool_name: name, input: {}, tool_use_id: 'id-' + name } })
+  spawn.mockImplementationOnce(() => scriptedClaude(({ prompt, result }) => {
+    if (prompt) return [permission('WebSearch'), permission('mcp__vault__web_search')]
+    feedback.push(result)
+    return feedback.length === 2 ? 'ok' : undefined
+  }))
+  const tools = scenario === 'not offered' ? [] : [{ name: 'web_search', description: 'search', parameters: {} }]
+  await collect(adapter.stream({ ...base, tools, ...scenario === 'title' ? { purpose: 'title' as never } : {} }))
+  expect(feedback).toMatchObject([{ behavior: scenario === 'enabled' ? 'allow' : 'deny' }, { behavior: 'deny' }])
+  expect(spawn.mock.calls[0]![0].argv.includes('WebSearch')).toBe(scenario === 'enabled')
+})
+
+it('preserves Codex instructions, enables its own search and only advertises local HTTP through the workbench', async () => {
+  const { adapter, writes } = await fixture([started[0], { id: 4, result: { config: { developer_instructions: 'existing' } } },
+    ...started.slice(1), { method: 'item/agentMessage/delta', params: { ...turn, delta: 'ok' } }, complete])
+  const tools = ['web_search', 'web_fetch'].map(name => ({ name, description: name, parameters: {} }))
+  await collect(adapter.stream({ ...base, provider: 'maiko-codex', tools }))
+  expect(writes[3]).toContain('existing\\n\\nUse your native web search')
+  expect(JSON.parse(writes[3]!)).not.toHaveProperty('params.config')
+  expect(writes[4]).toContain('web_fetch')
+  expect(writes[4]).not.toContain('web_search')
+})
+
+it('leaves the Codex profile in charge of permitted native search on both new and resumed threads', async () => {
+  for (const resume of [undefined, 'native']) {
+    const t = transport([...started, complete])
+    await collect(codexTurn({ ...t.run, nativeSearch: true, ...resume ? { resume } : {} }))
+    expect(JSON.parse(t.writes[2]!)).not.toHaveProperty('params.config')
+  }
+})
+
 it('rejects unlisted MCP names and checks Claude permissions before letting DSH handle a declared tool', async () => {
   const { adapter, spawn } = await fixture()
   const feedback: unknown[] = []
@@ -478,18 +513,17 @@ it('handles empty Codex results, blank protocol lines and a one-shot literal tag
   expect(result.at(-1)).not.toHaveProperty('replayState')
 })
 
-it('routes scripts, Feishu, internal tickets, web search and fetch through the same DSH session, including an approval denial', async () => {
+it('keeps scripts, Feishu, internal tickets and HTTP fetch in DSH but never exposes paid DSH search to Claude', async () => {
   const { adapter, spawn } = await fixture()
   const calls = [
     { name: 'bash', arguments: { command: 'python3 scripts/pre_write_check.py --help' } },
     { name: 'bash', arguments: { command: 'lark-cli --help' } },
     { name: 'bash', arguments: { command: 'ds-internal-agent --help' } },
-    { name: 'web_search', arguments: { queries: ['DSH'] } },
     { name: 'web_fetch', arguments: { url: 'https://example.org/' } },
     { name: 'job_output', arguments: { job_id: 'slow' } },
   ]
-  const allowed = ['read', 'write', 'edit', 'grep', 'glob', 'bash', 'job_output', 'job_list', 'job_kill', 'web_search', 'web_fetch']
-  const tools = [...allowed, 'hindsight_ingest_document', 'unknown_tool'].map(name => ({ name, description: name, parameters: {} }))
+  const allowed = ['read', 'write', 'edit', 'grep', 'glob', 'bash', 'job_output', 'job_list', 'job_kill', 'web_fetch']
+  const tools = [...allowed, 'web_search', 'hindsight_ingest_document', 'unknown_tool'].map(name => ({ name, description: name, parameters: {} }))
   const received: unknown[] = []
   spawn.mockImplementationOnce(() => scriptedClaude(({ result, tools: offered }) => {
     expect(offered).toEqual(allowed)

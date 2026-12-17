@@ -138,9 +138,10 @@ describe('web-deepseek-api over the real model routes', () => {
     ])
   })
 
-  it('falls back to the signed-in account at the account route origin without a key, outside a DeepSeek conversation', async () => {
+  it('falls back to the signed-in account at the account route origin without a key only for standalone calls', async () => {
     const { ctx, sent } = await bootComposition({}, { DEEPSEEK_BASE_URL: 'https://internal.deepseek.test/anthropic' })
-    expect([await ctx.web.searchReady('moonshotai'), await ctx.web.fetchReady(undefined)]).toEqual([true, true])
+    expect(await ctx.web.searchReady('moonshotai')).toBe(false)
+    expect([await ctx.web.searchReady(undefined), await ctx.web.fetchReady(undefined)]).toEqual([true, true])
     await ctx.web.search({ query: 'q' })
     expect(sent()).toEqual([{ endpoint: 'https://internal.deepseek.test/v1/tools/search', authorization: null, token: 'account-token' }])
   })

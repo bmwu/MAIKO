@@ -214,21 +214,41 @@ describe('WebRuntime execution resolution', () => {
       await expect(web.search({ query: 'q', llmProvider })).resolves.toMatchObject({ content: 'messages' })
     })
 
-    it.each([['another route', 'openai'], ['a search that serves no model request', undefined]])(
-      'runs the Search API for %s', async (_label, llmProvider) => {
-        const web = await mountDeepSeek()
-        await expect(web.search({ query: 'q', ...llmProvider === undefined ? {} : { llmProvider } })).resolves.toMatchObject({ content: 'api' })
-      },
-    )
+    it('keeps standalone search available outside a conversation', async () => {
+      await expect((await mountDeepSeek()).search({ query: 'q' })).resolves.toMatchObject({ content: 'api' })
+    })
+
+    it.each(['maiko-claude', 'maiko-codex'])('isolates %s from pinned paid search and fetch even without DeepSeek credentials', async (llmProvider) => {
+      const { web } = await mountWeb({ searchProvider: 'deepseek-search-api', fetchProvider: 'deepseek-fetch-api' })
+      const paid = (): never => { throw new Error('unexpected paid provider access') }
+      web.registerSearchProvider({ id: 'deepseek-search-api', available: paid, ready: paid, search: paid })
+      web.registerFetchProvider({ id: 'deepseek-fetch-api', available: paid, ready: paid, fetch: paid })
+      await expect(web.searchReady(llmProvider)).resolves.toBe(true)
+      await expect(web.search({ query: 'q', llmProvider })).rejects.toMatchObject({ code: 'WEB_ROUTE_MISMATCH' })
+      const request = { url: 'https://example.com', llmProvider }
+      await expect(web.fetchReady(llmProvider)).resolves.toBe(false)
+      await expect(web.fetch(request)).rejects.toMatchObject({ code: 'WEB_ROUTE_MISMATCH' })
+      web.registerFetchProvider(makeFetchProvider('http', available, fetchResult('local')))
+      await expect(web.fetchReady(llmProvider)).resolves.toBe(true)
+      await expect(web.fetch(request)).resolves.toMatchObject({ body: { content: 'local' } })
+    })
+
+    it('blocks implicit DeepSeek fetch on another model and keeps explicit DeepSeek requests working', async () => {
+      const { web } = await mountWeb()
+      web.registerFetchProvider(makeFetchProvider('deepseek-fetch-api', available, fetchResult('api')))
+      const url = 'https://example.com'
+      await expect(web.fetch({ url, llmProvider: 'openai' })).rejects.toMatchObject({ code: 'WEB_ROUTE_MISMATCH' })
+      await expect(web.fetch({ url, llmProvider: 'deepseek-account' })).resolves.toMatchObject({ body: { content: 'api' } })
+    })
 
     it('runs the one usable provider when the preferred one is unavailable', async () => {
       await expect((await mountDeepSeek({ messages: unavailable })).search({ query: 'q', llmProvider: 'deepseek-official' }))
         .resolves.toMatchObject({ content: 'api' })
       await expect((await mountDeepSeek({ api: unavailable })).search({ query: 'q', llmProvider: 'openai' }))
-        .resolves.toMatchObject({ content: 'messages' })
+        .rejects.toMatchObject({ code: 'WEB_ROUTE_MISMATCH' })
     })
 
-    it('runs the configured provider on every route', async () => {
+    it('honors the configured DeepSeek API on a DeepSeek model route', async () => {
       const web = await mountDeepSeek({}, { searchProvider: 'deepseek-search-api' })
       await expect(web.search({ query: 'q', llmProvider: 'deepseek-official' })).resolves.toMatchObject({ content: 'api' })
     })
@@ -238,7 +258,7 @@ describe('WebRuntime execution resolution', () => {
       web.registerSearchProvider(makeSearchProvider('deepseek-search-api', available, () => Promise.resolve(searchResult('api'))))
       web.registerSearchProvider(makeSearchProvider('exa', available, () => Promise.resolve(searchResult('exa'))))
       await expect(web.search({ query: 'q', llmProvider: 'deepseek-official' })).rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_AMBIGUOUS' }))
-      await expect(web.search({ query: 'q', llmProvider: 'openai' })).resolves.toMatchObject({ content: 'api' })
+      await expect(web.search({ query: 'q', llmProvider: 'openai' })).rejects.toMatchObject({ code: 'WEB_ROUTE_MISMATCH' })
     })
   })
 
@@ -309,10 +329,10 @@ describe('WebRuntime search readiness', () => {
     web.registerSearchProvider(readyProvider('deepseek-official', available, false, legacyAsked))
     web.registerSearchProvider(readyProvider('deepseek-search-api', available, true, apiAsked))
     await expect(web.searchReady('deepseek-official')).resolves.toBe(false)
-    await expect(web.searchReady('other')).resolves.toBe(true)
+    await expect(web.searchReady('other')).resolves.toBe(false)
     await expect(web.searchReady(undefined)).resolves.toBe(true)
     expect(legacyAsked).toEqual(['deepseek-official'])
-    expect(apiAsked).toEqual(['other', undefined])
+    expect(apiAsked).toEqual([undefined])
   })
 
   it('treats a selected provider without ready() as ready', async () => {
