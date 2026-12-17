@@ -292,8 +292,9 @@ export function apply(ctx: Context): void {
           openFile: async (path, options) => {
             const directory = sessionDirectory(ctx.sessions, sessionId)
             const url = fileAddressFor(sessionId, directory, path)
-            if (options?.line === undefined) ctx.sidebarRight.openResource(url)
-            else ctx.sidebarRight.openResource(url, { params: { line: options.line } })
+            ctx.sidebarRight.openResource(url, {
+              params: { showFileTree: true, ...options?.line === undefined ? {} : { line: options.line } },
+            })
             await Promise.resolve()
           },
           resolveFilePath: sessionFilePath(ctx, sessionId),

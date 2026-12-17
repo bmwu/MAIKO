@@ -7,6 +7,7 @@ import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SidebarRightTabNavigation } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
+import type { WorkspaceFileParams } from '@deepseek-ai/dsh-api-workspace-files/client'
 import { filesFace } from '../src/client/face.ts'
 import type { ListWorkspaceDirectory, WatchWorkspaceDirectory } from '../src/client/face.ts'
 import type { SearchWorkspace } from '../src/client/search-workspace.ts'
@@ -138,7 +139,7 @@ function harness() {
     instance, face, viewport, tab, attach, draw,
     shown: (paneId: PaneId, open: boolean): void => { instance.actions.shown(paneId, open) },
     state: (paneId: PaneId) => instance.getSnapshot().byPane[paneId],
-    navigate: (tab: TestTab, revision: number, params?: SidebarRightTabNavigation['params']): void => {
+    navigate: (tab: TestTab, revision: number, params?: WorkspaceFileParams): void => {
       tab.navigation.set({ address: tab.address, params, revision })
     },
   }
@@ -155,6 +156,36 @@ describe('files navigator target navigation', () => {
     h.draw(LEFT, tab, 399)
     h.attach(LEFT, tab)
     expect(h.state(LEFT)?.open).toBe(expectedOpen)
+  })
+
+  it('opens the target tree for a chat document, honors manual collapse and reopens only on another chat click', () => {
+    const h = harness()
+    const tab = h.tab(A)
+    h.shown(LEFT, false)
+    h.shown(RIGHT, false)
+    h.navigate(tab, 1, { showFileTree: true })
+    const release = h.attach(LEFT, tab)
+    expect(h.state(LEFT)?.open).toBe(true)
+    expect(h.state(RIGHT)?.open).toBe(false)
+    const drawing = h.draw(LEFT, tab, 950)
+    h.face.hide(LEFT)
+    drawing.remove()
+    release()
+    h.attach(LEFT, tab)
+    expect(h.state(LEFT)?.open).toBe(false)
+    h.navigate(tab, 2, { line: 5 })
+    expect(h.state(LEFT)?.open).toBe(false)
+    h.navigate(tab, 3, { line: 12, showFileTree: true })
+    expect(h.state(LEFT)?.open).toBe(true)
+  })
+
+  it('keeps the clicked document visible when the tree would cover the entire pane', () => {
+    const h = harness()
+    const tab = h.tab(A)
+    h.attach(LEFT, tab)
+    h.navigate(tab, 1, { showFileTree: true })
+    h.draw(LEFT, tab, 399)
+    expect(h.state(LEFT)?.open).toBe(false)
   })
 
   it('closes its own filled tree on every reveal, returning tree focus to its toggle', async () => {

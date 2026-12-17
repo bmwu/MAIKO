@@ -167,7 +167,7 @@ export function ReviewTab(props: ReviewTabProps): ReactNode {
           </Tooltip>
           {file !== undefined && address !== undefined && <Tooltip label={t('review.openFile')} side="bottom" delayMs={500}>
             <button type="button" className={css.tool} aria-label={t('review.openFileAria', { name: file.display })} data-review-tool="open-file"
-              onClick={() => { tab.actions.openResource(address) }}>
+              onClick={() => { tab.actions.openResource(address, { params: { showFileTree: true } }) }}>
               <IconInspectOutlineRegular />
             </button>
           </Tooltip>}

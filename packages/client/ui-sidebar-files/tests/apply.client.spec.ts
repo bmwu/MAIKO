@@ -244,6 +244,20 @@ describe('ui-sidebar-files apply', () => {
       expect(page.store!.create(SESSION).getSnapshot().byPane[PANE]?.open).toBe(false)
     } finally { await h.fiber.dispose() }
   })
+  it('forgets a closed document pane and clears the saved tree preference when the session is removed', async () => {
+    const h = await boot()
+    try {
+      const store = h.registered.find(entry => entry.name === 'sidebar.right.pane.tab')!.store!
+      const opened = store.create(SESSION)
+      opened.actions.shown(PANE, true)
+      opened.actions.forget(PANE)
+      expect(store.create(SESSION).getSnapshot().byPane[PANE]).toBeUndefined()
+      opened.actions.shown(PANE, true)
+      opened.clearPersisted()
+      expect(store.create(SESSION).getSnapshot().byPane[PANE]).toBeUndefined()
+    } finally { await h.fiber.dispose() }
+  })
+
   it('releases navigation subscriptions when the tab closes or the files plugin unloads', async () => {
     const h = await boot()
     const factory = h.registered.find(entry => entry.name === 'sidebar.files.navigator')!

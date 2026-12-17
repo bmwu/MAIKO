@@ -183,6 +183,10 @@ describe('apply', () => {
     onTestFinished(() => sessions.disposeScopes())
     ctx.provide('sessions', sessions)
     await installTextSlots(ctx, sessions)
+    const removeFileAction = vi.fn()
+    const registerFileAction = vi.fn(() => removeFileAction)
+    ctx.provide('contextMenus', { register: registerFileAction })
+    ctx.provide('conversation', { input: { for: vi.fn() } })
     const ownFiber = ctx.plugin({ inject: [...inject], apply })
     await ownFiber.await()
     expect(registered).toMatchObject({ trigger: '@', name: 'reference', showGroupTitle: false })
@@ -192,7 +196,9 @@ describe('apply', () => {
       { options: { key: 'folder' }, component: FolderReference },
     ])
     expect(ctx.slots.entries('conversation.user.text.node')[0]?.inject).toBeTypeOf('function')
+    expect(registerFileAction).toHaveBeenCalledWith(expect.objectContaining({ id: 'reference.file', target: 'file' }))
     await ownFiber.dispose()
+    expect(removeFileAction).toHaveBeenCalledOnce()
     expect(registered).toBeUndefined()
     expect(ctx.uiConversation.userText.entries()).toHaveLength(0)
     expect(ctx.slots.entries('conversation.user.text.node')).toHaveLength(0)
@@ -774,8 +780,8 @@ describe('reference preview', () => {
     expect(file.resolveFilePath('docs/a b.md')).toBe('/workspace/elsewhere/docs/a b.md')
     expect(factory(sid('other')).resolveFilePath('/absolute.md')).toBe('/absolute.md')
     expect(openResource.mock.calls).toEqual([
-      ['dsh-resource://file/session/target/docs/a%20b.md'],
-      ['dsh-resource://file/session/other/notes.md'],
+      ['dsh-resource://file/session/target/docs/a%20b.md', { params: { showFileTree: true } }],
+      ['dsh-resource://file/session/other/notes.md', { params: { showFileTree: true } }],
     ])
   })
 
@@ -784,8 +790,8 @@ describe('reference preview', () => {
     const openResource = vi.spyOn(ctx.sidebarRight, 'openResource')
     expect(source.openReference?.(session, { ref: '@notes/readme.md', appearance: 'file' })).toBe(true)
     expect(source.openReference?.(session, { ref: '@"docs/a b.md"', appearance: 'file' })).toBe(true)
-    expect(openResource).toHaveBeenNthCalledWith(1, 'dsh-resource://file/session/target/notes/readme.md')
-    expect(openResource).toHaveBeenNthCalledWith(2, 'dsh-resource://file/session/target/docs/a%20b.md')
+    expect(openResource).toHaveBeenNthCalledWith(1, 'dsh-resource://file/session/target/notes/readme.md', { params: { showFileTree: true } })
+    expect(openResource).toHaveBeenNthCalledWith(2, 'dsh-resource://file/session/target/docs/a%20b.md', { params: { showFileTree: true } })
     expect(source.openReference?.(session, { ref: '@docs/', appearance: 'folder' })).toBe(false)
     expect(source.openReference?.(session, { ref: '@[Research](dsh-session:abc)', appearance: 'session' })).toBe(false)
     expect(openResource).toHaveBeenCalledTimes(2)

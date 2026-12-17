@@ -22,7 +22,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-api-gateway/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-files/remote'
-import type { WorkspaceFileParams } from '@deepseek-ai/dsh-api-workspace-files/client'
 import { SummaryPreview, SummaryTitle } from './SummaryPreview.tsx'
 import { TextPreview } from './TextPreview.tsx'
 import type { TextPreviewInjected } from './TextPreview.tsx'
@@ -51,6 +50,8 @@ import { EXCEL_DEFAULTS, OFFICE_DEFAULTS } from '../defaults.ts'
 // Values stay package-private unless another package needs them; the plugin
 // surface is `apply`, `inject`, and the store factory another registration may
 // share, plus the types a consumer of the seat or the store names.
+// File openers also receive the navigator's shared resource parameter declaration.
+export type { WorkspaceFileParams } from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 export type { SidebarDocumentPreviewKey } from './locales.ts'
 export type { TextPreviewProps } from './TextPreview.tsx'
 export type { DocumentToolbarProps } from './DocumentToolbar.tsx'
@@ -74,11 +75,6 @@ declare module '@deepseek-ai/cordis' {
 const NS = 'sidebarDocumentPreview'
 
 declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
-  interface SidebarRightResourceParamsMap {
-    /** File line navigation supported by the text preview. */
-    file: WorkspaceFileParams
-  }
-
   interface SidebarRightTabParamsMap {
     /** Transient Markdown supplied when a compaction row is opened. */
     'compaction-summary': { readonly summaryMarkdown: string }

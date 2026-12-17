@@ -23,6 +23,7 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -81,7 +82,8 @@ export function apply(ctx: ClientContext): void {
         ...presenceFor(sessionId),
         resolveFilePath: path => resolveWorkspacePath(sessionDirectory(sessions, sessionId), path),
         openFile: (path) => {
-          ctx.sidebarRight.openResource(fileAddressFor(sessionId, sessionDirectory(sessions, sessionId), path))
+          const address = fileAddressFor(sessionId, sessionDirectory(sessions, sessionId), path)
+          ctx.sidebarRight.openResource(address, { params: { showFileTree: true } })
         },
       }),
     }, FileReference)
@@ -186,7 +188,8 @@ export function apply(ctx: ClientContext): void {
     openReference(session, { ref, appearance }) {
       if (appearance !== 'file') return false
       const path = mentionPath(ref)
-      ctx.sidebarRight.openResource(fileAddressFor(session.sessionId, sessionDirectory(sessions, session.sessionId), path))
+      const address = fileAddressFor(session.sessionId, sessionDirectory(sessions, session.sessionId), path)
+      ctx.sidebarRight.openResource(address, { params: { showFileTree: true } })
       return true
     },
     codec: {
