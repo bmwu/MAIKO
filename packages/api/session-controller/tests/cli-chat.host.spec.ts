@@ -3,10 +3,12 @@ import { PassThrough } from 'node:stream'
 import { mkdtemp, rm, writeFile, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { Context } from '@deepseek-ai/cordis'
 import type { GenerateOptions, LlmAdapter, ReasoningEffortId, StreamChunk } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm/message'
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { installWorkbenchCli } from '../src/cli-chat.ts'
@@ -86,7 +88,7 @@ it.each([
   expect(t.terminate).toHaveBeenCalledOnce()
 })
 
-async function fixture(frames: unknown[] = [success]) {
+async function fixture(frames: unknown[] = [success], mountAttachments = true) {
   const dir = await mkdtemp(join(tmpdir(), 'cli-models-'))
   onTestFinished(async () => { vi.unstubAllEnvs(); await rm(dir, { recursive: true, force: true }) })
   vi.stubEnv('PATH', '.' + delimiter + dir)
@@ -98,22 +100,33 @@ async function fixture(frames: unknown[] = [success]) {
   const t = transport(frames)
   const prompts: string[] = []
   const instructions: string[] = []
-  const cleanup = { on: vi.fn(), effect: (setup: () => () => void) => onTestFinished(setup()) }
+  const cleanup = {
+    on: vi.fn<(name: string, handler: (session: { id?: string | undefined }, event: { type: string }) => void) => void>(),
+    effect: (setup: () => () => void) => { onTestFinished(setup()) },
+  }
   const spawn = vi.fn((spec: SubprocessSpawnSpec) => {
     if (spec.argv.includes('app-server')) return t.spawn(spec)
     return scriptedClaude(({ prompt }) => { prompts.push(prompt ?? ''); return frames }, instructions)
   })
+  const attachments = {
+    imageHostPath: () => '/images/demo.png',
+    readImageRequest: vi.fn(async () => ({ mediaType: 'image/png', data: Buffer.from('png') })),
+  }
   const ctx = {
     ...cleanup,
-    llm: { registerAdapter: (_: string[], instance: LlmAdapter) => { adapter = instance } },
-    get: (name: string) => name === 'settings' ? { describe: () => [{ ns: 'ui-settings-models', value: settings }] } : undefined,
+    llm: {
+      imageRequestTarget: (...args: Parameters<LlmAdapter['imageRequestTarget']>) => adapter.imageRequestTarget(...args),
+      registerAdapter: (_: string[], instance: LlmAdapter) => { adapter = instance } },
+    get: (name: string) => name === 'attachments' && mountAttachments ? attachments : name === 'settings' ? { describe: () => [{ ns: 'ui-settings-models', value: settings }] } : undefined,
     sessions: { get: () => ({ header: { cwd: dir } }) }, subprocess: { spawn },
   }
   installWorkbenchCli(ctx as unknown as Context)
-  return { ...t, dir, settings, adapter, spawn, prompts, instructions, cleanup }
+  return { ...t, dir, settings, adapter, spawn, prompts, instructions, cleanup, attachments }
 }
 
 const user = (text: string) => ({ role: 'user' as const, content: [{ type: 'text' as const, text }] })
+const screenshot = { type: 'image', attachment: { attachmentId: AttachmentId('demo'), width: 4000, height: 2800,
+  bytes: 1024, mediaType: 'image/png', name: 'demo.png' } } as const
 const base: GenerateOptions = { provider: 'maiko-claude', model: 'MiniMax', sessionId: brandString<SessionId>('one'), messages: [user('hello')] }
 
 it('reads only model names, deduplicates custom IDs, detects settings changes and respects disabled routes', async () => {
@@ -265,9 +278,9 @@ it.each(['{"name":"hindsight_ingest_document","arguments":{}}', '{"name":"hindsi
       const stdout = new PassThrough()
       stdout.write(started.map(frame => JSON.stringify(frame)).join('\n') + '\n')
       stdin.on('data', (data: Buffer) => {
-        const { method, params } = JSON.parse(data.toString())
+        const { method, params } = JSON.parse(data.toString()) as { method: string; params: { input: [{ text: string }] } }
         if (method !== 'turn/start') return
-        const prompt = String(params.input[0].text)
+        const prompt = params.input[0].text
         expect(prompt).not.toContain('"name":"bash"')
         const tag = prompt.match(/MAIKO_TOOL_[a-f0-9-]+ /)![0]
         stdout.end([{ method: 'item/agentMessage/delta', params: { ...turn, delta: tag + payload } }, complete]
@@ -445,10 +458,12 @@ it('keeps text before a tool and sends a denial only to its MCP callback without
   const end = chunks.find(c => c.type === 'block-end' && c.index === 1)
   if (end?.type !== 'block-end' || end.block.type !== 'tool-call') throw new Error('expected text and a tool')
   const messages = [...base.messages, { role: 'assistant', source: { provider: base.provider }, content: [end.block] },
-    { role: 'tool', toolCallId: end.block.id, isError: true, content: [{ type: 'text', text: 'denied' }, { type: 'image' }] },
-    { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'stop editing' }, { type: 'image' }] }]
+    { role: 'tool', toolCallId: end.block.id, isError: true, content: [{ type: 'text', text: 'denied' }, screenshot] },
+    { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'stop editing' }, screenshot] }]
   await collect(adapter.stream({ ...base, tools, messages } as GenerateOptions))
-  expect(feedback).toEqual([{ content: [{ type: 'text', text: 'denied' }, { type: 'text', text: 'User follow-up: stop editing' }], isError: true }])
+  const image = { type: 'image', mimeType: 'image/png', data: 'cG5n' }
+  expect(feedback).toEqual([{ content: [{ type: 'text', text: 'denied' }, image,
+    { type: 'text', text: 'User follow-up: stop editing' }, image], isError: true }])
   expect(spawn).toHaveBeenCalledOnce()
 })
 
@@ -461,4 +476,95 @@ it('handles empty Codex results, blank protocol lines and a one-shot literal tag
   const result = await collect(second.adapter.stream({ ...options, purpose: 'title' as never }))
   expect(result.at(-2)).toMatchObject({ type: 'usage', usage: { inputTokens: 10 } })
   expect(result.at(-1)).not.toHaveProperty('replayState')
+})
+
+it('routes scripts, Feishu, internal tickets, web search and fetch through the same DSH session, including an approval denial', async () => {
+  const { adapter, spawn } = await fixture()
+  const calls = [
+    { name: 'bash', arguments: { command: 'python3 scripts/pre_write_check.py --help' } },
+    { name: 'bash', arguments: { command: 'lark-cli --help' } },
+    { name: 'bash', arguments: { command: 'ds-internal-agent --help' } },
+    { name: 'web_search', arguments: { queries: ['DSH'] } },
+    { name: 'web_fetch', arguments: { url: 'https://example.org/' } },
+    { name: 'job_output', arguments: { job_id: 'slow' } },
+  ]
+  const allowed = ['read', 'write', 'edit', 'grep', 'glob', 'bash', 'job_output', 'job_list', 'job_kill', 'web_search', 'web_fetch']
+  const tools = [...allowed, 'hindsight_ingest_document', 'unknown_tool'].map(name => ({ name, description: name, parameters: {} }))
+  const received: unknown[] = []
+  spawn.mockImplementationOnce(() => scriptedClaude(({ result, tools: offered }) => {
+    expect(offered).toEqual(allowed)
+    if (result) received.push(result)
+    return calls[received.length] ?? 'complete'
+  }))
+  const messages = [...base.messages]
+  for (const [index, call] of calls.entries()) {
+    const events = await collect(adapter.stream({ ...base, tools, messages }))
+    const end = events.find(e => e.type === 'block-end')
+    if (end?.block.type !== 'tool-call') throw new Error('missing DSH tool request')
+    expect(end.block).toMatchObject({ name: call.name, arguments: JSON.stringify(call.arguments) })
+    messages.push(createAssistantMessage({ source: { provider: base.provider, model: base.model }, content: [end.block] }),
+      createToolResultMessage({ callId: end.block.id, isError: index === 2, content: [{ type: 'text', text: index === 2 ? 'denied' : 'ok' }] }))
+  }
+  expect((await collect(adapter.stream({ ...base, tools, messages }))).at(-1)).toMatchObject({ reason: { kind: 'stop' } })
+  expect(received).toHaveLength(calls.length)
+  expect(received[2]).toMatchObject({ isError: true, content: [{ text: 'denied' }] })
+  expect(spawn).toHaveBeenCalledOnce()
+})
+
+it('offers only mounted tools and strips shell and web access from auxiliary Claude requests', async () => {
+  const { adapter, spawn } = await fixture()
+  const lists: string[][] = []
+  spawn.mockImplementation(() => scriptedClaude(({ tools }) => { lists.push(tools); return 'ok' }))
+  const tools = ['pwsh', 'web_fetch'].map(name => ({ name, description: name, parameters: {} }))
+  await collect(adapter.stream({ ...base, tools }))
+  await collect(adapter.stream({ ...base, tools, purpose: 'title' as never }))
+  expect(lists).toEqual([['pwsh', 'web_fetch'], []])
+})
+
+it('sends screenshots as SDK image blocks, supports image-only turns and avoids resending previous images on resume', async () => {
+  const { adapter, prompts, dir, attachments } = await fixture()
+  expect((await adapter.resolveModel(base.provider, base.model)).inputModalities).toContain('image')
+  expect((await adapter.listModels(base.provider))[0]?.inputModalities).toContain('image')
+  expect((await adapter.resolveModel('maiko-codex', 'default')).inputModalities).toEqual(['text'])
+  expect(adapter.imageRequestTarget('maiko-codex', 'default', screenshot.attachment).width).toBe(4000)
+  const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'cG5n' } }
+  const first = { role: 'user' as const, content: [screenshot] }
+  const chunks = await collect(adapter.stream({ ...base, messages: [first] }))
+  expect(JSON.stringify(chunks)).not.toContain('cG5n')
+  const follow = afterReply(dir)
+  await collect(adapter.stream({ ...follow, messages: [first, ...follow.messages.slice(1)] }))
+  await collect(adapter.stream({ ...base, messages: [{ role: 'user', content: [screenshot, screenshot, { type: 'text', text: 'compare' }] }] }))
+  expect(prompts).toEqual([[image], 'user: follow up', [image, image, { type: 'text', text: 'user: compare' }]])
+  expect(attachments.readImageRequest).toHaveBeenCalledTimes(3)
+  expect(attachments.readImageRequest).toHaveBeenCalledWith(screenshot.attachment,
+    expect.objectContaining({ width: 2000, height: 1400 }), undefined)
+})
+
+it('uses the logged offload placeholder and fails visibly if a requested image cannot be read', async () => {
+  const { adapter, prompts, attachments } = await fixture()
+  await collect(adapter.stream({ ...base, messages: [{ role: 'user', content: [{ ...screenshot, offloaded: true }] }] }))
+  expect(JSON.stringify(prompts[0])).toContain('image omitted')
+  expect(attachments.readImageRequest).not.toHaveBeenCalled()
+  attachments.readImageRequest.mockRejectedValueOnce(new Error('image missing'))
+  await expect(collect(adapter.stream({ ...base, messages: [{ role: 'user', content: [screenshot] }] }))).rejects.toThrow('image missing')
+  expect(prompts).toHaveLength(1)
+})
+
+it('reports an absent attachment service instead of sending only the caption', async () => {
+  const { adapter, prompts } = await fixture([success], false)
+  await expect(collect(adapter.stream({ ...base, messages: [{ role: 'user', content: [screenshot, { type: 'text', text: 'look' }] }] })))
+    .rejects.toThrow('附件服务')
+  expect(prompts).toEqual([])
+})
+
+it('keeps a completed Claude turn reusable with read-only Hindsight tools and ignores unrelated session events', async () => {
+  const { adapter, cleanup, instructions, spawn, dir } = await fixture()
+  const tools = [{ name: 'hindsight_read_page', parameters: {}, description: 'read' }]
+  await collect(adapter.stream({ ...base, tools }))
+  const handler = cleanup.on.mock.calls.find(([name]) => name === 'session/event')![1]
+  handler({ id: base.sessionId }, { type: 'step/end' })
+  handler({ id: base.sessionId }, { type: 'turn/end' })
+  await collect(adapter.stream({ ...afterReply(dir), tools }))
+  expect(instructions[0]).toContain('Treat Hindsight pages as background only')
+  expect(spawn).toHaveBeenCalledOnce()
 })

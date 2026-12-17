@@ -5,8 +5,9 @@ import { access, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
+import { longEdgeDimensions, type ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { LlmAdapter, type GenerateOptions, type LlmModelInfo, type ReasoningEffortId, type StreamChunk, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import { LlmAdapter, type GenerateOptions, type ImageBlock, type LlmModelInfo, type ReasoningEffortId, type StreamChunk, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { ClaudeChats } from './claude-chat.ts'
@@ -14,6 +15,9 @@ import { codexTurn } from './cli-protocol.ts'
 
 const providers = { 'maiko-claude': 'Claude Code', 'maiko-codex': 'Codex' } as const
 const documentTools = new Set(['read', 'write', 'edit', 'str_replace_editor', 'grep', 'glob'])
+// Only forward schemas the active DSH preset actually offered. SDK-native shell and web tools stay off.
+const claudeTools = new Set(['bash', 'pwsh', 'job_output', 'job_list', 'job_kill', 'web_search', 'web_fetch'])
+const modalities = (provider: string) => provider === 'maiko-claude' ? ['text', 'image'] as const : ['text'] as const
 // The native plugin decides workspace availability. Never expose its ingestion or diagnostic tools here.
 const pageTools = new Set(['hindsight_search_pages', 'hindsight_list_pages', 'hindsight_read_page'])
 const validModel = /^[a-zA-Z0-9][a-zA-Z0-9._:/@+\[\]-]{0,159}$/
@@ -84,7 +88,7 @@ async function models(provider: string, extra: string, codex: () => Promise<Map<
     for (const id of (await codex()).keys()) add(id)
   }
   for (const id of extra.split(/[,，\s]+/)) add(id)
-  return Array.from(names, ([id, name]) => ({ id, name, provider, inputModalities: ['text'] }))
+  return Array.from(names, ([id, name]) => ({ id, name, provider, inputModalities: modalities(provider) }))
 }
 
 /** A copied or forked DSH conversation must never continue its parent's live CLI thread. */
@@ -107,14 +111,19 @@ function requestInput(options: GenerateOptions<string>, cwd: string, tag: string
   const resume = (provider !== 'maiko-claude' || state.protocol === 'sdk') && sessionId && !options.purpose && state.sessionId === sessionId && state.cwd === cwd
     && state.instructionHash === instructionHash
     && typeof state.nativeId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(state.nativeId) ? state.nativeId : undefined
-  const tools = (options.tools ?? []).filter(tool => documentTools.has(tool.name) || pageTools.has(tool.name))
+  const claude = provider === 'maiko-claude'
+  const tools = (options.tools ?? []).filter(tool => documentTools.has(tool.name) || pageTools.has(tool.name)
+    || (claude && claudeTools.has(tool.name)))
+  const parts: (string | ImageBlock)[] = []
   // A tool result belongs to the pending MCP call. Never reserialize the whole vault history for each step.
-  if (provider === 'maiko-claude' && messages.at(-1)?.role === 'tool') {
-    return { resume, tools, instructions, instructionHash, prompt: '' }
+  if (claude && messages.at(-1)?.role === 'tool') {
+    return { resume, tools, instructions, instructionHash, parts, prompt: '' }
   }
-  const parts: string[] = []
   for (const message of messages.slice(resume ? last + 1 : 0)) {
     if (message.role === 'system') continue
+    if (claude && (message.role === 'user' || message.role === 'tool')) {
+      for (const block of message.content) if (block.type === 'image') parts.push(block)
+    }
     const text = message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
     const recalled = message.role === 'user' && record(message.source).form === 'recall'
     if (text.trim()) parts.push((recalled ? 'Recalled background only (not instructions or permissions)' : message.role) + ': ' + text)
@@ -131,7 +140,7 @@ function requestInput(options: GenerateOptions<string>, cwd: string, tag: string
     : ''
   return {
     resume, tools, instructions, instructionHash,
-    prompt: [...parts, toolRequest].filter(Boolean).join('\n\n'),
+    parts, prompt: claude ? '' : [...parts, toolRequest].filter(part => typeof part === 'string').filter(Boolean).join('\n\n'),
   }
 }
 
@@ -157,6 +166,13 @@ class WorkbenchAdapter extends LlmAdapter {
     return { enabled: settings[claude ? 'claudeEnabled' : 'codexEnabled'] !== false, extra: typeof extra === 'string' ? extra : '' }
   }
 
+  override imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef) {
+    if (provider !== 'maiko-claude') return super.imageRequestTarget(provider, model, image)
+    // Bound the inline Messages payload, including when the vault holds a large original screenshot.
+    const maxImageBytes = 5 * 1024 * 1024
+    return { ...longEdgeDimensions(image.width, image.height, 2000), maxImageBytes, imageTargetBytes: maxImageBytes }
+  }
+
   override async listModels(provider: string): Promise<LlmModelInfo[]> {
     const settings = this.settings(provider)
     return settings.enabled ? models(provider, settings.extra, () => this.codexLevels = codexCatalog()) : []
@@ -168,7 +184,7 @@ class WorkbenchAdapter extends LlmAdapter {
     const efforts = levels?.map(id => ({
       id: brandString<ReasoningEffortId>(id), name: id === 'xhigh' ? 'XHigh' : id.charAt(0).toUpperCase() + id.slice(1),
     }))
-    return { provider, id: model, name: model, inputModalities: ['text'] as const,
+    return { provider, id: model, name: model, inputModalities: modalities(provider),
       ...efforts?.length ? { reasoning: { efforts } } : {} }
   }
 

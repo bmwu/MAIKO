@@ -4,7 +4,7 @@ import { Readable } from 'node:stream'
 import { query, type Options, type SDKResultSuccess } from '@anthropic-ai/claude-agent-sdk'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { GenerateOptions, StreamChunk, ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
+import { offloadedImageText, resolveImageAttachmentAccess, type GenerateOptions, type ImageBlock, type StreamChunk, type ToolCallId, type ToolSchema } from '@deepseek-ai/dsh-llm'
 import { claudeSpawnSpec, ManagedClaudeCodeProcess } from '@deepseek-ai/dsh-subagent-claude-code'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -14,20 +14,25 @@ type Input = {
   executable: string
   cwd: string
   instructions: string
-  prompt: string
+  parts: (string | ImageBlock)[]
   resume: string | undefined
   tools: ToolSchema[]
   settings: Record<string, unknown>
 }
 type Call = { id: ToolCallId; name: string; args: string; resolve: (value: CallToolResult) => void }
-type Output = { call: Call } | { text: string } | { result: SDKResultSuccess }
+// Older CLI peers can omit token accounting or individual cache counters.
+type Result = Pick<SDKResultSuccess, 'result' | 'session_id'> & {
+  usage?: Pick<SDKResultSuccess['usage'], 'input_tokens' | 'output_tokens'>
+    & Partial<Pick<SDKResultSuccess['usage'], 'cache_read_input_tokens' | 'cache_creation_input_tokens'>>
+}
+type Output = { call: Call } | { text: string } | { result: Result }
 const unavailable = { isError: true, content: [{ type: 'text', text: 'Workbench tool unavailable' }] } satisfies CallToolResult
 const routeKeys = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL',
   'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL',
   'ANTHROPIC_SMALL_FAST_MODEL', 'CLAUDE_CODE_EFFORT_LEVEL', 'API_TIMEOUT_MS']
 
 function route(settings: Input['settings']) {
-  const values = new Map(Object.entries(settings.env ?? {}))
+  const values = new Map<string, unknown>(Object.entries(settings.env ?? {}))
   const excluded = new Set([...routeKeys, 'CLAUDECODE', 'CLAUDE_CODE_OAUTH_TOKEN'])
   const env = Object.fromEntries(Object.entries(scrubbedParentEnv()).filter(([key]) => !excluded.has(key)))
   for (const key of routeKeys) {
@@ -81,8 +86,8 @@ class Conversation {
       ...(typeof model === 'string' && model && { model }), ...(level && { effort: level }),
       ...(instructions && { systemPrompt: { type: 'preset', preset: 'claude_code', append: instructions } }),
       mcpServers: tools.length ? { vault: { type: 'sdk', name: 'vault', instance: server } } : {},
-      canUseTool: async (name, args) => tools.some(t => name === 'mcp__vault__' + t.name)
-        ? { behavior: 'allow', updatedInput: args } : { behavior: 'deny', message: 'Use only workbench tools' },
+      canUseTool: (name, args) => Promise.resolve(tools.some(t => name === 'mcp__vault__' + t.name)
+        ? { behavior: 'allow', updatedInput: args } : { behavior: 'deny', message: 'Use only workbench tools' }),
       spawnClaudeCodeProcess: (spec) => {
         const child = ctx.subprocess.spawn({ ...claudeSpawnSpec(spec, 2000), stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' } })
         child.stderr?.resume()
@@ -117,6 +122,30 @@ class Conversation {
     this.input.push(null)
     this.handle.close()
   }
+}
+
+// The SDK takes Messages blocks on stdin and MCP blocks inside tool replies.
+// Resolve only this step's attachments. Never put bytes into the prompt string or replay state.
+async function claudeContent(ctx: Context, options: GenerateOptions<string>, parts: (string | ImageBlock)[]) {
+  const content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[] = []
+  for (const part of parts) {
+    if (typeof part === 'string') {
+      content.push({ type: 'text', text: part })
+      continue
+    }
+    const ref = part.attachment
+    const store = ctx.get('attachments')
+    if (!store) throw new Error('Claude Code 无法读取图片，请检查附件服务。')
+    if (part.offloaded) {
+      const access = resolveImageAttachmentAccess(store, path => ctx.get('fs')?.processPathFromHostPath(path), ref)
+      content.push({ type: 'text', text: offloadedImageText(ref, access) })
+      continue
+    }
+    const target = ctx.llm.imageRequestTarget(options.provider, options.model, ref)
+    const version = await store.readImageRequest(ref, target, options.signal)
+    content.push({ type: 'image', mimeType: version.mediaType, data: Buffer.from(version.data).toString('base64') })
+  }
+  return content
 }
 
 /** Own live queries only for this Host generation. */
@@ -173,19 +202,30 @@ export class ClaudeChats {
     let finished = false
     try {
       if (pending && answer?.role === 'tool') {
-        delete chat.pending
-        chat.calls.delete(pending)
-        const content = answer.content.flatMap(b => b.type === 'text' ? [{ type: 'text' as const, text: b.text }] : [])
+        const parts: Input['parts'] = []
+        for (const block of answer.content) {
+          if (block.type === 'text') parts.push(block.text)
+          if (block.type === 'image') parts.push(block)
+        }
         // DSH can admit a user correction while the tool is awaiting approval.
         for (const message of step) {
           if (message.role !== 'user' || message.source?.kind !== 'user') continue
           for (const block of message.content) {
-            if (block.type === 'text') content.push({ type: 'text', text: 'User follow-up: ' + block.text })
+            if (block.type === 'text') parts.push('User follow-up: ' + block.text)
+            if (block.type === 'image') parts.push(block)
           }
         }
+        const content = await claudeContent(this.ctx, options, parts)
+        signal?.throwIfAborted()
+        delete chat.pending
+        chat.calls.delete(pending)
         pending.resolve({ content, isError: !!answer.isError })
       } else {
-        chat.input.push({ type: 'user', message: { role: 'user', content: input.prompt }, parent_tool_use_id: null })
+        const content = input.parts.every(part => typeof part === 'string') ? input.parts.join('\n\n')
+          : (await claudeContent(this.ctx, options, input.parts)).map(block => block.type === 'text' ? block
+            : { type: 'image', source: { type: 'base64', media_type: block.mimeType, data: block.data } })
+        signal?.throwIfAborted()
+        chat.input.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null })
       }
       let text = ''
       for (;;) {
