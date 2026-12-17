@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   desktopElectronBuilderArguments,
@@ -31,6 +32,19 @@ describe('desktop package target', () => {
     expect(() => resolveDesktopPackageTarget('mac-arm64', 'darwin', 'x64')).toThrow(/Apple Silicon/u)
     expect(() => resolveDesktopPackageTarget('mac-arm64', 'linux', 'arm64')).toThrow(/macOS/u)
     expect(() => resolveDesktopPackageTarget('mac-x64', 'darwin', 'ppc64')).toThrow(/Rosetta/u)
+  })
+
+  it('numbers local MAIKO arm64 builds by default and honors an explicit build version', () => {
+    const root = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as {
+      scripts: Record<string, string>
+    }
+    const script = root.scripts['package:desktop:mac:arm64:unsigned']!
+    const defaults = script.split('package:mac:arm64:unsigned').at(-1)!.trim().split(/\s+/u)
+    const args = ['mac-arm64', '--unsigned', ...defaults]
+    expect(parseDesktopPackageInvocation(args, 'darwin', 'arm64').requestedBuildVersion).toBe('auto')
+    const explicit = '0.2.3-alpha.4.20261217.7'
+    expect(parseDesktopPackageInvocation([...args, '--build-version', explicit], 'darwin', 'arm64')
+      .requestedBuildVersion).toBe(explicit)
   })
 
   it('parses installer and unpacked-directory invocations', () => {
