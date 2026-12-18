@@ -2,6 +2,9 @@
   "name": "@deepseek-ai/dsh-script-schedule",
   "description": "MAIKO desktop scheduler for trusted local scripts",
   "version": "0.2.3-alpha.4",
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/deepseek-ai/deepseek-harness.git",
@@ -62,6 +65,5 @@
     "@deepseek-ai/dsh-subprocess": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
     "@deepseek-ai/dsh-util-time": "workspace:*"
-  },
-  "private": true
+  }
 }
