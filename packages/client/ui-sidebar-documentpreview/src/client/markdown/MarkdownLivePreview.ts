@@ -221,7 +221,11 @@ function frontmatterRange(doc: Text): { from: number; to: number; source: string
   return undefined
 }
 
-/** Start live editing in the body, past any hidden heading prefix. Use CodeMirror offsets even for CRLF files. */
+/**
+ * Start live editing past frontmatter and any hidden heading prefix.
+ * @param doc - CodeMirror document with normalized line endings.
+ * @returns The initial caret offset in the editor.
+ */
 export function initialMarkdownCaret(doc: Text): number {
   const block = frontmatterRange(doc)
   if (block === undefined) return 0

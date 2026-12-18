@@ -3804,6 +3804,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'provider-grouped models, the deployment default, and isolated provider failures.',
       },
       {
+        signature: '@Remote(\'modelQuota\') async modelQuota(provider: string, model: string): Promise<ModelQuotaWindow[] | null>',
+        description: 'Read plan limits without creating a conversation or invoking a model.',
+        parameters: [{ name: 'provider', description: 'selected workbench route.' }, { name: 'model', description: 'selected model for accounts with multiple quota buckets.' }],
+        returns: 'windows, an empty list for unsupported routes, or null on lookup failure.',
+      },
+      {
         signature: '@Remote canOpenWorkspacePath(): boolean',
         description: 'Report whether this deployment can hand a Session workspace path to a native desktop.',
         parameters: [],
@@ -5530,7 +5536,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'web',
     summary: 'The web access service.',
-    description: 'The web access service. Registered as `ctx.web` (one instance per context) and exposed to Clients as the `web` Remote namespace (`listProviders`).\n\nSelection semantics (resolved at execution time, never order-dependent):\n\n- A configured id that is registered and `available()` → that provider.\n- A configured id not registered → `WEB_PROVIDER_CONFIGURED_MISSING`.\n- A configured id registered but unavailable → `WEB_PROVIDER_CONFIGURED_UNAVAILABLE`.\n- No search id configured, and the provider assigned to the route of the model request the search serves is usable → that provider: `deepseek-official` (Messages search) on the `deepseek-official` and `deepseek-account` routes, `deepseek-search-api` on every other route and outside a model request.\n- No id configured, exactly one registered usable provider → that provider.\n- No id configured, multiple usable providers → `WEB_PROVIDER_AMBIGUOUS`.\n- No id configured, no usable provider → `WEB_PROVIDER_UNAVAILABLE`.',
+    description: 'The web access service. Registered as `ctx.web` (one instance per context) and exposed to Clients as the `web` Remote namespace (`listProviders`).\n\nSelection semantics (resolved at execution time, never order-dependent):\n\n- Workbench CLIs own search and may retrieve pages through anonymous HTTP only.\n- A non-DeepSeek model cannot charge a DeepSeek search or fetch provider.\n- A configured id that is registered and `available()` → that provider.\n- A configured id not registered → `WEB_PROVIDER_CONFIGURED_MISSING`.\n- A configured id registered but unavailable → `WEB_PROVIDER_CONFIGURED_UNAVAILABLE`.\n- No search id configured, and the provider assigned to the route of the model request the search serves is usable → that provider: `deepseek-official` (Messages search) on the `deepseek-official` and `deepseek-account` routes, `deepseek-search-api` outside a model request.\n- No id configured, exactly one registered usable provider → that provider.\n- No id configured, multiple usable providers → `WEB_PROVIDER_AMBIGUOUS`.\n- No id configured, no usable provider → `WEB_PROVIDER_UNAVAILABLE`.',
     methods: [
       {
         signature: 'registerSearchProvider(provider: WebSearchProvider): () => void',
@@ -5558,9 +5564,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async searchReady(llmProvider?: string): Promise<boolean>',
-        description: 'Whether the provider `search()` would select can authenticate a search made for a model request on the `llmProvider` chat route. Asks only that provider\'s `ready()`; one without `ready()` counts as ready. Makes no network calls. A selection failure answers true, because `search()` reports that failure as a structured `WebError`.',
+        description: 'For workbench CLIs this declares native search permission, independent of DSH credentials. For other routes, whether the provider `search()` would select can authenticate a search made for a model request on the `llmProvider` chat route. Asks only that provider\'s `ready()`; one without `ready()` counts as ready. Makes no network calls. A selection failure other than a route mismatch answers true, because `search()` reports that failure as a structured `WebError`.',
         parameters: [{ name: 'llmProvider', description: 'the provider route id of the model request, when known.' }],
-        returns: 'false only when the selected provider reports that it cannot authenticate.',
+        returns: 'false for a disallowed route or a provider without authentication.',
       },
       {
         signature: 'async fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchResult>',
@@ -5570,9 +5576,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async fetchReady(llmProvider?: string): Promise<boolean>',
-        description: 'Whether the provider `fetch()` would select can authenticate a fetch made for a model request on the `llmProvider` chat route. Asks only that provider\'s `ready()`; one without `ready()` counts as ready. Makes no network calls. A selection failure answers true, because `fetch()` reports that failure as a structured `WebError`.',
+        description: 'Whether the provider `fetch()` would select can authenticate a fetch made for a model request on the `llmProvider` chat route. Asks only that provider\'s `ready()`; one without `ready()` counts as ready. Makes no network calls. A selection failure other than a route mismatch answers true, because `fetch()` reports that failure as a structured `WebError`.',
         parameters: [{ name: 'llmProvider', description: 'the provider route id of the model request, when known.' }],
-        returns: 'false only when the selected provider reports that it cannot authenticate.',
+        returns: 'false for a disallowed route or a provider without authentication.',
       },
     ],
   },
@@ -9758,6 +9764,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ModelProviderGroup {\n    readonly id: string;\n    readonly name: string;\n    readonly models: readonly ModelCatalogModel[];\n}',
   },
   {
+    name: 'ModelQuotaWindow',
+    declaration: 'export interface ModelQuotaWindow {\n    readonly minutes: number | null;\n    readonly usedPercent: number;\n    readonly resetsAt: number | null;\n}',
+  },
+  {
     name: 'ModelReasoning',
     declaration: 'export interface ModelReasoning {\n    readonly efforts: readonly ModelReasoningEffort[];\n    readonly defaultEffort?: string;\n}',
   },
@@ -12819,7 +12829,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WebFetchRequest',
-    declaration: 'export interface WebFetchRequest {\n    readonly url: string;\n}',
+    declaration: 'export interface WebFetchRequest {\n    readonly llmProvider?: string;\n    readonly url: string;\n}',
   },
   {
     name: 'WebFetchResult',

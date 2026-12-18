@@ -104,7 +104,12 @@ export class ModelQuotaReader {
     }
   }
 
-  /** A stalled provider must never hold the conversation open or leak its error body. */
+  /**
+   * Bound quota lookups to ten seconds and keep provider errors private.
+   * @param provider - Selected workbench route.
+   * @param model - Selected model within the account.
+   * @returns Usage windows, an empty list for unsupported routes, or null on failure.
+   */
   async read(provider: string, model: string): Promise<Windows | null> {
     const controller = new AbortController()
     const timer = setTimeout(() => { controller.abort() }, 10_000)

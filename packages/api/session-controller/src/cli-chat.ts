@@ -34,11 +34,19 @@ async function metadata(path: string): Promise<Record<string, unknown>> {
   } catch { return {} }
 }
 
-// Read the same live CC Switch route for chat, model discovery and quota.
-export function claudeSettings() {
+/**
+ * Read the active Claude settings used by chat, model discovery and quota.
+ * @returns The settings object, or an empty object if it cannot be read.
+ */
+export function claudeSettings(): Promise<Record<string, unknown>> {
   return metadata(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json'))
 }
 
+/**
+ * Find a runnable CLI on PATH or in a supported installation directory.
+ * @param claude - Select Claude Code when true and Codex otherwise.
+ * @returns The absolute executable path, or undefined when unavailable.
+ */
 export async function locate(claude: boolean): Promise<string | undefined> {
   const name = claude ? 'claude' : 'codex'
   const home = homedir()

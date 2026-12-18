@@ -87,6 +87,8 @@ interface WebSearchSource {
  * belong outside safe retrieval.
  */
 interface WebFetchRequest {
+  /** The model request that initiated retrieval, when called from an agent. */
+  readonly llmProvider?: string
   readonly url: string
 }
 ```
@@ -165,10 +167,12 @@ The web access service. Registered as `ctx.web` (one instance per context) and e
 
 Selection semantics (resolved at execution time, never order-dependent):
 
+- Workbench CLIs own search and may retrieve pages through anonymous HTTP only.
+- A non-DeepSeek model cannot charge a DeepSeek search or fetch provider.
 - A configured id that is registered and `available()` → that provider.
 - A configured id not registered → `WEB_PROVIDER_CONFIGURED_MISSING`.
 - A configured id registered but unavailable → `WEB_PROVIDER_CONFIGURED_UNAVAILABLE`.
-- No search id configured, and the provider assigned to the route of the model request the search serves is usable → that provider: `deepseek-official` (Messages search) on the `deepseek-official` and `deepseek-account` routes, `deepseek-search-api` on every other route and outside a model request.
+- No search id configured, and the provider assigned to the route of the model request the search serves is usable → that provider: `deepseek-official` (Messages search) on the `deepseek-official` and `deepseek-account` routes, `deepseek-search-api` outside a model request.
 - No id configured, exactly one registered usable provider → that provider.
 - No id configured, multiple usable providers → `WEB_PROVIDER_AMBIGUOUS`.
 - No id configured, no usable provider → `WEB_PROVIDER_UNAVAILABLE`.
@@ -213,12 +217,13 @@ registerFetchProvider(provider: WebFetchProvider): () => void
 async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult>
 
 /**
- * Whether the provider `search()` would select can authenticate a search made for a
+ * For workbench CLIs this declares native search permission, independent of DSH credentials.
+ * For other routes, whether the provider `search()` would select can authenticate a search made for a
  * model request on the `llmProvider` chat route. Asks only that provider's `ready()`;
  * one without `ready()` counts as ready. Makes no network calls. A selection failure
- * answers true, because `search()` reports that failure as a structured `WebError`.
+ * other than a route mismatch answers true, because `search()` reports that failure as a structured `WebError`.
  * @param llmProvider - the provider route id of the model request, when known.
- * @returns false only when the selected provider reports that it cannot authenticate.
+ * @returns false for a disallowed route or a provider without authentication.
  */
 async searchReady(llmProvider?: string): Promise<boolean>
 
@@ -236,9 +241,9 @@ async fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchRes
  * Whether the provider `fetch()` would select can authenticate a fetch made for a
  * model request on the `llmProvider` chat route. Asks only that provider's `ready()`;
  * one without `ready()` counts as ready. Makes no network calls. A selection failure
- * answers true, because `fetch()` reports that failure as a structured `WebError`.
+ * other than a route mismatch answers true, because `fetch()` reports that failure as a structured `WebError`.
  * @param llmProvider - the provider route id of the model request, when known.
- * @returns false only when the selected provider reports that it cannot authenticate.
+ * @returns false for a disallowed route or a provider without authentication.
  */
 async fetchReady(llmProvider?: string): Promise<boolean>
 ```

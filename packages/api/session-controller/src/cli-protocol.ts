@@ -150,7 +150,11 @@ export async function* codexTurn(run: Run): AsyncGenerator<Output> {
   }
 }
 
-/** Ask the signed-in Codex app-server for limits without starting a thread or turn. */
+/**
+ * Read account limits without starting a Codex thread or turn.
+ * @param run - CLI connection and cancellation context.
+ * @returns The raw app-server rate limit response.
+ */
 export async function codexRateLimits(run: Connection): Promise<unknown> {
   const child = start(run, ['app-server', '--stdio'])
   const send = (packet: RecordValue) => child.stdin?.write(JSON.stringify(packet) + '\n')

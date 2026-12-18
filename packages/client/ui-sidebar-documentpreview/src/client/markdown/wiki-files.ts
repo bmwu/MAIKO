@@ -5,10 +5,20 @@ import { wikiName, wikiPath, wikiStem } from './wiki.ts'
 
 type Files = Pick<ClientRemote['workspaceFiles'], 'search' | 'stat' | 'list' | 'createText' | 'readBytes'>
 
-export type WikiFiles = ReturnType<typeof wikiFiles>
+/** Session-scoped operations available to the Wiki link UI. */
+export interface WikiFiles {
+  find(file: SessionFile, query: string, signal: AbortSignal): Promise<{ paths: string[]; partial: boolean }>
+  resolve(file: SessionFile, target: string, signal: AbortSignal): Promise<{ paths: string[]; partial: boolean; path: string }>
+  open(file: SessionFile, path: string, create: boolean, signal: AbortSignal): Promise<string>
+  read(file: SessionFile, path: string, signal: AbortSignal): Promise<string>
+}
 
-/** Bind only the authorized document operations; never expose the Remote to React. */
-export function wikiFiles(files: Files) {
+/**
+ * Bind the document operations without exposing the Remote to React.
+ * @param files - Authorized workspace file operations.
+ * @returns A session-scoped adapter for resolving and opening notes.
+ */
+export function wikiFiles(files: Files): WikiFiles {
   async function find(file: SessionFile, query: string, signal: AbortSignal) {
     const result = await files.search(file.sessionId, {
       query: query.trim() || '.md', excludedPaths: ['node_modules'], includeHidden: false, respectGitignore: false,

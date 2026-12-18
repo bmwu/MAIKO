@@ -2,9 +2,14 @@
 import { GFM, parser, type MarkdownConfig } from '@lezer/markdown'
 import { splitFrontmatter } from './frontmatter.ts'
 
+/** A parsed note destination and its display label. */
 export interface WikiTarget { path: string; heading: string; label: string }
 
-/** Parse the inside of a link. Embeds and block references have separate semantics. */
+/**
+ * Parse a note link without interpreting embeds or block references.
+ * @param raw - Text inside the double brackets.
+ * @returns The destination and label, or undefined for unsupported syntax.
+ */
 export function wikiTarget(raw: string): WikiTarget | undefined {
   const [destination, ...alias] = raw.replace(/\\\|/g, '|').split('|')
   const [name, ...parts] = (destination as string).split('#')
@@ -33,8 +38,12 @@ export const wikiSyntax: MarkdownConfig = {
 
 const markdown = parser.configure([GFM, wikiSyntax])
 
-/** Source offsets are CodeMirror offsets: normalize CRLF before counting them. */
-export function wikiHeadings(text: string) {
+/**
+ * Find headings outside frontmatter and code.
+ * @param text - Complete Markdown source.
+ * @returns Heading names and CodeMirror offsets after line ending normalization.
+ */
+export function wikiHeadings(text: string): { name: string; offset: number }[] {
   const source = text.replace(/\r\n?/g, '\n')
   const body = splitFrontmatter(source)?.body ?? source
   const result: { name: string; offset: number }[] = []
@@ -46,7 +55,12 @@ export function wikiHeadings(text: string) {
   return result
 }
 
-/** Only explicit ./ and ../ paths are relative to the originating note. */
+/**
+ * Resolve explicit relative paths from the originating note.
+ * @param input - Link path without an alias or heading.
+ * @param folder - Workspace-relative folder of the originating note.
+ * @returns A workspace-relative Markdown path, or undefined for invalid paths.
+ */
 export function wikiPath(input: string, folder: string): string | undefined {
   if (!input || /[\\:\x00-\x1f]/.test(input) || input.startsWith('/') || input.endsWith('/')) return
   const parts = /^\.\.?\//.test(input) && folder ? folder.split('/') : []
@@ -61,15 +75,29 @@ export function wikiPath(input: string, folder: string): string | undefined {
   if (path && !/(?:^|\/)\.{1,2}$/.test(input)) return /\.(md|markdown)$/i.test(path) ? path : path + '.md'
 }
 
+/**
+ * Strip a Markdown extension.
+ * @param path - Note path.
+ * @returns The path with its directory preserved and extension removed.
+ */
 export function wikiStem(path: string): string {
   return path.replace(/\.(?:md|markdown)$/i, '')
 }
 
+/**
+ * Extract a note name.
+ * @param path - Note path.
+ * @returns The final path component without its Markdown extension.
+ */
 export function wikiName(path: string): string {
   return wikiStem(path.slice(path.lastIndexOf('/') + 1))
 }
 
-/** A real button keeps keyboard activation available inside a live preview. */
+/**
+ * Keep keyboard activation available inside live preview.
+ * @param raw - Validated link text inside the double brackets.
+ * @returns A button with the resolved display label and original link text.
+ */
 export function wikiButton(raw: string): HTMLButtonElement {
   const link = document.createElement('button')
   link.type = 'button'

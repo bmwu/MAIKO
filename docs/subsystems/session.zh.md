@@ -848,6 +848,8 @@ interface PluginRecord {
 
 `ModelCatalog` 是 `session/modelCatalog` 返回的 Host generation 模型目录：它携带部署默认值、可路由 provider id、成功的 provider 分组与相互隔离的 provider 失败。它不由某个 Session 派生，因此与 Session projection 分开保存。
 
+每个 `session/modelQuota` 返回的 `ModelQuotaWindow` 包含已用百分比、窗口时长（分钟）和重置时间（Unix 毫秒时间戳）。两个时间字段均可为空。
+
 `SessionOpenWorkspacePathRequest` 携带绝对路径或已按 workspace 解析的 `path`。`SessionOpenWorkspacePathValue` 确认 Host 已接受原生交接。Session-aware Client 会在已知当前 Session cwd 时据此解析相对路径；controller 将路径原样交给打开器，并通过 Session Remote 错误词汇表报告无效请求、取消与打开器失败。 可选的 `action: "reveal"` 选择文件管理器导航；省略时使用默认应用打开。
 
 可选的 `application` 指定文件关联应用，不修改系统默认值；`workspacePathApplications({ path })` 在校验 Host 路径后返回当前关联应用、名称、图标和默认项。
@@ -941,6 +943,14 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
  * @returns provider-grouped models, the deployment default, and isolated provider failures.
  */
 @Remote('modelCatalog') modelCatalog(): Promise<ModelCatalog>
+
+/**
+ * Read plan limits without creating a conversation or invoking a model.
+ * @param provider - selected workbench route.
+ * @param model - selected model for accounts with multiple quota buckets.
+ * @returns windows, an empty list for unsupported routes, or null on lookup failure.
+ */
+@Remote('modelQuota') async modelQuota(provider: string, model: string): Promise<ModelQuotaWindow[] | null>
 
 /**
  * Report whether this deployment can hand a Session workspace path to a native desktop.
