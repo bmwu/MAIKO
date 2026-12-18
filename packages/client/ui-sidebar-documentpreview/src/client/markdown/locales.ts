@@ -1,5 +1,14 @@
 /** Markdown implementation labels and primitive chrome. */
 export const zh = {
+  'wiki.failed': '无法打开文档链接',
+  'wiki.create': '新建文档',
+  'wiki.partial': '搜索结果不完整，请输入更具体的路径',
+  'wiki.choose': '选择文档',
+  'wiki.missing': '未找到文档',
+  'wiki.headings': '选择标题',
+  'wiki.empty': '没有匹配项',
+  'wiki.notes': '链接到文档',
+  'wiki.noHeading': '未找到标题',
   'viewer.label': 'Markdown',
   'summary.title': '上下文摘要',
   'summary.expired': '此预览已失效，重新加载页面后不再保留之前窗口打开的内容',
@@ -48,6 +57,15 @@ export type MarkdownPreviewKey = keyof typeof zh
 
 /** English labels, paired with the Chinese key set. */
 export const en = {
+  'wiki.failed': 'Could not open note link',
+  'wiki.create': 'Create note',
+  'wiki.partial': 'Incomplete results. Use a more specific path.',
+  'wiki.choose': 'Choose a note',
+  'wiki.missing': 'Note not found',
+  'wiki.headings': 'Choose a heading',
+  'wiki.empty': 'No matches',
+  'wiki.notes': 'Link to note',
+  'wiki.noHeading': 'Heading not found',
   'viewer.label': 'Markdown',
   'summary.title': 'Context summary',
   'summary.expired': 'This preview is no longer available. Content from a previous window is not kept after reload.',
@@ -100,6 +118,15 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  'wiki.failed': 'リンクを開けません',
+  'wiki.create': 'ノートを作成',
+  'wiki.partial': 'パスを絞り込んでください',
+  'wiki.choose': 'ノートを選択',
+  'wiki.missing': 'ノートが見つかりません',
+  'wiki.headings': '見出しを選択',
+  'wiki.empty': '一致なし',
+  'wiki.notes': 'ノートへのリンク',
+  'wiki.noHeading': '見出しが見つかりません',
   'viewer.label': 'Markdown',
   'summary.title': 'コンテキストの要約',
   'summary.expired': 'このプレビューは利用できなくなりました。以前のウィンドウで開いた内容は再読み込み後に保持されません。',
@@ -145,6 +172,15 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  'wiki.failed': 'No se puede abrir el enlace',
+  'wiki.create': 'Crear nota',
+  'wiki.partial': 'Resultados incompletos. Especifica la ruta.',
+  'wiki.choose': 'Elegir nota',
+  'wiki.missing': 'Nota no encontrada',
+  'wiki.headings': 'Elegir encabezado',
+  'wiki.empty': 'Sin coincidencias',
+  'wiki.notes': 'Enlazar nota',
+  'wiki.noHeading': 'Encabezado no encontrado',
   'viewer.label': 'Markdown',
   'summary.title': 'Resumen del contexto',
   'summary.expired': 'Esta vista previa ya no está disponible. El contenido de una ventana anterior no se conserva al recargar.',
@@ -190,6 +226,15 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  'wiki.failed': 'Ouverture impossible',
+  'wiki.create': 'Créer une note',
+  'wiki.partial': 'Résultats incomplets. Précisez le chemin.',
+  'wiki.choose': 'Choisir une note',
+  'wiki.missing': 'Note introuvable',
+  'wiki.headings': 'Choisir un titre',
+  'wiki.empty': 'Aucun résultat',
+  'wiki.notes': 'Lier une note',
+  'wiki.noHeading': 'Titre introuvable',
   'viewer.label': 'Markdown',
   'summary.title': 'Résumé du contexte',
   'summary.expired': 'Cet aperçu n’est plus disponible. Le contenu d’une fenêtre précédente n’est pas conservé après un rechargement.',
@@ -235,6 +280,15 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  'wiki.failed': 'Link konnte nicht geöffnet werden',
+  'wiki.create': 'Notiz erstellen',
+  'wiki.partial': 'Unvollständige Ergebnisse. Pfad eingrenzen.',
+  'wiki.choose': 'Notiz wählen',
+  'wiki.missing': 'Notiz nicht gefunden',
+  'wiki.headings': 'Überschrift wählen',
+  'wiki.empty': 'Keine Treffer',
+  'wiki.notes': 'Notiz verlinken',
+  'wiki.noHeading': 'Überschrift nicht gefunden',
   'viewer.label': 'Markdown',
   'summary.title': 'Kontextzusammenfassung',
   'summary.expired': 'Diese Vorschau ist nicht mehr verfügbar. Inhalte aus einem früheren Fenster bleiben nach dem Neuladen nicht erhalten.',
@@ -280,6 +334,15 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  'wiki.failed': 'Не удалось открыть ссылку',
+  'wiki.create': 'Создать заметку',
+  'wiki.partial': 'Результаты неполные. Уточните путь.',
+  'wiki.choose': 'Выберите заметку',
+  'wiki.missing': 'Заметка не найдена',
+  'wiki.headings': 'Выберите заголовок',
+  'wiki.empty': 'Нет совпадений',
+  'wiki.notes': 'Ссылка на заметку',
+  'wiki.noHeading': 'Заголовок не найден',
   'viewer.label': 'Markdown',
   'summary.title': 'Сводка контекста',
   'summary.expired': 'Этот просмотр больше недоступен. Содержимое из предыдущего окна не сохраняется после перезагрузки.',
@@ -325,6 +388,15 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  'wiki.failed': 'Não foi possível abrir o link',
+  'wiki.create': 'Criar nota',
+  'wiki.partial': 'Resultados incompletos. Especifique o caminho.',
+  'wiki.choose': 'Selecionar nota',
+  'wiki.missing': 'Nota não encontrada',
+  'wiki.headings': 'Selecionar título',
+  'wiki.empty': 'Nenhum resultado',
+  'wiki.notes': 'Vincular nota',
+  'wiki.noHeading': 'Título não encontrado',
   'viewer.label': 'Markdown',
   'summary.title': 'Resumo do contexto',
   'summary.expired': 'Esta visualização não está mais disponível. O conteúdo de uma janela anterior não é mantido após recarregar.',

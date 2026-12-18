@@ -2,6 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '../index.ts'
 import type { DocumentPreviewDefinition } from '../document/registry.ts'
+import { wikiFiles } from './wiki-files.ts'
 import { MarkdownBody } from './MarkdownBody.tsx'
 import { MarkdownLayoutAction } from './MarkdownLayoutAction.tsx'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
@@ -31,7 +32,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register(
     {
       name: 'sidebar.right.tab.document', key: MARKDOWN_BODY_ID, locale: 'documentMarkdown', store,
-      inject: () => ({ fileDrag: ctx.fileDrag.actions }),
+      inject: () => ({ fileDrag: ctx.fileDrag.actions, wiki: wikiFiles(ctx.remote.workspaceFiles) }),
     }, MarkdownBody,
   )), 'document-markdown: body')
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document.action', () => ctx.slots.register(

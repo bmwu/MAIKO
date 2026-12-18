@@ -51,6 +51,10 @@ After all text pages load, Markdown images use the authenticated `/api/file` rou
 <a id="markdown-editing"></a>
 ## Markdown editing
 
+In a Markdown document, follow `[[Note]]`, `[[folder/Note|label]]`, `[[Note#Heading]]` or `[[#Heading]]` from the editor or reading view. The current session opens or reuses the document tab without changing the file tree. Explicit `./` and `../` paths resolve from the source note within the workspace. A short name with several matches opens a path picker. A complete lookup with no matches offers to create a blank note, only after confirmation.
+
+In the live editor, type `[[` for workspace filenames or `#` inside a link for headings. Use the arrow keys and Enter to select, or Escape to cancel. The editor queries file names on demand and reads a target note for heading completion. Code examples, embeds and block references do not create links.
+
 Markdown opens in **Edit** after a complete UTF-8 read. The toolbar switches between **Edit**, **Source**, and **Read**. A single CodeMirror document retains selection and undo history. Edit keeps formatting visible at the caret. Select text for formatting, use the grid button on an empty line to insert a table, or paste a spreadsheet. Up and Down follow visual lines, enter the first column from either side of a table, stay in the same column between rows, and return to the adjacent text at the opposite edge. Tab moves through cells and adds a row at the end. Escape restores the cell's initial value. Code lines remain editable and the copy action omits fences. Source exposes all Markdown, including irregular tables.
 
 After 800 ms without input, the owner calls `workspaceFiles.writeText` with the last acknowledged version. Reads, mode changes and cursor movement alone produce no edits. Reading, explicit close and reload flush pending writes. A conflict retains the draft and blocks stale retries. Reload and close wait for a successful write. The tab abort signal still disposes the owner when its host unloads.

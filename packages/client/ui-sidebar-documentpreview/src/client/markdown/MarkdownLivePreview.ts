@@ -1,5 +1,6 @@
 /** SoloMD pure editing profile over the workbench Markdown document. */
 import type { MarkdownPreviewKey } from './locales.ts'
+import { wikiButton } from './wiki.ts'
 import { liveTables } from './live-tables.ts'
 import { syntaxTree } from '@codemirror/language'
 import { EditorState, StateField, type Range, type Extension, type Text } from '@codemirror/state'
@@ -47,6 +48,12 @@ abstract class EditableWidget extends WidgetType {
 
   /* v8 ignore next -- CodeMirror calls this browser event boundary outside jsdom's synthetic event path. */
   override ignoreEvent(): boolean { return true }
+}
+
+class WikiWidget extends WidgetType {
+  constructor(private readonly raw: string) { super() }
+  override eq(other: WikiWidget): boolean { return other.raw === this.raw }
+  override toDOM(): HTMLElement { return wikiButton(this.raw) }
 }
 
 class RuleWidget extends EditableWidget {
@@ -366,6 +373,11 @@ export function markdownLivePreview(options: MarkdownLivePreviewOptions): Extens
             const line = state.doc.lineAt(node.from)
             const extra = node.to < line.to && state.sliceDoc(node.to, node.to + 1) === ' ' ? 1 : 0
             hide(node.from, node.to + extra, output)
+          } else if (node.name === 'WikiLink') {
+            if (!caretTouches(state, node.from + 1, node.to - 1)) {
+              const widget = new WikiWidget(state.sliceDoc(node.from + 2, node.to - 2))
+              output.push(Decoration.replace({ widget }).range(node.from, node.to))
+            }
           } else if (node.name === 'Link') {
             const syntax = node.node.getChildren('LinkMark')
             // A parsed inline Link always starts with '[' and closes its label with ']'.

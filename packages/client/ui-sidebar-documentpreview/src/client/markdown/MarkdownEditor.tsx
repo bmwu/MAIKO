@@ -10,6 +10,7 @@ import { markdown } from '@codemirror/lang-markdown'
 import { bracketMatching, defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { Annotation, Compartment, EditorState, Text, Transaction } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
+import { wikiSyntax } from './wiki.ts'
 import { GFM } from '@lezer/markdown'
 import { initialMarkdownCaret, markdownLivePreview } from './MarkdownLivePreview.ts'
 import { editingTools } from './editing-tools.ts'
@@ -43,6 +44,8 @@ const editorTheme = EditorView.theme({
 })
 
 export interface MarkdownEditorProps {
+  readonly wikiView: import('react').RefObject<EditorView | null>
+  readonly wikiUpdate: (update: import('@codemirror/view').ViewUpdate) => void
   /** Current full Markdown source. */
   readonly value: string
   /** Accessible name applied to CodeMirror's contenteditable surface. */
@@ -93,7 +96,7 @@ function applySourceChanges(source: string, update: import('@codemirror/view').V
 
 /** Retain the same document, selection, history and scroll position across modes. */
 export function MarkdownEditor({
-  value, label, active, source, t, scrollportRef, onChange, resolveImageSrc,
+  value, label, active, source, t, scrollportRef, onChange, resolveImageSrc, wikiView, wikiUpdate,
 }: MarkdownEditorProps): ReactNode {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | undefined>(undefined)
@@ -103,6 +106,8 @@ export function MarkdownEditor({
   const [image, openImage] = useState<{ src: string; alt: string }>()
   const closeImage = useCallback(() => { openImage(undefined) }, [])
   const visual = useMemo(() => [markdownLivePreview({ resolveImageSrc, t, openImage }), editingTools(t)], [resolveImageSrc, t])
+  const completion = useRef(wikiUpdate)
+  completion.current = wikiUpdate
   const changeOwner = useRef(onChange)
   const scrollOwner = useRef(scrollportRef)
   changeOwner.current = onChange
@@ -119,7 +124,7 @@ export function MarkdownEditor({
         doc,
         selection: { anchor: source ? 0 : initialMarkdownCaret(doc) },
         extensions: [
-          markdown({ extensions: [GFM], codeLanguages: (info) => {
+          markdown({ extensions: [GFM, wikiSyntax], codeLanguages: (info) => {
             switch (info.trim().split(/\s+/)[0]?.toLowerCase()) {
               case 'js': case 'javascript': case 'json': return javascriptLanguage
               case 'ts': case 'typescript': return typescriptLanguage
@@ -137,8 +142,9 @@ export function MarkdownEditor({
           EditorView.contentAttributes.of({ spellcheck: 'false' }),
           editorTheme,
           EditorView.updateListener.of((update) => {
-            if (!update.docChanged) return
             if (update.transactions.some(transaction => transaction.annotation(synchronized) === true)) return
+            if (!sourceMode.current) completion.current(update)
+            if (!update.docChanged) return
             initialValue.current = applySourceChanges(initialValue.current, update)
             changeOwner.current(initialValue.current)
           }),
@@ -146,11 +152,13 @@ export function MarkdownEditor({
       }),
     })
     view.current = created
+    wikiView.current = created
     created.contentDOM.setAttribute('aria-label', label)
     if (active) created.focus()
     return () => {
       scrollOwner.current(null)
       view.current = undefined
+      wikiView.current = null
       created.destroy()
     }
   }, [])

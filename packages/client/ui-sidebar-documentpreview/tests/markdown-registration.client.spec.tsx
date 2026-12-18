@@ -57,9 +57,11 @@ describe('Markdown implementation registration', () => {
         yield { ok: true as const, value: { absolutePath: '/work/guide/notes.md', version: 'v1' } }
       },
     }))
-    const feature = await runtime.mount({ inject: ['slots', 'locale', 'documentPreviews', 'fileDrag'], apply })
+    const feature = await runtime.mount({ inject: ['slots', 'locale', 'documentPreviews', 'fileDrag', 'remote'], apply })
     expect(previews.getSnapshot().map(definition => definition.id)).toEqual([MARKDOWN_BODY_ID])
-    const useTabInfo = vi.fn<UseSidebarRightTabInfo>(() => { throw new Error('Markdown rendering does not need tab actions') })
+    const useTabInfo = vi.fn<UseSidebarRightTabInfo>(() => ({
+      tab: { visible: true, navigation: { revision: 0 } },
+    }) as ReturnType<UseSidebarRightTabInfo>)
     const content = {
       kind: 'text' as const,
       text: '# Notes\n\n```ts\nconst value = 1\n```\n\n![diagram](images/a.png)',
@@ -111,7 +113,7 @@ describe('Markdown implementation registration', () => {
     expect(locale.bind('documentMarkdown')).toBe(t)
     expect(view.getByRole('button', { name: '复制' })).toBeDefined()
     expect(view.getByRole('button', { name: '版面宽度：铺满' })).toBeDefined()
-    expect(useTabInfo).not.toHaveBeenCalled()
+    expect(useTabInfo).toHaveBeenCalled()
 
     await feature.dispose()
     expect(previews.getSnapshot()).toEqual([])

@@ -1,4 +1,5 @@
 /** Adapted from SoloMD 55e996f (MIT). See LICENSE.SoloMD. */
+import { wikiSyntax, wikiButton } from './wiki.ts'
 import type { SyntaxNode } from '@lezer/common'
 import { GFM, parser } from '@lezer/markdown'
 import { formatSelection } from './format-selection.ts'
@@ -68,7 +69,7 @@ export function cellChange(line: string, col: number, value: string): { from: nu
   return { ...span, insert }
 }
 
-const markdownParser = parser.configure(GFM)
+const markdownParser = parser.configure([GFM, wikiSyntax])
 
 /** Adapted from SoloMD cm-live-blocks.ts #500 and markdown.ts T08-9.
  * The GFM parser may group two adjacent tables or trailing prose into one node.
@@ -122,7 +123,7 @@ const inlineTags = new Map([
 /** Like SoloMD, only the focused cell exposes Markdown. Keep raw HTML as text
  * and let Lezer distinguish real emphasis from escapes and code literals. */
 function showCell(cell: HTMLTableCellElement, value: string) {
-  if (!/[*_`~]/.test(value)) {
+  if (!value.includes('[[') && !/[*_`~]/.test(value)) {
     cell.textContent = value
     return
   }
@@ -133,6 +134,12 @@ function showCell(cell: HTMLTableCellElement, value: string) {
   let parent: HTMLElement = cell
   markdownParser.parse(source).iterate({
     enter(node) {
+      if (node.name === 'WikiLink') {
+        const raw = source.slice(node.from + 2, node.to - 2)
+        parent.append(source.slice(offset, node.from), wikiButton(raw))
+        offset = node.to
+        return false
+      }
       const tag = inlineTags.get(node.name)
       if (!tag) return
       parent.append(source.slice(offset, node.from))

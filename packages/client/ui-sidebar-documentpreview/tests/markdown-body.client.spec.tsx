@@ -28,6 +28,7 @@ function props(
   editor?: DocumentEditorOwner,
 ): MarkdownBodyProps {
   return {
+    useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 0 } } }),
     resourceAddress: 'dsh-resource://file/session/markdown/notes.md', content: value, wrap: false, t,
     scrollportRef: vi.fn(), fileDrag: { prepare: vi.fn(), reportFailure: vi.fn() },
     ...(editor === undefined ? {} : { editor }),

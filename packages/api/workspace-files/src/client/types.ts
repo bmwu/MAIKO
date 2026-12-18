@@ -21,6 +21,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export interface WorkspaceFileParams {
   /** 1-based line to scroll into view; absent leaves the position alone. */
   readonly line?: number
+  /** Markdown heading to reveal independently of the current line. */
+  readonly heading?: string
 }
 
 declare module '@deepseek-ai/dsh-typert-protocol' {

@@ -10,6 +10,8 @@ import type { FrontmatterFieldsProps } from './frontmatter-fields.tsx'
 import { markdownImageUrl } from './path-images.ts'
 import type {} from './locales.ts'
 import type { MarkdownStore } from './store.ts'
+import { readingLinks, useWiki } from './use-wiki.tsx'
+import type { WikiFiles } from './wiki-files.ts'
 import { MarkdownEditor } from './MarkdownEditor.tsx'
 import css from './MarkdownBody.module.css'
 
@@ -26,7 +28,7 @@ const FrontmatterFields = lazy(() => import('./frontmatter-fields.tsx').then(
 
 /** Standard document inputs and this implementation's locale. */
 export type MarkdownBodyProps = DocumentPreviewProps & PropsLocale<'documentMarkdown'> & PropsStore<MarkdownStore>
-  & { readonly fileDrag: FileDragActions }
+  & { readonly fileDrag: FileDragActions; readonly wiki: WikiFiles }
 
 /**
  * Render one accumulated document; EOF completes the primitive's full parse.
@@ -36,7 +38,7 @@ export type MarkdownBodyProps = DocumentPreviewProps & PropsLocale<'documentMark
  * @returns Markdown content, or nothing for a non-text delivery.
  */
 export function MarkdownBody({
-  content, editor, fileDrag, resourceAddress, scrollportRef, useResource, useStore, t,
+  content, editor, fileDrag, resourceAddress, scrollportRef, useResource, useStore, useTabInfo, wiki, t,
 }: MarkdownBodyProps): ReactNode {
   useEffect(() => {
     if (content.kind === 'text' && editor?.phase === 'idle') editor.begin()
@@ -69,13 +71,18 @@ export function MarkdownBody({
   const split = useMemo(() => splitFrontmatter(text), [text])
   const ready = editor?.phase === 'ready'
   const editing = ready && editor.mode !== 'read'
+  const { tab } = useTabInfo()
+  const links = useWiki(wiki, tab, resourceAddress, text, ready, editing, t)
   const readingText = useMemo(() => editing ? '' : separateReadingTables(split?.body ?? text), [editing, split, text])
   if (content.kind !== 'text') return null
   return (
     <>
+      {links.overlay}
       {ready && (
-        <div className={css.editor} data-document-markdown-editor data-markdown-layout={layout} hidden={!editing}>
+        <div {...links.handlers} className={css.editor} data-document-markdown-editor data-markdown-layout={layout} hidden={!editing}>
           <MarkdownEditor
+            wikiView={links.view}
+            wikiUpdate={links.update}
             value={editor.text}
             label={t('edit.editorLabel')}
             active={editing}
@@ -88,10 +95,10 @@ export function MarkdownBody({
         </div>
       )}
       {!editing && (
-        <div className={css.document} data-document-markdown data-markdown-layout={layout}>
+        <div {...links.handlers} ref={links.reader} className={css.document} data-document-markdown data-markdown-layout={layout}>
           {split === undefined ? null : <FrontmatterBox source={split.source} />}
           <MarkdownDelegateProvider {...delegate} fileImages={fileImages}>
-            <MarkdownText text={readingText} streaming={!content.eof} labels={labels} pathImages={pathImages} />
+            <MarkdownText renderText={readingLinks} text={readingText} streaming={!content.eof} labels={labels} pathImages={pathImages} />
           </MarkdownDelegateProvider>
         </div>
       )}
