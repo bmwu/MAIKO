@@ -1,7 +1,10 @@
 /** Schedule creation, prompt prefill, and editing through the shipped Web composition. */
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { hostname, tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Locator } from 'playwright'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import type { ScheduleTiming } from '@deepseek-ai/dsh-schedule/client'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode } from './scaffold.ts'
 import { revealNavigationDrawer, writeComposerDraft } from './support.ts'
@@ -426,5 +429,76 @@ it('creates and edits Custom Cron through the built UI while retaining its expli
     expect(tripwire.pageErrors).toEqual([])
   } finally {
     try { await browser?.close() } finally { await scaffold.close() }
+  }
+})
+
+it('keeps registered script execution disabled on the Web development Host without creating an Agent turn', async () => {
+  const scaffold = await launchWebScaffold({ firstUse: true })
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
+  try {
+    browser = await chromium.launch()
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: 'en' })
+    await page.addInitScript(() => { localStorage.setItem('dsh.locale', 'en') })
+    const tripwire = watchConsole(page)
+    await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await page.getByRole('button', { name: 'Automation tasks', exact: true }).click({ timeout: 12000 })
+    const manager = page.getByTestId('task-manager-page')
+    await manager.getByRole('button', { name: 'Script', exact: true }).click({ timeout: 6000 })
+    await manager.getByText('Only the designated MAIKO desktop can run local scripts.').waitFor({ timeout: 6000 })
+    await manager.getByRole('button', { name: 'AI', exact: true }).click()
+    expect(await scaffold.ctx.schedule.catalog()).toEqual([])
+    const events = scaffold.ctx.agents.list().flatMap(agent => agent.session.snapshotEvents())
+    expect(events.filter(event => event.type === 'turn/start')).toEqual([])
+    expect(tripwire.pageErrors).toEqual([])
+  } finally {
+    try { await browser?.close() } finally { await scaffold.close() }
+  }
+})
+
+it('creates a paused registered script and reads back the real child result through the desktop Host contract', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'maiko-script-e2e-'))
+  let scaffold: Awaited<ReturnType<typeof launchWebScaffold>> | undefined
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
+  try {
+    await writeFile(join(home, 'script-schedule.json'), JSON.stringify({
+      host: hostname(),
+      scripts: [{
+        id: 'fixture', title: 'Local sample', cron: '40 8 * * *', zone: 'Asia/Shanghai', timeoutSeconds: 10,
+        executable: process.execPath, args: ['-e', 'console.log(JSON.stringify({ok:true,quiet:true}))'], cwd: home,
+      }],
+    }), { mode: 0o600 })
+    vi.stubEnv('MAIKO_HOME', home)
+    vi.stubEnv('MAIKO_SCRIPT_DESKTOP', '1')
+    scaffold = await launchWebScaffold({ firstUse: true })
+    browser = await chromium.launch()
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: 'en' })
+    page.setDefaultTimeout(10000)
+    await page.addInitScript(() => { localStorage.setItem('dsh.locale', 'en') })
+    const tripwire = watchConsole(page)
+    await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
+    const manager = page.getByTestId('task-manager-page')
+    await manager.getByRole('button', { name: 'Script', exact: true }).click()
+    await manager.getByRole('button', { name: 'Create script task', exact: true }).first().click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: /Local sample/ }).click()
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Resume', exact: true }).waitFor()
+    const run = dialog.getByRole('button', { name: 'Run now', exact: true })
+    await run.click()
+    await dialog.getByText('Run the registered script now?', { exact: false }).waitFor()
+    await run.click()
+    await dialog.getByText(/No changes ·/).waitFor()
+    expect(await scaffold.ctx.schedule.catalog()).toEqual([])
+    const events = scaffold.ctx.agents.list().flatMap(agent => agent.session.snapshotEvents())
+    expect(events.some(event => event.type === 'turn/start')).toBe(false)
+    expect(tripwire.pageErrors).toEqual([])
+  } finally {
+    try { await browser?.close() } finally {
+      try { await scaffold?.close() } finally {
+        vi.unstubAllEnvs()
+        await rm(home, { recursive: true, force: true })
+      }
+    }
   }
 })

@@ -21,6 +21,9 @@
       "path": "../../schedule/schedule"
     },
     {
+      "path": "../../schedule/script-schedule"
+    },
+    {
       "path": "../locale/tsconfig.client.json"
     },
     {

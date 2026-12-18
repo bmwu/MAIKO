@@ -1594,3 +1594,21 @@
   min-height: 280px;
   box-sizing: border-box;
 }
+
+.kindTabs {
+  display: flex;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.scriptForm {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.scriptForm label {
+  display: grid;
+  gap: 4px;
+}

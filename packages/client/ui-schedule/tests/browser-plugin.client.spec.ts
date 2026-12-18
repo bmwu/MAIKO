@@ -76,6 +76,7 @@ function sidebarStubs(): SidebarStubs {
 }
 
 interface RemoteStubInput {
+  scriptSchedule?: object
   schedule?: object
   $on: (event: 'schedule/changed', listener: () => void) => () => void
 }
@@ -102,6 +103,7 @@ async function baseContext(
   // provide one: the second registration is rejected as a duplicate at <root>.
   new RemoteStub(ctx, remote.$on)
   await ctx.plugin({ apply(provider: Context) {
+    provider.provide('remote.scriptSchedule', (remote.scriptSchedule ?? {}) as never)
     provider.provide('remote.schedule', (remote.schedule ?? {}) as never)
   } }).await()
   ctx.provide('uiWorkspace', { openSession: vi.fn(), startSession: vi.fn() } as never)
@@ -167,8 +169,8 @@ interface HostPage {
  * @param schedule - Schedule Remote methods that the case stubs.
  * @returns the page face and its teardown.
  */
-async function hostPage(schedule: object): Promise<HostPage> {
-  const ctx = await baseContext({ schedule, $on: () => () => {} })
+async function hostPage(schedule: object, scriptSchedule: object = {}): Promise<HostPage> {
+  const ctx = await baseContext({ schedule, scriptSchedule, $on: () => () => {} })
   ctx.slots.register({ name: 'root', children: { main: { kind: 'keyed', scope: 'root' } } } as never, Empty)
   await ctx.plugin({ inject: [...inject], apply }).await()
   const face = injectedFace(ctx.slots.entries('main')[0]!, undefined as never) as TaskManagerInjected
@@ -205,7 +207,7 @@ describe('ui-schedule browser half', () => {
 
   it('declares only the services used by registration', () => {
     expect(inject).toEqual([
-      'slots', 'locale', 'remote', 'remote.schedule', 'conversation', 'uiConversation', 'uiWorkspace', 'sessions',
+      'slots', 'locale', 'remote', 'remote.schedule', 'remote.scriptSchedule', 'conversation', 'uiConversation', 'uiWorkspace', 'sessions',
       'workspaces', 'sidebarRightTabs', 'sidebarRight', 'remoteAccess',
     ])
   })
@@ -947,4 +949,18 @@ describe('ui-schedule node half', () => {
   it('keeps the node half inert', () => {
     expect(applyNode).not.toThrow()
   })
+})
+
+it('routes script reads and actions through the dedicated Remote and contains transport failures', async () => {
+  const snapshot = { state: 'ready', choices: [], tasks: [] }
+  const list = vi.fn().mockResolvedValueOnce({ ok: true, value: snapshot }).mockRejectedValueOnce(new Error('offline'))
+  const manage = vi.fn().mockResolvedValueOnce({ ok: true, value: { snapshot } }).mockResolvedValueOnce({ ok: false })
+  const { face, close } = await hostPage({ catalog: async () => ({ ok: true, value: [] }) }, { list, manage })
+  try {
+    expect(await face.scripts!()).toEqual({ snapshot })
+    expect(await face.scripts!({ id: 'T04', action: 'pause' })).toEqual({ snapshot })
+    expect(manage).toHaveBeenCalledWith({ id: 'T04', action: 'pause' })
+    expect((await face.scripts!()).error).toBe('unavailable')
+    expect((await face.scripts!({ id: 'T04', action: 'resume' })).error).toBe('unavailable')
+  } finally { await close() }
 })

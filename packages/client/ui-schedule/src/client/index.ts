@@ -77,7 +77,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /** Required services for catalogs, ambient Session marks, the right Sidebar, Remote queries, linked-Session navigation, and access. */
 export const inject = [
-  'slots', 'locale', 'remote', 'remote.schedule', 'conversation', 'uiConversation', 'uiWorkspace', 'sessions',
+  'slots', 'locale', 'remote', 'remote.schedule', 'remote.scriptSchedule', 'conversation', 'uiConversation', 'uiWorkspace', 'sessions',
   'workspaces', 'sidebarRightTabs', 'sidebarRight', 'remoteAccess',
 ]
 
@@ -227,6 +227,16 @@ export function apply(ctx: ClientContext): void {
       store: createEditorStore(),
       inject: (): TaskManagerInjected => ({
         ...detail,
+        scripts: async (input) => {
+          if (input) {
+            const result = await settle(() => ctx.remote.scriptSchedule.manage(input))
+            if (result?.ok) return result.value
+          } else {
+            const result = await settle(() => ctx.remote.scriptSchedule.list())
+            if (result?.ok) return { snapshot: result.value }
+          }
+          return { snapshot: { state: 'unavailable', choices: [], tasks: [] }, error: 'unavailable' }
+        },
         onNewTask: () => { startWithPrompt(t('host.createPrompt')) },
         onUseRecommendation: startWithPrompt,
         onClearEnded: async () => {

@@ -1,0 +1,310 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ScriptEngine, type Launch, type StoredTask } from '../src/engine.ts'
+import { registry } from '../src/registry.ts'
+import { classify } from '../src/runner.ts'
+
+const choices = registry({ host: 'mac', multica: { root: '/tmp/demo', allow: ['T04'] } }, 'mac')!
+const id = 'T04'
+const items = new Map<string, StoredTask>()
+const table = {
+  entries: () => items.entries(),
+  get: (key: string) => items.get(key),
+  put: async (key: string, row: StoredTask) => {
+    items.set(key, row)
+  },
+  delete: async (key: string) => items.delete(key),
+}
+const task = () => items.get(id)!
+let engine: ScriptEngine
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-18T00:39:59Z'))
+  items.clear()
+})
+afterEach(async () => {
+  await engine?.close()
+  vi.useRealTimers()
+})
+async function setup(run: Launch) {
+  engine = new ScriptEngine(table, choices, run)
+  await engine.start()
+  await engine.command({ action: 'create', id })
+}
+const enable = () => engine.command({ id, action: 'resume' })
+const runNow = () => engine.command({ id, action: 'run' })
+const tick = async (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+it('creates paused, ignores unknown ids and rejects invalid edits without changing the next Shanghai occurrence', async () => {
+  const launch = vi.fn<Launch>()
+  await setup(launch)
+  expect(task().enabled).toBe(false)
+  expect(task().next).toBe(Date.parse('2026-12-18T00:40:00Z'))
+  expect((await engine.command({ id, action: 'edit', cron: 'bad' })).error).toBe('invalid')
+  expect((await engine.command({ id: 'other', action: 'create' })).error).toBe('invalid')
+  await tick(2000)
+  expect(launch).not.toHaveBeenCalled()
+  expect(JSON.stringify(engine.snapshot())).not.toContain('/tmp/demo')
+  await engine.command({ id, action: 'delete' })
+  expect(items.size).toBe(0)
+})
+it('persists admission before spawn and refuses a second manual launch while the first is active', async () => {
+  const launch = vi.fn<Launch>(async (_, signal) => {
+    expect(task().history[0]?.status).toBe('running')
+    return new Promise(resolve => signal.addEventListener('abort', () => resolve({ status: 'failed' })))
+  })
+  await setup(launch)
+  const both = await Promise.all([runNow(), runNow()])
+  expect(both[1]?.error).toBe('busy')
+  expect(launch).toHaveBeenCalledTimes(1)
+  await engine.command({ id, action: 'cancel' })
+  await tick(0)
+  expect(task().history[0]?.status).toBe('cancelled')
+})
+it('aborts on the registered timeout and does not automatically duplicate uncertain side effects', async () => {
+  await setup(
+    async (_, signal) => new Promise(resolve => signal.addEventListener('abort', () => resolve({ status: 'failed' }))),
+  )
+  await enable()
+  await tick(841000)
+  expect(task().history[0]?.status).toBe('timeout')
+  expect(task().retry).toBeUndefined()
+})
+it('retries only transient results after 1, 5 and 15 minutes, preserving the original occurrence across restart', async () => {
+  const launch = vi.fn<Launch>(async () => ({ status: 'transient' }))
+  await setup(launch)
+  await enable()
+  await tick(1000)
+  const occurrence = task().history[0]?.scheduled
+  await engine.close()
+  engine = new ScriptEngine(table, choices, launch)
+  await engine.start()
+  for (const delay of [60000, 300000, 900000]) {
+    const count = launch.mock.calls.length
+    await tick(delay - 1)
+    expect(launch).toHaveBeenCalledTimes(count)
+    await tick(1)
+  }
+  expect(task().history.map(h => h.attempt)).toEqual([4, 3, 2, 1])
+  expect(task().history.every(h => h.scheduled === occurrence)).toBe(true)
+  expect(task().retry).toBeUndefined()
+})
+it('recovers an unfinished admission as interrupted and paused without replay', async () => {
+  const launch = vi.fn<Launch>()
+  await setup(launch)
+  await enable()
+  await engine.close()
+  task().history.push({ id: 'lost', source: 'scheduled', start: 1, scheduled: 1, attempt: 1, status: 'running' })
+  engine = new ScriptEngine(table, choices, launch)
+  await engine.start()
+  await tick(2000)
+  expect(task().enabled).toBe(false)
+  expect(task().history[0]?.status).toBe('interrupted')
+  expect(launch).not.toHaveBeenCalled()
+})
+it('skips stale occurrences on wake and advances to the next day without a backlog', async () => {
+  const launch = vi.fn<Launch>()
+  await setup(launch)
+  await enable()
+  vi.setSystemTime(new Date('2026-12-20T01:39:59Z'))
+  await tick(1000)
+  expect(task().history.map(h => h.status)).toEqual(['skipped'])
+  expect(task().next).toBe(Date.parse('2026-12-21T00:40:00Z'))
+  expect(launch).not.toHaveBeenCalled()
+})
+it('pauses changed argv on restart, refusing a previously enabled script under a new command', async () => {
+  const launch = vi.fn<Launch>()
+  await setup(launch)
+  await enable()
+  await engine.close()
+  engine = new ScriptEngine(table, registry({ host: 'mac', multica: { root: '/new', allow: ['T04'] } }, 'mac')!, launch)
+  await engine.start()
+  expect(task().enabled).toBe(false)
+  expect((await runNow()).error).toBe('invalid')
+  expect(launch).not.toHaveBeenCalled()
+})
+it('keeps no-op, business failure, and a transient error distinct without persisting raw output', () => {
+  expect(classify(0, '{"ok":true,"quiet":true}', '', true).status).toBe('unchanged')
+  expect(classify(0, '{"ok":false,"error":"secret"}', '', true)).toEqual({ status: 'failed', exitCode: 0 })
+  expect(classify(1, '', 'HTTP 503', true).status).toBe('transient')
+  expect(classify(1, '', 'HTTP 403', true).status).toBe('failed')
+  expect(classify(0, '', '', true).status).toBe('failed')
+})
+
+it('edits timing in a different zone, pauses a pending retry and blocks execution after shutdown', async () => {
+  await setup(async () => ({ status: 'transient' }))
+  expect(
+    (await engine.command({ id, action: 'edit', title: 'New', zone: 'UTC', cron: '40 0 * * *' })).error,
+  ).toBeUndefined()
+  expect(task().title).toBe('New')
+  await enable()
+  await tick(1000)
+  expect((await runNow()).error).toBe('busy')
+  expect((await engine.command({ id, action: 'edit' })).error).toBe('busy')
+  await engine.command({ id, action: 'pause' })
+  expect(task().retry).toBeUndefined()
+  await tick(61000)
+  expect(task().history).toHaveLength(1)
+  await engine.close()
+  expect((await runNow()).error).toBe('unavailable')
+})
+
+it('refuses duplicate registration, missing tasks and untrusted input before scheduling', async () => {
+  await setup(async () => ({ status: 'success' }))
+  expect((await engine.command({ id, action: 'create' })).error).toBe('invalid')
+  expect((await engine.command({ id, action: 'cancel' })).error).toBe('invalid')
+  expect((await engine.command({ id: 'missing', action: 'run' })).error).toBe('invalid')
+  for (const edit of [
+    { title: ' ' },
+    { title: 'x'.repeat(101) },
+    { zone: '' },
+    { zone: 'x'.repeat(81) },
+    { cron: 'x'.repeat(129) },
+  ]) {
+    expect((await engine.command({ id, action: 'edit', ...edit })).error).toBe('invalid')
+  }
+  expect(() =>
+    registry(
+      {
+        host: 'dev',
+        multica: { root: '/tmp', allow: ['T04'] },
+        scripts: [
+          {
+            id: 'check',
+            title: 'check',
+            cron: '40 8 * * *',
+            zone: 'UTC',
+            timeoutSeconds: 1,
+            cwd: '/tmp',
+            executable: '/bin/echo',
+            args: [],
+          },
+          {
+            id: 'check',
+            title: 'check',
+            cron: '40 8 * * *',
+            zone: 'UTC',
+            timeoutSeconds: 1,
+            cwd: '/tmp',
+            executable: '/bin/echo',
+            args: [],
+          },
+        ],
+      },
+      'dev',
+    ),
+  ).toThrow('duplicate')
+})
+
+it('stops scheduling after a failed durable admission and never spawns without its receipt', async () => {
+  const launch = vi.fn<Launch>()
+  await setup(launch)
+  await enable()
+  const bad = vi.spyOn(table, 'put').mockRejectedValueOnce(new Error('write failed'))
+  try {
+    await tick(1000)
+    expect(launch).not.toHaveBeenCalled()
+    expect(engine.snapshot().state).toBe('unavailable')
+  } finally {
+    bad.mockRestore()
+  }
+})
+it('bounds manual history even when an executable disappeared', async () => {
+  await setup(async () => {
+    throw new Error('not found')
+  })
+  for (let i = 0; i < 51; i++) {
+    await runNow()
+    await tick(0)
+  }
+  expect(task().history).toHaveLength(50)
+  expect(task().history[0]?.status).toBe('failed')
+})
+it('shutdown aborts a live child, waits for its completion and pauses the affected task', async () => {
+  await setup(
+    async (_, signal) => new Promise(resolve => signal.addEventListener('abort', () => resolve({ status: 'failed' }))),
+  )
+  await enable()
+  await runNow()
+  await engine.close()
+  expect(task().history[0]?.status).toBe('interrupted')
+  expect(task().enabled).toBe(false)
+})
+it('keeps the running marker when result persistence fails and disables new launches', async () => {
+  const done = Promise.withResolvers<{ status: 'success' }>()
+  await setup(async () => done.promise)
+  await runNow()
+  const bad = vi.spyOn(table, 'put').mockRejectedValueOnce(new Error('out of space'))
+  try {
+    done.resolve({ status: 'success' })
+    await tick(0)
+    expect(task().history[0]?.status).toBe('running')
+    expect(engine.snapshot().state).toBe('unavailable')
+  } finally {
+    bad.mockRestore()
+  }
+})
+it('does not execute a stored schedule that no longer parses or has a mismatched key', async () => {
+  const launch = vi.fn<Launch>()
+  await setup(launch)
+  await enable()
+  task().cron = 'bad'
+  await tick(1000)
+  expect(launch).not.toHaveBeenCalled()
+  expect(task().enabled).toBe(false)
+  task().id = 'wrong'
+  await expect(engine.start()).rejects.toThrow('mismatched')
+})
+it('treats duplicate reports as unchanged and retries only exact transient HTTP errors', () => {
+  expect(classify(0, '{"ok":true,"deduplicated":true}', '', true).status).toBe('unchanged')
+  expect(classify(0, '{"ok":true,"skipped":true}', '', true).status).toBe('skipped')
+  expect(classify(1, 'HTTP 429', '', true).status).toBe('transient')
+  expect(classify(1, 'record 503', '', true).status).toBe('failed')
+  expect(classify(75, '', '', false).status).toBe('transient')
+  expect(classify(null, 'null', '', false).status).toBe('failed')
+})
+
+it('rejects an unexpected operation even when invoked outside the typed gateway', async () => {
+  await setup(async () => ({ status: 'success' }))
+  const request = JSON.parse('{"id":"T04","action":"shell"}')
+  expect((await engine.command(request)).error).toBe('invalid')
+})
+it('does not start a child if shutdown begins during the durable admission', async () => {
+  const launch = vi.fn<Launch>()
+  await setup(launch)
+  const gate = Promise.withResolvers<undefined>()
+  const entered = Promise.withResolvers<undefined>()
+  const put = vi.spyOn(table, 'put').mockImplementationOnce(async (key, row) => {
+    items.set(key, row)
+    entered.resolve(undefined)
+    await gate.promise
+  })
+  try {
+    const admission = runNow()
+    await entered.promise
+    const stop = engine.close()
+    gate.resolve(undefined)
+    await Promise.all([admission, stop])
+    expect(launch).not.toHaveBeenCalled()
+    expect(task().history[0]?.status).toBe('interrupted')
+  } finally {
+    put.mockRestore()
+  }
+})
+it('skips a due callback already queued when the Host begins closing', async () => {
+  const launch = vi.fn<Launch>()
+  await setup(launch)
+  await enable()
+  vi.advanceTimersByTime(1000)
+  await engine.close()
+  expect(launch).not.toHaveBeenCalled()
+})
+it('advances beyond a missed tick after a long run, pausing when the next date is unrepresentable', async () => {
+  const done = Promise.withResolvers<{ status: 'success' }>()
+  await setup(async () => done.promise)
+  await enable()
+  await runNow()
+  vi.setSystemTime(new Date('9999-12-31T23:59:59Z'))
+  done.resolve({ status: 'success' })
+  await tick(0)
+  expect(task().enabled).toBe(false)
+})

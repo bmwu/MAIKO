@@ -1,0 +1,252 @@
+import { randomUUID } from 'node:crypto'
+import { Cron } from '@deepseek-ai/dsh-util-time'
+import type { Definition } from './registry.ts'
+import type { ScriptCommand, ScriptResponse, ScriptRun, ScriptSnapshot, ScriptTask } from './types.ts'
+
+export interface StoredTask extends ScriptTask {
+  fingerprint: string
+}
+export interface Store {
+  entries(): Iterable<readonly [string, StoredTask]>
+  get(id: string): StoredTask | undefined
+  put(id: string, task: StoredTask): Promise<unknown>
+  delete(id: string): Promise<unknown>
+}
+export type Result = Pick<ScriptRun, 'status' | 'exitCode'>
+export type Launch = (definition: Definition, signal: AbortSignal) => Promise<Result>
+const delays = [60000, 300000, 900000]
+function nextTime(cron: string, zone: string, now: number): number {
+  const parsed = Cron.parse(cron, zone)
+  const next = parsed.kind === 'accepted' ? parsed.rule.next(now) : undefined
+  return next === undefined ? NaN : Date.parse(next)
+}
+function withRun(task: StoredTask, run: ScriptRun): StoredTask {
+  return { ...task, history: [run, ...task.history].slice(0, 50) }
+}
+
+/** Serialize admission and durable transitions only. A child never holds the queue. */
+export class ScriptEngine {
+  private tail = Promise.resolve()
+  private alarm?: ReturnType<typeof setTimeout>
+  private stopped = false
+  private failed = false
+  private readonly running = new Map<string, { controller: AbortController; finished: Promise<void> }>()
+  private readonly registry: Map<string, Definition>
+  constructor(
+    private store: Store,
+    definitions: Definition[],
+    private launch: Launch,
+  ) {
+    this.registry = new Map(definitions.map(def => [def.choice.id, def]))
+  }
+
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const result = this.tail.then(fn)
+    this.tail = result.then(
+      () => {
+        this.arm()
+      },
+      () => {
+        this.failed = true
+        clearTimeout(this.alarm)
+      },
+    )
+    return result
+  }
+
+  /** A crash can leave an external effect unconfirmed. Require manual review before resuming. */
+  async start(): Promise<void> {
+    await this.serial(async () => {
+      for (const [id, task] of [...this.store.entries()]) {
+        if (id !== task.id) throw new Error('mismatched script id')
+        const latest = task.history[0]
+        const changed = this.registry.get(id)?.fingerprint !== task.fingerprint
+        if (latest?.status === 'running' || (changed && task.enabled)) {
+          const history =
+            latest?.status === 'running'
+              ? [{ ...latest, status: 'interrupted' as const, end: Date.now() }, ...task.history.slice(1)]
+              : task.history
+          await this.store.put(id, { ...task, enabled: false, retry: undefined, history })
+        }
+      }
+    })
+  }
+
+  snapshot(): ScriptSnapshot {
+    return {
+      state: this.failed || this.stopped ? 'unavailable' : 'ready',
+      choices: [...this.registry.values()].map(def => def.choice),
+      tasks: [...this.store.entries()].map(([, { fingerprint: _hash, ...task }]) => task),
+    }
+  }
+
+  async command(input: ScriptCommand): Promise<ScriptResponse> {
+    return this.serial(async () => {
+      const respond = (error?: ScriptResponse['error']): ScriptResponse =>
+        error ? { snapshot: this.snapshot(), error } : { snapshot: this.snapshot() }
+      if (this.failed || this.stopped) return respond('unavailable')
+      const { id, action } = input
+      const def = this.registry.get(id)
+      const task = this.store.get(id)
+      const active = this.running.get(id)
+      if (active) {
+        if (action !== 'cancel') return respond('busy')
+        active.controller.abort('cancelled')
+        return respond()
+      }
+      if (action === 'cancel' || (action === 'create') !== !task) return respond('invalid')
+      if (action === 'delete') {
+        await this.store.delete(id)
+        return respond()
+      }
+      if (!def || (task && def.fingerprint !== task.fingerprint)) return respond('invalid')
+      const now = Date.now()
+      if (action === 'run' && task) {
+        if (task.retry !== undefined) return respond('busy')
+        await this.admit(task, def, 'manual', now, 1)
+        return respond()
+      }
+      if (action === 'pause' && task) {
+        await this.store.put(id, { ...task, enabled: false, retry: undefined })
+        return respond()
+      }
+      if (action !== 'create' && action !== 'edit' && action !== 'resume') return respond('invalid')
+      if (task?.retry !== undefined) return respond('busy')
+      const base = task ?? def.choice
+      const title = (input.title ?? base.title).trim()
+      const cron = (input.cron ?? base.cron).trim()
+      const zone = (input.zone ?? base.zone).trim()
+      if (!title || title.length > 100 || !zone || zone.length > 80 || cron.length > 128) return respond('invalid')
+      const next = nextTime(cron, zone, now)
+      if (!Number.isFinite(next)) return respond('invalid')
+      await this.store.put(id, {
+        ...base,
+        title,
+        cron,
+        zone,
+        next,
+        fingerprint: def.fingerprint,
+        enabled: action === 'resume' || task?.enabled === true,
+        history: task?.history ?? [],
+      })
+      return respond()
+    })
+  }
+
+  private arm(): void {
+    clearTimeout(this.alarm)
+    if (this.stopped || this.failed) return
+    let due = Infinity
+    for (const [id, task] of this.store.entries()) {
+      if (task.enabled && !this.running.has(id)) due = Math.min(due, task.retry ?? task.next)
+    }
+    if (!Number.isFinite(due)) return
+    // Recheck wall time after sleep or a system clock adjustment. No idle polling.
+    this.alarm = setTimeout(
+      () => {
+        void this.drive().catch(() => {})
+      },
+      Math.min(60000, Math.max(0, due - Date.now())),
+    )
+    this.alarm.unref()
+  }
+
+  private drive(): Promise<void> {
+    return this.serial(async () => {
+      for (const [id, task] of [...this.store.entries()]) {
+        if (this.stopped || this.failed) return
+        const now = Date.now()
+        const def = this.registry.get(id)
+        if (!task.enabled || !def || this.running.has(id) || (task.retry ?? task.next) > now) continue
+        const last = task.history[0]
+        const retry = task.retry !== undefined && last
+        const due = retry ? retry.scheduled : task.next
+        const next = nextTime(task.cron, task.zone, now)
+        const advance = { ...task, next, retry: undefined }
+        if (!Number.isFinite(next)) {
+          await this.store.put(id, { ...task, enabled: false, retry: undefined })
+          continue
+        }
+        // Coalesce missed intervals. Do not send stale daily reports hours after wake.
+        if (now - (task.retry ?? task.next) > 15 * 60000) {
+          await this.store.put(
+            id,
+            withRun(advance, {
+              id: randomUUID(),
+              scheduled: due,
+              source: 'scheduled',
+              start: now,
+              end: now,
+              status: 'skipped',
+              attempt: 0,
+            }),
+          )
+          continue
+        }
+        await this.admit(advance, def, retry ? 'retry' : 'scheduled', due, retry ? retry.attempt + 1 : 1)
+      }
+    })
+  }
+
+  private async admit(
+    task: StoredTask,
+    def: Definition,
+    source: ScriptRun['source'],
+    scheduled: number,
+    attempt: number,
+  ): Promise<void> {
+    const run: ScriptRun = { id: randomUUID(), start: Date.now(), source, scheduled, attempt, status: 'running' }
+    const row = withRun(task, run)
+    await this.store.put(task.id, row)
+    const controller = new AbortController()
+    if (this.stopped) controller.abort('interrupted')
+    const finished = this.execute(row, def, run, controller)
+    this.running.set(task.id, { controller, finished })
+  }
+
+  private async execute(row: StoredTask, def: Definition, run: ScriptRun, controller: AbortController): Promise<void> {
+    const timer = setTimeout(() => controller.abort('timeout'), row.timeoutSeconds * 1000)
+    let result: Result
+    try {
+      result = controller.signal.aborted ? { status: 'interrupted' } : await this.launch(def, controller.signal)
+    } catch {
+      result = { status: 'failed' }
+    } finally {
+      clearTimeout(timer)
+    }
+    const end = Date.now()
+    await this.serial(async () => {
+      const status = controller.signal.aborted
+        ? (controller.signal.reason as 'timeout' | 'cancelled' | 'interrupted')
+        : result.status
+      const delay = delays[run.attempt - 1]
+      const retry =
+        row.enabled && run.source !== 'manual' && status === 'transient' && delay !== undefined
+          ? end + delay
+          : undefined
+      const next = row.enabled && row.next <= end ? nextTime(row.cron, row.zone, end) : row.next
+      const finished = { ...run, ...result, status, end }
+      await this.store.put(row.id, {
+        ...row,
+        retry,
+        next: Number.isFinite(next) ? next : row.next,
+        enabled: row.enabled && status !== 'interrupted' && Number.isFinite(next),
+        history: [finished, ...row.history.slice(1)],
+      })
+    }).catch(() => {
+      this.failed = true
+    })
+    this.running.delete(row.id)
+    this.arm()
+  }
+
+  async close(): Promise<void> {
+    this.stopped = true
+    clearTimeout(this.alarm)
+    await this.tail
+    const live = [...this.running.values()]
+    for (const item of live) item.controller.abort('interrupted')
+    await Promise.all(live.map(item => item.finished))
+    await this.tail
+  }
+}

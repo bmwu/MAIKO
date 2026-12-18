@@ -1,3 +1,4 @@
+import { scriptEn, scriptZh } from './script-locales.ts'
 /** Copy for the retained-reminder task manager's `schedule.manager` namespace. */
 import {
   recommendationDe, recommendationEn, recommendationEs, recommendationFr, recommendationJa, recommendationPt, recommendationRu,
@@ -7,6 +8,7 @@ import { frequencyEn, frequencyJa, frequencyEs, frequencyFr, frequencyDe, freque
 
 /** English task-manager dictionary and key domain. */
 export const en = {
+  ...scriptEn,
   'host.create': 'Create',
   'host.createMethod': 'Choose a creation method',
   'host.chatCreate': 'Create in a session',
@@ -174,6 +176,7 @@ export type TaskManagerKey = keyof typeof en
 
 /** Simplified Chinese dictionary with the same keys as English. */
 export const zh: Record<TaskManagerKey, string> = {
+  ...scriptZh,
   'host.create': '创建',
   'host.createMethod': '选择创建方式',
   'host.chatCreate': '在会话中创建',
@@ -336,6 +339,7 @@ export const zh: Record<TaskManagerKey, string> = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  ...scriptEn,
   ...frequencyJa,
   ...recommendationJa,
   'host.create': '作成',
@@ -497,6 +501,7 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  ...scriptEn,
   'panel': 'Tareas de automatización',
   'title': 'Tareas de automatización',
   'new.action': 'Nuevo',
@@ -659,6 +664,7 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  ...scriptEn,
   'panel': "Tâches d'automatisation",
   'title': "Tâches d'automatisation",
   'new.action': 'Nouveau',
@@ -821,6 +827,7 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  ...scriptEn,
   'panel': 'Automatisierungsaufgaben',
   'title': 'Automatisierungsaufgaben',
   'new.action': 'Neu',
@@ -983,6 +990,7 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  ...scriptEn,
   'panel': 'Задачи автоматизации',
   'title': 'Задачи автоматизации',
   'new.action': 'Новый',
@@ -1145,6 +1153,7 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  ...scriptEn,
   'panel': 'Tarefas de automação',
   'title': 'Tarefas de automação',
   'new.action': 'Novo',

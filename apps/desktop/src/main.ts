@@ -550,7 +550,7 @@ async function main(): Promise<void> {
     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
       inspectPort: developmentHostInspectPort(development),
       environment: { ...hostEnvironment, DSH_HOME: paths.home, MAIKO_HOME: paths.home,
-        DSH_CLIENT_VERSION: desktopClientVersion() },
+        MAIKO_SCRIPT_DESKTOP: app.isPackaged ? '1' : '0', DSH_CLIENT_VERSION: desktopClientVersion() },
       primaryRuntime,
       packageManager: resources,
       frameReceiverPath: resources.frameReceiverPath,

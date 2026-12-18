@@ -633,6 +633,8 @@
       "@deepseek-ai/dsh-sandbox-ssh": ["./packages/ssh/sandbox-ssh/src"],
       "@deepseek-ai/dsh-sandbox-windows-acl": ["./packages/sandbox/sandbox-windows-acl/src"],
       "@deepseek-ai/dsh-schedule": ["./packages/schedule/schedule/src"],
+      "@deepseek-ai/dsh-script-schedule": ["./packages/schedule/script-schedule/src"],
+      "@deepseek-ai/dsh-script-schedule/types": ["./packages/schedule/script-schedule/src/types.ts"],
       "@deepseek-ai/dsh-scope": ["./packages/core/scope/src"],
       "@deepseek-ai/dsh-sdk-app": ["./packages/bundle/sdk-app/src"],
       "@deepseek-ai/dsh-sdk-minimal": ["./packages/bundle/sdk-minimal/src"],

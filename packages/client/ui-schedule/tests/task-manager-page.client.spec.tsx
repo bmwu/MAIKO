@@ -2573,3 +2573,244 @@ describe('timing pickers', () => {
     expect(screen.getByRole('button', { name: dictionary['timing.nextMonth'] })).toBeDefined()
   })
 })
+
+it('filters scripts independently, shows the actual process outcome and confirms a manual run before invoking the Host', async () => {
+  const task = {
+    id: 'T04',
+    title: 'Department growth',
+    cron: '40 8 * * *',
+    zone: 'Asia/Shanghai',
+    timeoutSeconds: 840,
+    enabled: true,
+    next: FIXTURE_NOW + 60000,
+    history: [
+      {
+        id: 'a',
+        source: 'scheduled' as const,
+        scheduled: FIXTURE_NOW,
+        start: FIXTURE_NOW,
+        end: FIXTURE_NOW + 3200,
+        status: 'unchanged' as const,
+        attempt: 1,
+        exitCode: 0,
+      },
+    ],
+  }
+  const scripts = vi.fn<NonNullable<TaskManagerPageProps['scripts']>>(async () => ({
+    snapshot: { state: 'ready', choices: [task], tasks: [task] },
+  }))
+  mount({}, en, { scripts })
+  await screen.findByText(task.title)
+  fireEvent.click(screen.getByRole('button', { name: en['script.ai'] }))
+  expect(screen.queryByText(task.title)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: en['script.script'] }))
+  fireEvent.click(screen.getByText(task.title))
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.getByText(/No changes · 3.2 s/)).toBeTruthy()
+  fireEvent.click(dialog.getByRole('button', { name: en['host.run'] }))
+  expect(scripts.mock.calls.filter(([input]) => input)).toHaveLength(0)
+  await act(async () => fireEvent.click(dialog.getByRole('button', { name: en['host.run'] })))
+  expect(scripts).toHaveBeenCalledWith({ action: 'run', id: 'T04' })
+})
+
+it('creates only a registered script with the five-field rule and never submits executable arguments', async () => {
+  const choice = { id: 'T04', title: 'Growth', cron: '40 8 * * *', zone: 'Asia/Shanghai', timeoutSeconds: 840 }
+  const scripts = vi.fn<NonNullable<TaskManagerPageProps['scripts']>>(async input => ({
+    snapshot: {
+      state: 'ready',
+      choices: [choice],
+      tasks: input ? [{ ...choice, enabled: false, next: FIXTURE_NOW + 60000, history: [] }] : [],
+    },
+  }))
+  mount({}, en, { scripts })
+  fireEvent.click(screen.getByRole('button', { name: en['script.script'] }))
+  await act(async () => {})
+  fireEvent.click(screen.getAllByRole('button', { name: en['script.create'] })[0]!)
+  const dialog = within(screen.getByRole('dialog'))
+  fireEvent.click(dialog.getByText(/Growth/))
+  await act(async () => fireEvent.click(dialog.getByRole('button', { name: en['host.create'] })))
+  expect(scripts).toHaveBeenCalledWith({
+    action: 'create',
+    id: 'T04',
+    title: 'Growth',
+    cron: choice.cron,
+    zone: choice.zone,
+  })
+  expect(within(screen.getByRole('dialog')).getByText(/Paused/)).toBeTruthy()
+})
+
+describe('desktop script controls', () => {
+  const task = {
+    id: 'T04',
+    title: 'Growth',
+    cron: '40 8 * * *',
+    zone: 'Asia/Shanghai',
+    timeoutSeconds: 840,
+    enabled: true,
+    next: FIXTURE_NOW + 60000,
+    history: [],
+  }
+  const draft = { state: 'ready' as const, choices: [task], tasks: [task] }
+  const click = async (name: string) => {
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }))
+    })
+  }
+  it('pauses and resumes a script, preserves invalid edits, and saves corrected fields', async () => {
+    const scripts = vi.fn<NonNullable<TaskManagerPageProps['scripts']>>(async (input) => {
+      if (input?.action === 'pause') return { snapshot: { ...draft, tasks: [{ ...task, enabled: false }] } }
+      if (input?.cron === 'bad') return { snapshot: draft, error: 'invalid' }
+      return { snapshot: draft }
+    })
+    mount({}, en, { scripts })
+    fireEvent.click(await screen.findByText('Growth'))
+    await click(en['host.pause'])
+    await click(en['host.resume'])
+    const fields = within(screen.getByRole('dialog')).getAllByRole('textbox')
+    const change = (i: number, value: string) => fireEvent.change(fields[i]!, { target: { value } })
+    change(0, 'Morning')
+    change(1, 'bad')
+    change(2, 'UTC')
+    await click(en['rule.save'])
+    expect(screen.getByRole('alert').textContent).toBe(en['script.invalid'])
+    change(1, '15 8 * * *')
+    await click(en['rule.save'])
+    expect(scripts).toHaveBeenLastCalledWith({
+      id: 'T04',
+      action: 'edit',
+      title: 'Morning',
+      cron: '15 8 * * *',
+      zone: 'UTC',
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+  it('requires a second click to remove a task and allows backing out', async () => {
+    const scripts = vi.fn<NonNullable<TaskManagerPageProps['scripts']>>(async () => ({ snapshot: draft }))
+    mount({}, en, { scripts })
+    fireEvent.click(await screen.findByText('Growth'))
+    await click(en['delete.action'])
+    await click(en['rule.cancel'])
+    expect(scripts.mock.calls.filter(([input]) => input)).toHaveLength(0)
+    await click(en['delete.action'])
+    await click(en['delete.confirm'])
+    expect(scripts).toHaveBeenCalledWith({ id: 'T04', action: 'delete' })
+  })
+  it('shows a running child, refreshes, and offers cancellation instead of a second launch', async () => {
+    vi.useFakeTimers()
+    const run = {
+      id: 'run',
+      start: FIXTURE_NOW,
+      scheduled: FIXTURE_NOW,
+      attempt: 2,
+      source: 'retry' as const,
+      status: 'running' as const,
+    }
+    const scripts = vi.fn<NonNullable<TaskManagerPageProps['scripts']>>(async () => ({
+      snapshot: { ...draft, tasks: [{ ...task, history: [run] }] },
+    }))
+    mount({}, en, { scripts })
+    await act(async () => {})
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600)
+    })
+    expect(scripts.mock.calls.length).toBeGreaterThanOrEqual(2)
+    fireEvent.click(screen.getByText('Growth'))
+    await click(en['script.cancel'])
+    expect(scripts).toHaveBeenCalledWith({ action: 'cancel', id: 'T04' })
+  })
+  it('displays the retry time and a nonzero process exit code', async () => {
+    const run = {
+      id: 'r',
+      start: FIXTURE_NOW,
+      scheduled: FIXTURE_NOW,
+      attempt: 1,
+      source: 'scheduled' as const,
+      status: 'transient' as const,
+      exitCode: 75,
+    }
+    mount({}, en, {
+      scripts: async () => ({
+        snapshot: { ...draft, tasks: [{ ...task, retry: FIXTURE_NOW + 1000, history: [run] }] },
+      }),
+    })
+    await screen.findByText('Growth')
+    expect(screen.getByText(/Next retry/)).toBeTruthy()
+    expect(screen.getByText(/Exit code 75/)).toBeTruthy()
+  })
+  it('shows registration guidance in a disabled Host and ignores an older read after window focus', async () => {
+    const initial = Promise.withResolvers<Awaited<ReturnType<NonNullable<TaskManagerPageProps['scripts']>>>>()
+    const scripts = vi
+      .fn<NonNullable<TaskManagerPageProps['scripts']>>()
+      .mockReturnValueOnce(initial.promise)
+      .mockResolvedValueOnce({ snapshot: { ...draft, state: 'invalid', tasks: [] } })
+      .mockRejectedValueOnce(new Error('connection lost'))
+    mount({}, en, { scripts })
+    fireEvent.click(screen.getByRole('button', { name: en['script.script'] }))
+    fireEvent.click(screen.getByRole('button', { name: en['script.create'] }))
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await act(async () => {
+      initial.resolve({ snapshot: draft })
+    })
+    expect(screen.queryByText('Growth')).toBeNull()
+    expect(screen.getAllByText(en['script.configuration']).length).toBeGreaterThan(0)
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(screen.getAllByText(en['script.unavailable']).length).toBeGreaterThan(0)
+  })
+  it('offers no duplicate registration when all allowed scripts already have tasks', async () => {
+    mount({}, en, { scripts: async () => ({ snapshot: draft }) })
+    await screen.findByText('Growth')
+    fireEvent.click(screen.getByRole('button', { name: en['script.script'] }))
+    fireEvent.click(screen.getByRole('button', { name: en['script.create'] }))
+    expect(screen.getByText(en['script.empty'])).toBeTruthy()
+  })
+})
+
+it('does not let a window focus refresh replace an in-flight pause response', async () => {
+  const task = {
+    id: 'T04',
+    title: 'Growth',
+    cron: '40 8 * * *',
+    zone: 'Asia/Shanghai',
+    timeoutSeconds: 840,
+    enabled: true,
+    next: FIXTURE_NOW + 60000,
+    history: [],
+  }
+  const snapshot = { state: 'ready' as const, choices: [task], tasks: [task] }
+  const pause = Promise.withResolvers<Awaited<ReturnType<NonNullable<TaskManagerPageProps['scripts']>>>>()
+  const scripts = vi.fn<NonNullable<TaskManagerPageProps['scripts']>>(async input =>
+    input ? pause.promise : { snapshot },
+  )
+  mount({}, en, { scripts })
+  fireEvent.click(await screen.findByText('Growth'))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en['host.pause'] }))
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'))
+  })
+  expect(scripts).toHaveBeenCalledTimes(2)
+  await act(async () => {
+    pause.resolve({ snapshot: { ...snapshot, tasks: [{ ...task, enabled: false }] } })
+  })
+  expect(within(screen.getByRole('dialog')).getByRole('button', { name: en['host.resume'] })).toBeTruthy()
+})
+
+it('finds a paused script by status and opens the script chooser from the enabled empty state', async () => {
+  const task = {
+    id: 'sample', title: 'Paused example', cron: '0 9 * * *', zone: 'UTC', timeoutSeconds: 30,
+    next: FIXTURE_NOW + 60000, enabled: false, history: [],
+  }
+  mount({}, en, { scripts: async () => ({ snapshot: { state: 'ready', choices: [task], tasks: [task] } }) })
+  fireEvent.click(screen.getByRole('button', { name: en['script.script'] }))
+  await act(async () => {})
+  fireEvent.click(screen.getByRole('button', { name: en['status.paused'] }))
+  expect(screen.getByText(task.title)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en['status.active'] }))
+  const buttons = screen.getAllByRole('button', { name: en['script.create'] })
+  expect(buttons).toHaveLength(2)
+  fireEvent.click(buttons[1]!)
+  expect(within(screen.getByRole('dialog')).getByText(en['script.empty'])).toBeTruthy()
+})
