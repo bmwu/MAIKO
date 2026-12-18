@@ -104,11 +104,11 @@
     "yaml": "^2.9.0"
   },
   "files": [
-    "LICENSE.SoloMD",
     "locale/*.json",
     "lib/index.js",
     "lib/client.js",
     "lib/client.*.js",
+    "LICENSE.SoloMD",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
