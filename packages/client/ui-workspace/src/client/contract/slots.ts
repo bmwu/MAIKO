@@ -308,6 +308,8 @@ export type WorkspaceBrowserInjected = {
     workspaceShortcuts: HostObservable<WorkspaceShortcutState>
     shortcuts: HostObservable<readonly ShortcutCatalogEntry[]>
   }
+  /** Keep numeric shortcuts in the order of the displayed, openable Session rows. */
+  setShortcutSessions: (ids: readonly SessionId[]) => void
   /** Open the browser search and focus its input. */
   requestSearch: () => void
   /** Request the existing directory picker. */

@@ -57,7 +57,7 @@ async function bench(runtime: 'web' | 'desktop' = 'desktop', platform: ShortcutP
   locale.setLocale('en')
   ctx.provide('locale', locale)
   const navigation = {
-    startSession: vi.fn(), forkSession: vi.fn(async () => 'fork-child' as SessionId), archiveSession: vi.fn(async (_sessionId: SessionId) => {}),
+    openSession: vi.fn(), startSession: vi.fn(), forkSession: vi.fn(async () => 'fork-child' as SessionId), archiveSession: vi.fn(async (_sessionId: SessionId) => {}),
   }
   const controls = createWorkspaceShortcutControls()
   const reportForkFailure = vi.fn()
@@ -77,6 +77,43 @@ async function bench(runtime: 'web' | 'desktop' = 'desktop', platform: ShortcutP
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('workspace shortcut ownership', () => {
+  it('opens the numbered session from the editor and resolves against the latest displayed order', async () => {
+    const b = await bench()
+    const invoke = (code: string) => b.registry.dispatch(key(code), { ...context, region: 'editable' }, vi.fn())
+    expect(invoke('Digit1').status).toBe('pass')
+    b.controls.setSessionOrder([sid('b'), sid('a')])
+    expect(invoke('Digit1').status).toBe('handled')
+    expect(b.navigation.openSession).toHaveBeenLastCalledWith('b')
+    b.controls.setSessionOrder([sid('a'), sid('b')])
+    expect(invoke('Digit1').status).toBe('handled')
+    expect(b.navigation.openSession).toHaveBeenLastCalledWith('a')
+    expect(invoke('Digit3').status).toBe('pass')
+    expect(invoke('Digit0').status).toBe('pass')
+    expect(b.navigation.openSession).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps dialogs, composing text, repeats, deleted and newly archived sessions safe', async () => {
+    const b = await bench()
+    b.controls.setSessionOrder([sid('a'), sid('b'), sid('deleted')])
+    b.workspaces.set({ archivedSessionIds: [sid('b')] })
+    expect(b.registry.dispatch(key('Digit1'), { ...context, modal: 'settings' }, vi.fn()).status).toBe('blocked')
+    for (const gesture of [key('Digit1', { composing: true }), key('Digit1', { repeat: true }),
+      key('Digit1', { shift: true }), key('Digit2'), key('Digit3')]) {
+      b.registry.dispatch(gesture, context, vi.fn())
+    }
+    expect(b.navigation.openSession).not.toHaveBeenCalled()
+    expect(b.registry.dispatch(key('Digit1'), { ...context, modal: 'sidebar' }, vi.fn()).status).toBe('handled')
+    expect(b.navigation.openSession).toHaveBeenCalledWith('a')
+  })
+
+  it('reserves plain Command digits for browser tabs and uses Option on Web', async () => {
+    const b = await bench('web')
+    b.controls.setSessionOrder([sid('b')])
+    expect(b.registry.dispatch(key('Digit1'), context, vi.fn()).status).toBe('pass')
+    expect(b.registry.dispatch(key('Digit1', { alt: true }), context, vi.fn()).status).toBe('handled')
+    expect(b.navigation.openSession).toHaveBeenCalledWith('b')
+  })
+
   it('refuses rename and archive without a selected Session and keeps a busy picker closed', async () => {
     const b = await bench()
     b.select('none')
@@ -102,13 +139,13 @@ describe('workspace shortcut ownership', () => {
     const b = await bench()
     expect(b.registry.catalog.getSnapshot().map(row => row.id)).toEqual([
       'session.new', 'session.search', 'workspace.add', 'session.rename', 'session.fork', 'session.archive',
-      'session.toggleRead',
+      'session.toggleRead', ...Array.from({ length: 9 }, (_, i) => `session.switchTo${i + 1}`),
     ])
     expect(b.registry.catalog.getSnapshot().every(row => row.keys.length > 0)).toBe(true)
     const web = await bench('web')
     expect(web.registry.catalog.getSnapshot().map(row => row.aria)).toEqual([
       'Alt+Meta+N', 'Alt+Meta+K', 'Alt+Meta+O', 'Alt+Meta+G', 'Shift+Meta+F', 'Alt+Meta+A',
-      'Shift+Meta+U',
+      'Shift+Meta+U', ...Array.from({ length: 9 }, (_, i) => `Alt+Meta+${i + 1}`),
     ])
     await b.fiber.dispose()
     expect(b.registry.catalog.getSnapshot()).toEqual([])

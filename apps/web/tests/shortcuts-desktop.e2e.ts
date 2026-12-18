@@ -83,6 +83,14 @@ it.each([
         if (await group.getAttribute('aria-expanded') !== 'true') await group.click()
         await page.getByRole('treeitem').nth(1).click()
         await page.getByText('DONE', { exact: true }).waitFor()
+        // The new-session composer has no selected history row. The first
+        // numbered shortcut restores the seeded conversation without a click.
+        await deliverPrimary('KeyN')
+        await page.getByText('DONE', { exact: true }).waitFor({ state: 'hidden' })
+        await page.locator('[data-composer-input]').first().focus()
+        await expect.poll(() => page.getByRole('treeitem', { selected: true }).count()).toBe(0)
+        await deliverPrimary('Digit1')
+        await page.getByText('DONE', { exact: true }).waitFor({ timeout: 10_000 })
         const renameDialog = page.getByRole('dialog', { name: 'Rename session', exact: true })
         await deliverPrimary('KeyG', true)
         await renameDialog.getByLabel('Session name').waitFor()

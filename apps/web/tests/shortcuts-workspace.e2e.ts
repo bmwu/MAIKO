@@ -392,3 +392,48 @@ it.skipIf(mode === 'record').each([
     await scaffold.close()
   }
 })
+
+it.skipIf(mode === 'record')('switches numbered sessions from the composer and restores each unsent draft', async () => {
+  const scaffold = await launchWebScaffold({ developerTools: false })
+  let browser: Browser | undefined
+  try {
+    const fixture = await readFile(seed, 'utf8')
+    const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
+    for (const [i, title] of ['First note', 'Second note'].entries()) {
+      const id = await seedSession(scaffold, fixture, `numbered-session-${i}`, undefined, { createdAt: Date.now() - i * 60_000 })
+      await workspace.attachSession(id)
+      await scaffold.ctx.sessionController.rename({ sessionId: id, title })
+    }
+    browser = await chromium.launch()
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 1000 } })
+    await page.addInitScript(() => { Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }) })
+    const errors = watchConsole(page)
+    await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    const group = page.getByRole('treeitem').first()
+    await group.waitFor()
+    if (await group.getAttribute('aria-expanded') !== 'true') await group.click()
+    // Choose an existing note to discard any provisional New Session row.
+    await page.getByRole('treeitem').filter({ hasText: 'First note' }).click()
+    const sessions = page.locator('[role="tree"][aria-label="Sessions"] [role="treeitem"]:not([aria-expanded])')
+    await expect.poll(() => sessions.count()).toBe(2)
+    const composer = page.locator('[data-composer-input]').first()
+    const select = async (n: number) => {
+      await page.keyboard.press(`Meta+Alt+Digit${n}`)
+      await expect.poll(() => sessions.nth(n - 1).getAttribute('aria-selected')).toBe('true')
+      await composer.focus()
+    }
+    await select(1)
+    await page.keyboard.insertText('draft one')
+    await select(2)
+    await expect.poll(() => composer.innerText()).not.toContain('draft one')
+    await page.keyboard.insertText('draft two')
+    await select(1)
+    await expect.poll(() => composer.innerText()).toContain('draft one')
+    await select(2)
+    await expect.poll(() => composer.innerText()).toContain('draft two')
+    expect(errors.pageErrors).toEqual([])
+  } finally {
+    await browser?.close()
+    await scaffold.close()
+  }
+})

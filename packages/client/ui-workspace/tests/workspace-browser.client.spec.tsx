@@ -125,6 +125,7 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
     useContextMenuOpener: selector => selector(null),
     useShortcuts: select => select([]),
     useWorkspaceShortcuts: bindSnapshotSelector(controls.state),
+    setShortcutSessions: controls.setSessionOrder,
     requestSearch: controls.search,
     requestAddWorkspace: controls.add,
     closeAddWorkspace: controls.closeAdd,
@@ -176,6 +177,44 @@ function rerender(b: ReturnType<typeof mount>, overrides: Partial<WorkspaceBrows
 }
 
 describe('WorkspaceBrowser', () => {
+  it('limits flat shortcuts to nine available sessions even when the first row is archived', () => {
+    const preferences = createWorkspaceViewStore().create()
+    preferences.actions.setGroupBy('flat')
+    preferences.actions.setArchivedFilter('show')
+    const b = mount({
+      useSessions: hook(sessionState(Array.from({ length: 11 }, (_, i) => summary(String(i), 20 - i)))),
+      useWorkspaces: hook(workspaceState([], [sid('0')])),
+    })
+    expect(b.controls.sessionAt(0)).toBe('1')
+    expect(b.controls.sessionAt(8)).toBe('9')
+    expect(b.controls.sessionAt(9)).toBeUndefined()
+  })
+
+  it('numbers only expanded rows in display order, respecting pins, hidden overflow, archives and manual sorting', () => {
+    const names = ['one', 'two', 'three', 'four', 'five', 'six']
+    const b = mount({
+      useSessions: hook(sessionState([...names, 'other', 'archived'].map((id, i) => summary(id, i + 1)))),
+      useWorkspaces: hook(workspaceState([workspace('alpha', names), workspace('beta', ['other', 'archived'])],
+        [sid('archived')], [sid('one')])),
+    })
+    const order = () => Array.from({ length: 9 }, (_, i) => b.controls.sessionAt(i)).filter(Boolean)
+    act(() => {
+      b.store.actions.setArchivedFilter('show')
+      b.store.actions.setGroupExpanded('alpha', true)
+      b.store.actions.setGroupExpanded('beta', true)
+    })
+    expect(order()).toEqual(['one', 'six', 'five', 'four', 'three', 'other'])
+    act(() => { b.store.actions.setGroupExpanded('alpha', false) })
+    expect(order()).toEqual(['other'])
+    act(() => {
+      b.store.actions.setGroupBy('flat')
+      b.store.actions.setSessionOrder(FLAT_SESSION_ORDER_KEY, [...names, 'other', 'archived'], {})
+    })
+    expect(order()).toEqual([...names, 'other'])
+    rerender(b, { wide: false })
+    expect(order()).toEqual([...names, 'other'])
+  })
+
   it.each(['workspace', 'flat', 'ungrouped'] as const)('passes the standard menu factory through the %s list', (mode) => {
     const preferences = createWorkspaceViewStore().create()
     preferences.actions.setGroupBy(mode === 'flat' ? 'flat' : 'workspace')

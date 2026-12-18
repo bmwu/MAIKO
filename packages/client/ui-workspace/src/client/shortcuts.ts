@@ -7,6 +7,9 @@ import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { UiWorkspace } from './navigation.ts'
 
+/** Number keys 1 through 9 select the corresponding displayed session. */
+export const SESSION_SHORTCUT_COUNT = 9
+
 /** Transient requests consumed by the existing workspace browser. */
 export interface WorkspaceShortcutState {
   readonly searchRequest: number
@@ -17,6 +20,8 @@ export interface WorkspaceShortcutState {
 
 interface WorkspaceShortcutControls {
   state: SnapshotStore<WorkspaceShortcutState>
+  setSessionOrder: (ids: readonly SessionId[]) => void
+  sessionAt: (index: number) => SessionId | undefined
   search: () => void
   add: () => void
   closeAdd: () => void
@@ -33,8 +38,13 @@ export function createWorkspaceShortcutControls(): WorkspaceShortcutControls {
   const state = createSnapshotStore<WorkspaceShortcutState>({
     searchRequest: 0, addRequested: false, directoryBusy: false, renameTarget: null,
   })
+  // Preserve the last displayed order while the sidebar is collapsed. Do not
+  // publish back into the view store: that would trigger another list render.
+  let sessionOrder: readonly SessionId[] = []
   return {
     state,
+    setSessionOrder: (ids) => { sessionOrder = ids },
+    sessionAt: index => sessionOrder[index],
     search: () => { state.set({ ...state.getSnapshot(), searchRequest: state.getSnapshot().searchRequest + 1 }) },
     add: () => { state.set(state.getSnapshot().directoryBusy ? state.getSnapshot() : { ...state.getSnapshot(), addRequested: true }) },
     closeAdd: () => { state.set({ ...state.getSnapshot(), addRequested: false }) },
@@ -58,7 +68,7 @@ export function createWorkspaceShortcutControls(): WorkspaceShortcutControls {
  */
 export function installWorkspaceShortcuts(
   ctx: Context,
-  navigation: Pick<UiWorkspace, 'startSession' | 'forkSession'>,
+  navigation: Pick<UiWorkspace, 'startSession' | 'forkSession' | 'openSession'>,
   controls: ReturnType<typeof createWorkspaceShortcutControls>,
   archiveSession: (sessionId: SessionId) => void,
   reportForkFailure: (reason: 'unavailable' | 'failed') => void,
@@ -143,4 +153,14 @@ export function installWorkspaceShortcuts(
       return { status: 'handled', run: () => { markSession(target.id, !unread) } }
     },
   }), 'ui-workspace: session.toggleRead')
+  for (let n = 1; n <= SESSION_SHORTCUT_COUNT; n++) {
+    register(`session.switchTo${n}`, () => t('shortcut.switchTo', { n }), [`switch session ${n}`],
+      `Digit${n}`, ['primary'], ['primary', 'alt'], (context) => {
+        if (context.modal !== null && context.modal !== 'sidebar') return { status: 'blocked', reason: t('shortcut.closeDialog') }
+        const id = controls.sessionAt(n - 1)
+        if (id === undefined || !ctx.sessions.list.getSnapshot().byId[id]
+          || ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(id)) return { status: 'pass' }
+        return { status: 'handled', run: () => { navigation.openSession(id) } }
+      })
+  }
 }
