@@ -550,6 +550,45 @@ describe('web e2e: macOS window drag coverage', () => {
     }
   })
 
+  it('keeps macOS navigation usable and restores the workspace width across panels', async () => {
+    const { page, tripwire } = await desktopPage()
+    try {
+      await page.setViewportSize({ width: 1050, height: 600 })
+      const nav = page.getByRole('navigation').filter({ has: page.getByRole('button', { name: 'Workbench', exact: true }) })
+      const resize = page.locator('[data-side="sidebar"]')
+      const handle = (await resize.boundingBox())!
+      await page.mouse.move(handle.x + 4, handle.y + 100)
+      await page.mouse.down()
+      await page.mouse.move(handle.x + 68, handle.y + 100, { steps: 4 })
+      await page.mouse.up()
+      const width = () => page.locator('[data-rightbar-col]').evaluate(element => element.getBoundingClientRect().left)
+      await expect.poll(width).toBe(344)
+      for (const label of ['Automation tasks', 'Plugins', 'AI', 'Knowledge', 'Workbench']) {
+        await nav.getByRole('button', { name: label, exact: true }).click({ timeout: 5000 })
+        const hasContext = label === 'Knowledge' || label === 'Workbench'
+        await expect.poll(width, { message: label }).toBe(hasContext ? 344 : 56)
+        expect(await resize.count()).toBe(hasContext ? 1 : 0)
+        expect(await page.locator('[data-sidebar-scrollport]').count()).toBe(hasContext ? 1 : 0)
+        const toggle = page.locator('[data-sidebar-toggle]')
+        await toggle.click({ trial: true, timeout: 3000 })
+        expect((await toggle.boundingBox())!.x).toBe(88)
+        if (label === 'Plugins') {
+          await page.locator('[data-plugin-package]').first().waitFor({ timeout: 10000 })
+          await page.locator('[data-plugin-body]').evaluate((element) => { element.scrollTop = element.scrollHeight })
+          const title = page.locator('[data-plugin-bar][data-compact] h1')
+          await title.waitFor({ timeout: 5000 })
+          await expect.poll(async () => (await title.boundingBox())!.y).toBeGreaterThanOrEqual(48)
+        }
+        if (label === 'AI') {
+          const pageRoot = page.locator('main:has(#maiko-ai-memory-heading)')
+          await pageRoot.waitFor({ timeout: 5000 })
+          expect((await pageRoot.boundingBox())!.y).toBeGreaterThanOrEqual(48)
+        }
+      }
+      expect(tripwire.pageErrors).toEqual([])
+    } finally { await page.close() }
+  })
+
   it.each(['darwin', 'win32'] as const)('%s keeps compact Plugins controls below native chrome in both sidebar states', async (platform) => {
     const { page, tripwire } = await desktopPage(platform)
     try {

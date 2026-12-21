@@ -144,6 +144,7 @@ function PanelMoreMenu({ label, entries, onOpen, onPinnedChange, trackEntryClick
  */
 export function SidebarRoot({
   collapsed,
+  railOnly = false,
   width,
   drawer,
   animating,
@@ -237,6 +238,8 @@ export function SidebarRoot({
   }
 
   // macOS keeps the brand in the rail and the toggle beside the native window controls.
+  const macDrawerRail = darwinDesktop && railOnly && drawer
+  const showLogoToggle = macDrawerRail || (!darwinDesktop && (!railOnly || drawer || windowsTitlebar))
   const mark = <span className={css.railMark} aria-hidden="true">
     {renderSlot('sidebar.brand.mark', { size: 24 }, { fallback: <FishLogo size={24} /> })}
   </span>
@@ -251,7 +254,7 @@ export function SidebarRoot({
         aria-keyshortcuts={shortcut?.aria}
         onClick={() => { toggleSidebar() }}
       >
-        {!windowsTitlebar && !darwinDesktop && mark}
+        {!windowsTitlebar && (!darwinDesktop || macDrawerRail) && mark}
         <IconPanelLeftOutlineRegular className={css.panelIcon} size={windowsTitlebar || darwinDesktop ? 16 : 18} />
         {renderSlot('sidebar.toggle.badge', {})}
       </button>
@@ -299,15 +302,16 @@ export function SidebarRoot({
         !drawer && collapsed && wide && css.fading, !pointerInside && css.quietBars,
       )}
       style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : undefined}
+      data-sidebar-rail-only={railOnly || undefined}
       data-sidebar-animating={animating || undefined}
       onPointerEnter={trackPointer}
       onPointerMove={trackPointer}
       onPointerLeave={() => { setPointerInside(false) }}
     >
-      {darwinDesktop && <div className={css.topStrip} data-window-drag>{!collapsed && toggle}</div>}
+      {darwinDesktop && !macDrawerRail && <div className={css.topStrip} data-window-drag>{!collapsed && toggle}</div>}
       {canStartSession && windowsTitlebar && !wide && newSessionRow(false)}
       <div className={css.navigationRail}>
-        <div className={css.logoRow} data-window-drag>{darwinDesktop ? mark : toggle}</div>
+        <div className={css.logoRow} data-window-drag>{showLogoToggle ? toggle : mark}</div>
         <nav className={css.panelList} aria-label={t('panels.label')}>
           <WorkbenchRow
             label={t('panels.workbench')}
@@ -352,7 +356,7 @@ export function SidebarRoot({
         </div>
       </div>
 
-      <div className={css.contextPane} hidden={!wide}>
+      {!railOnly && <div className={css.contextPane} hidden={!wide}>
         {canStartSession && activePanelId === null && newSessionRow(wide)}
         <div className={css.scrollRegion}>
           <div
@@ -374,7 +378,7 @@ export function SidebarRoot({
           </div>
           <span className={css.scrollFade} aria-hidden="true" />
         </div>
-      </div>
+      </div>}
     </div>
   )
 }

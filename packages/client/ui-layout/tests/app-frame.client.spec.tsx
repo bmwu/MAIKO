@@ -66,6 +66,7 @@ function resize(width: number): void {
 function mountFrame(windowWidth = frameWidth, content?: AppFrameProps['renderSlot']) {
   vi.stubGlobal('innerWidth', windowWidth)
   const instance = createLayoutStore().create()
+  const sidebarContext = createSnapshotStore(true)
   const slotCalls: { key: string; props: object; options: RenderOpts | undefined }[] = []
   const renderSlot: AppFrameProps['renderSlot'] = (key, owner, options) => {
     slotCalls.push({ key, props: owner, options })
@@ -98,6 +99,7 @@ function mountFrame(windowWidth = frameWidth, content?: AppFrameProps['renderSlo
       renderSlot={renderSlot}
       useSessions={useSessions}
       usePanelInfo={usePanelInfo}
+      useSidebarContext={bindSnapshotSelector(sidebarContext)}
       useFoldedLandscape={bindSnapshotSelector(foldedLandscape)}
       useSessionStatus={useSessionStatus}
       useSessionRetainInfo={() => undefined}
@@ -111,7 +113,7 @@ function mountFrame(windowWidth = frameWidth, content?: AppFrameProps['renderSlo
   const utils = render(element())
   const frame = utils.container.firstElementChild as HTMLElement
   return {
-    ...utils, instance, frame, slotCalls,
+    ...utils, instance, frame, slotCalls, sidebarContext,
     rerenderFrame: () => { utils.rerender(element()) },
     rightOwner: () => slotCalls.findLast(c => c.key === 'rightbar')!.props as RightbarOwnerProps,
     sidebarOwner: () => slotCalls.findLast(c => c.key === 'sidebar')!.props as SidebarOwnerProps,
@@ -184,6 +186,7 @@ afterEach(() => {
   } finally {
     localStorage.clear()
     delete document.documentElement.dataset.platform
+    document.documentElement.removeAttribute('data-windows-titlebar')
     for (const restore of restoreProperties.splice(0).reverse()) restore()
     document.title = originalTitle
     vi.restoreAllMocks()
@@ -280,6 +283,34 @@ describe('AppFrame', () => {
     expect(queryByTestId('shell.leading-content')).toBeTruthy()
     act(() => { instance.actions.toggleSidebar() })
     expect(queryByTestId('shell.leading-content')).toBeNull()
+  })
+
+  it.each(['web', 'darwin', 'win32'])('keeps only the navigation rail for a panel without context on %s', (platform) => {
+    if (platform === 'darwin') document.documentElement.dataset.platform = platform
+    if (platform === 'win32') document.documentElement.setAttribute('data-windows-titlebar', '')
+    const { frame, instance, sidebarContext, sidebarOwner } = mountFrame()
+    act(() => { instance.actions.setSidebar(358) })
+    act(() => { sidebarContext.set(false) })
+    expect(tracks(frame)).toEqual([56, 0])
+    expect(sidebarOwner()).toMatchObject({ width: 56, railOnly: true, collapsed: false })
+    expect(frame.querySelector('[data-side="sidebar"]')).toBeNull()
+    expect(instance.getSnapshot().layoutInfo.sidebar).toBe(358)
+    act(() => { instance.actions.toggleSidebar() })
+    expect(tracks(frame)[0]).toBe(platform === 'web' ? 56 : 0)
+    act(() => { instance.actions.toggleSidebar(); instance.actions.setSidebar(358) })
+    act(() => { sidebarContext.set(true) })
+    expect(tracks(frame)).toEqual([358, 0])
+    expect(handleFor(frame, 'sidebar')).toBeTruthy()
+  })
+
+  it('limits the open drawer to navigation when the active panel has no context', () => {
+    frameWidth = 600
+    const { instance, sidebarContext, sidebarOwner, frame } = mountFrame()
+    act(() => { sidebarContext.set(false); instance.actions.toggleSidebar() })
+    expect(sidebarOwner()).toMatchObject({ drawer: true, railOnly: true, width: 56, collapsed: false })
+    expect(tracks(frame)).toEqual([0, 0])
+    act(() => { sidebarContext.set(true) })
+    expect(sidebarOwner().width).toBe(280)
   })
 
   it('switches only the keyed main outlet when the active panel changes', () => {

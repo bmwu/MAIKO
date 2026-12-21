@@ -39,7 +39,7 @@ dsh Web 客户端的侧边栏让用户识别当前构建、启动新会话、将
 
 ### 全局面板入口
 
-导航始终以**工作台**开头，它是 Conversation 及其 Workspace 与 Session 浏览器的显式目的地。`activePanelId` 为 `null` 时该入口处于选中态；从任一全局面板选择它会调用 `selectPanel(null)`，但不会改变当前 Session。即使没有任何功能面板注册，该入口也始终存在，并与插件入口共用展开行、收起提示、焦点和选中态样式。上下文区域只在工作台渲染 `sidebar.workspaces`。全局面板可以在 keyed `sidebar.panel.context` 席位中注册相同 id；选中该面板时，它的上下文会替换项目/会话浏览器。没有上下文注册项的面板会让该区域保持为空，而不是显示无关项目。
+导航始终以**工作台**开头，它是 Conversation 及其 Workspace 与 Session 浏览器的显式目的地。`activePanelId` 为 `null` 时该入口处于选中态；从任一全局面板选择它会调用 `selectPanel(null)`，但不会改变当前 Session。即使没有任何功能面板注册，该入口也始终存在，并与插件入口共用展开行、收起提示、焦点和选中态样式。上下文区域只在工作台渲染 `sidebar.workspaces`。插件需要独立侧栏时，在 `sidebar.panel.context` 中用与 `main` 相同的 id 注册侧栏内容，例如知识目录。没有匹配项时只保留 56px 图标栏。注册或移除后布局即时更新，工作区保存的宽度不变。
 
 插件在 root 作用域的 `sidebar.panellist` list 中注册图标组件，提供 `id`、可选 `order`，以及字符串或 locale-aware 的 `label`。同一个 id 寻址布局中 root 作用域 `main` keyed slot 的组件；选择不存在的主面板条目会抛错，并保留当前选中态。标签提供普通可见文字、无障碍名称和折叠提示。展开态导航行高 32px，间距为 2px；折叠窄栏控件保持 36px 高和 12px 间距。展开态导航区域与工作区标题行之间保留 8px 底部外边距。每一行通过 `usePanelInfo` 读取自己的选中态；DOM 焦点移到搜索框或目录选择器时，显示的面板及其列表项选中态不变。没有面板注册项时，导航只保留工作台，也不会渲染空的 slot anchor。产品随附的组合不注册示例面板。
 

@@ -52,7 +52,10 @@ function makeHeaderProps(): HeaderLeadingControlsProps {
   }
 }
 
-function mountShell({ collapsed = false, width = 300, drawer = false, shortcuts = [], panels = [], activePanelId = null, content }: {
+function mountShell({
+  railOnly = false, collapsed = false, width = 300, drawer = false, shortcuts = [], panels = [], activePanelId = null, content,
+}: {
+  railOnly?: boolean
   collapsed?: boolean
   width?: number
   drawer?: boolean
@@ -76,7 +79,7 @@ function mountShell({ collapsed = false, width = 300, drawer = false, shortcuts 
   let current = { collapsed, width, drawer, animating: false }
   const root = () => (
     <SidebarRoot
-      drawer={current.drawer} animating={current.animating}
+      railOnly={railOnly} drawer={current.drawer} animating={current.animating}
       collapsed={current.collapsed} width={current.width}
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
       usePanelInfo={selector => selector({ activePanelId })} selectPanel={() => {}}
@@ -157,6 +160,24 @@ function mountShell({ collapsed = false, width = 300, drawer = false, shortcuts 
 }
 
 describe('SidebarRoot shell', () => {
+  it.each([false, true])('omits empty context and keeps drawer close accessible (drawer=%s)', (drawer) => {
+    const id = 'plugins' as SidebarPanelMetadata['id']
+    mountShell({ railOnly: true, drawer, width: 56, activePanelId: id, panels: [{ id, order: 1, label: 'Plugins' }] })
+    expect(screen.queryByTestId('panel-context')).toBeNull()
+    expect(document.querySelector('[data-sidebar-scrollport]')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Plugins' })).toBeTruthy()
+    expect(Boolean(document.querySelector('[data-sidebar-toggle]'))).toBe(drawer)
+  })
+
+  it.each([false, true])('retains the macOS navigation toggle without a context (drawer=%s)', (drawer) => {
+    document.documentElement.dataset.platform = 'darwin'
+    const shell = mountShell({ railOnly: true, drawer, width: 56, activePanelId: 'plugins' as SidebarPanelMetadata['id'] })
+    const toggle = screen.getByRole('button', { name: en['toggle.collapse'] })
+    expect(toggle.contains(screen.getByTestId('custom-brand-mark'))).toBe(drawer)
+    fireEvent.click(toggle)
+    expect(shell.toggleSidebar).toHaveBeenCalledOnce()
+  })
+
   it('routes the context area between Workbench projects and the selected global panel', () => {
     mountShell()
     expect(screen.getByTestId('region')).toBeTruthy()

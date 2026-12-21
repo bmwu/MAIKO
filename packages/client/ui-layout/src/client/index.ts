@@ -16,6 +16,7 @@ import type { HostObservable, SnapshotSelectorHook } from '@deepseek-ai/dsh-clie
 import type { PanelInfo } from './service.ts'
 import { AppFrame } from './AppFrame.tsx'
 import type { AppFrameInjected } from './AppFrame.tsx'
+import { SIDEBAR_DRAWER_BREAKPOINT } from './columns.ts'
 import { createLayoutStore } from './stores.ts'
 import { LayoutController } from './service.ts'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
@@ -131,6 +132,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export interface SidebarOwnerProps {
   /** True when closed; a drawer is hidden, while other browser columns retain a rail. */
   collapsed: boolean
+  /** No context registered for this panel. Only navigation occupies the column. */
+  railOnly?: boolean
   /** Rendered sidebar width in px; a hidden drawer retains its expanded width. */
   width: number
   /** Present the retained sidebar content as an overlay drawer. */
@@ -190,6 +193,19 @@ export function apply(ctx: ClientContext): void {
       getSnapshot: () => instance.getSnapshot().panelInfo,
       subscribe: listener => instance.subscribe(listener),
     }
+    // The sidebar owns this optional keyed slot. Follow its live registrations so
+    // loading or removing a plugin never leaves a permanent empty column.
+    const sidebarContext: HostObservable<boolean> = {
+      getSnapshot: () => {
+        const id = panelInfo.getSnapshot().activePanelId
+        return id === null || ctx.slots.entriesOfSlot('sidebar.panel.context').some(entry => entry.options.key === id)
+      },
+      subscribe: (listener) => {
+        const offPanel = panelInfo.subscribe(listener)
+        const offContext = ctx.slots.subscribe('sidebar.panel.context', listener)
+        return () => { offPanel(); offContext() }
+      },
+    }
     const layout = new LayoutController(instance.actions, id =>
       ctx.slots.entries('main').some(entry => entry.options.key === id), panelInfo)
     const disposePanelInfo = ctx.slots.provideRoot({ hooks: { panelInfo: layout.panelInfo } })
@@ -206,7 +222,7 @@ export function apply(ctx: ClientContext): void {
         'shell.leading': { kind: 'single', scope: 'root' },
       },
       store,
-      inject: (): AppFrameInjected => ({ hooks: { foldedLandscape } }),
+      inject: (): AppFrameInjected => ({ hooks: { foldedLandscape, sidebarContext } }),
     }, AppFrame)
     const disposeShortcut = ctx.shortcuts.register({
       id: 'sidebar.left.toggle' as ShortcutCommandId, label: () => t('toggle'), aliases: ['sidebar', 'toggle left sidebar'],
@@ -218,9 +234,15 @@ export function apply(ctx: ClientContext): void {
         'web:windows': { code: 'KeyB', modifiers: ['primary', 'alt'] },
       },
       regions: ['page', 'editable'], modals: ['sidebar'],
-      resolve: ({ modal }) => modal !== null && modal !== 'sidebar'
-        ? { status: 'pass' }
-        : { status: 'handled', run: () => { layout.toggleSidebar() } },
+      resolve: ({ modal }) => {
+        if (modal !== null && modal !== 'sidebar') return { status: 'pass' }
+        // A fixed browser rail has no toggle. Do not change the workspace width invisibly.
+        if (!sidebarContext.getSnapshot() && instance.getSnapshot().layoutInfo.viewportWidth >= SIDEBAR_DRAWER_BREAKPOINT
+          && document.documentElement.dataset.platform !== 'darwin' && !document.documentElement.hasAttribute('data-windows-titlebar')) {
+          return { status: 'pass' }
+        }
+        return { status: 'handled', run: () => { layout.toggleSidebar() } }
+      },
     })
     const disposePanels = ctx.slots.subscribe('main', retainMainPanels)
     retainMainPanels()

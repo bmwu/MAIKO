@@ -210,19 +210,19 @@ it('keeps the automation page on screen with its text fields at the touch step',
 }, 180_000)
 
 it.each([
-  { locale: 'en-US', tasks: 'Automation tasks', sidebar: 'Collapse sidebar', openSidebar: 'Open sidebar', close: 'Close details',
+  { locale: 'en-US', tasks: 'Automation tasks', sidebar: 'Collapse sidebar', close: 'Close details',
     methods: 'Choose a creation method', manual: 'Create manually (default)', title: 'Automation task name', discard: 'Discard',
     instruction: 'Automation task instruction', create: 'Create',
     repeat: /^Repeat /, frequencies: ['Every month', 'Weekly', 'Once'] },
-  { locale: 'zh-CN', tasks: '定时任务', sidebar: '收起侧边栏', openSidebar: '打开侧边栏', close: '关闭详情',
+  { locale: 'zh-CN', tasks: '定时任务', sidebar: '收起侧边栏', close: '关闭详情',
     methods: '选择创建方式', manual: '手动创建（默认）', title: '自动化任务名称', discard: '放弃',
     instruction: '自动化任务内容', create: '创建',
     repeat: /^重复 /, frequencies: ['每月', '每周', '仅一次'] },
-  { locale: 'fr-FR', tasks: "Tâches d'automatisation", sidebar: 'Réduire la barre latérale', openSidebar: 'Ouvrir la barre latérale', close: 'Fermer les détails',
+  { locale: 'fr-FR', tasks: "Tâches d'automatisation", sidebar: 'Réduire la barre latérale', close: 'Fermer les détails',
     methods: 'Choisir le mode de création', manual: 'Créer manuellement (par défaut)', title: "Nom de la tâche d'automatisation", discard: 'Abandonner',
     instruction: "Instruction de tâche d'automatisation", create: 'Créer',
     repeat: /^Répéter /, frequencies: ['Tous les mois', 'Hebdomadaire', 'Une fois'] },
-] as const)('keeps both editor modes inside a narrow pane with the sidebar open ($locale)', async (copy) => {
+] as const)('keeps both editor modes inside a narrow pane with the navigation rail ($locale)', async (copy) => {
   const scaffold = await launchWebScaffold()
   let browser: Browser | undefined
   try {
@@ -263,9 +263,9 @@ it.each([
         await title.focus()
         await page.setViewportSize({ width, height: 844 })
         expect(await title.evaluate(node => document.activeElement === node)).toBe(true)
-        // Entering the shell's narrow range publishes the reopen action after its resize observer runs.
-        if (width === 900) { await page.getByRole('button', { name: copy.openSidebar, exact: true }).click(); await title.focus() }
-        await page.getByRole('button', { name: copy.sidebar, exact: true }).waitFor()
+        const rail = page.locator('[data-sidebar-rail-only]')
+        await expect.poll(() => rail.evaluate(element => element.getBoundingClientRect().width)).toBe(56)
+        expect(await rail.locator('[data-sidebar-scrollport]').count()).toBe(0)
         expect(await panel.getByRole('button', { name: PHONE_TASK_TITLE, exact: true }).isVisible()).toBe(true)
         for (const frequency of copy.frequencies) {
           await editor.getByRole('button', { name: copy.repeat }).click()

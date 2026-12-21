@@ -71,6 +71,11 @@
   z-index: 1;
 }
 
+/* Navigation already paints the rail edge. A second border clips its last pixel. */
+.sidebarCol[data-rail-only] {
+  border-right: none;
+}
+
 .centerCol {
   grid-column: 3;
   grid-row: 1;
@@ -204,6 +209,12 @@
    where a separator would draw a seam against nothing. */
 :global([data-platform='darwin']) [data-sidebar-collapsed] .centerCol {
   border-left: none;
+}
+
+/* The rail toggle extends into the macOS titlebar. Keep it above sticky
+   panel headers, at the same layer as the collapsed frame's opener. */
+:global([data-platform='darwin']) .frame:not([data-sidebar-drawer]) .sidebarCol[data-rail-only] {
+  z-index: 15;
 }
 
 /* Published while the shell.leading seat is mounted (same condition as the

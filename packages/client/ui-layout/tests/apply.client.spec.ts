@@ -6,7 +6,7 @@ import { Context, type Fiber } from '@deepseek-ai/cordis'
 import { stubConfigForm, syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type { HostObservable, SlotRendererHost } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { HostObservable, PropsRenderSlots, SlotInjectOf, SlotRendererHost } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { apply as themeApply, inject as themeInject, ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
 import { apply, inject, LayoutController } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -115,6 +115,11 @@ describe('ui-layout client apply', () => {
     expect(width()).toBe(0)
     expect(registry.dispatch(gesture, { ...context, modal: 'sidebar' }, vi.fn()).status).toBe('handled')
     expect(width()).toBe(280)
+    // A browser panel with a fixed navigation rail must not collapse the workspace behind it.
+    handle.create().actions.setViewportWidth(1200)
+    handle.create().actions.selectPanel('plugins' as MainPanelId)
+    expect(registry.dispatch(gesture, { ...context, modal: null }, vi.fn()).status).toBe('pass')
+    expect(width()).toBe(280)
   })
 
   it('shares a pre-created instance between service actions, root rendering, and panelInfo', async () => {
@@ -171,6 +176,39 @@ describe('ui-layout client apply', () => {
     theme.setTheme('dark')
     expect(document.documentElement.style.colorScheme).toBe('')
     expect(document.body.hasAttribute('data-ds-dark-theme')).toBe(false)
+  })
+
+  it('follows context registrations for the selected plugin without hardcoding panel names', async () => {
+    const { ctx, slots } = await bench()
+    await ctx.plugin({ inject: [...inject], apply }).await()
+    const entry = slots.entries('root')[0]!
+    const { sidebarContext } = (entry.inject!() as { hooks: { sidebarContext: HostObservable<boolean> } }).hooks
+    expect(sidebarContext.getSnapshot()).toBe(true)
+    const listener = vi.fn()
+    const unsubscribe = sidebarContext.subscribe(listener)
+    const id = 'custom-panel' as MainPanelId
+    slots.register({ name: 'main', key: id }, () => null)
+    const layout = ctx.get('layout') as LayoutController
+    layout.selectPanel(id)
+    expect(sidebarContext.getSnapshot()).toBe(false)
+    const contextInject: SlotInjectOf<'sidebar.panel.context'> = {
+      hooks: { sectionScroller: (_standard, { useSectionScroller }) => useSectionScroller },
+    }
+    slots.register({
+      name: 'sidebar',
+      children: { 'sidebar.panel.context': { kind: 'keyed', scope: 'root', inject: contextInject } },
+    }, (_props: PropsRenderSlots<'sidebar.panel.context'>) => null)
+    slots.register({ name: 'sidebar.panel.context', key: 'other' }, () => null)
+    expect(sidebarContext.getSnapshot()).toBe(false)
+    listener.mockClear()
+    const remove = slots.register({ name: 'sidebar.panel.context', key: id }, () => null)
+    expect(sidebarContext.getSnapshot()).toBe(true)
+    await vi.waitFor(() => { expect(listener).toHaveBeenCalled() })
+    remove()
+    expect(sidebarContext.getSnapshot()).toBe(false)
+    layout.selectPanel(null)
+    expect(sidebarContext.getSnapshot()).toBe(true)
+    unsubscribe()
   })
 
   it('injects one live folded-landscape source and releases each subscription', async () => {

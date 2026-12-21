@@ -1808,7 +1808,7 @@ label.registryOption {
   padding-bottom: 16px;
 }
 
-/* With the sidebar open, native window controls sit in the sidebar rather than above the page. */
+/* With a wide enough centered header, the native controls sit in its left gutter. */
 :global([data-platform='darwin']) .pageBar[data-compact]:not([data-natural]) .pageHead {
   padding-top: var(--plugin-page-top-inset);
 }
@@ -1818,6 +1818,13 @@ label.registryOption {
   --plugin-page-top-inset: 8px;
 
   padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
+}
+
+/* A 960px header needs a 68px gutter for the part of the macOS controls beyond the 56px rail. */
+@container plugin-page-bar (width < 1096px) {
+  :global([data-platform='darwin']) .pageBar[data-compact]:not([data-natural]) .pageHead {
+    padding-top: calc(8px + var(--dsh-frame-top-clearance, 0px));
+  }
 }
 
 /* The collapsed bar's divider spans the page like the scrolled list and its scrollbar. */

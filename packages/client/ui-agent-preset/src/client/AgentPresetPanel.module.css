@@ -11,6 +11,11 @@
   gap: 40px;
 }
 
+/* Keep scrolling content below the native controls when only the icon rail remains. */
+:global([data-platform='darwin']) .page {
+  margin-top: var(--dsh-frame-top-clearance, 0px);
+}
+
 .cliSection {
   display: flex;
   flex-direction: column;

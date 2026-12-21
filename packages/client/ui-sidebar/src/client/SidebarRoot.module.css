@@ -215,6 +215,18 @@
   align-items: flex-start;
 }
 
+/* On macOS the opaque center column already paints this shared edge. */
+:global([data-platform='darwin']) .root[data-sidebar-rail-only]:not([role='dialog']) .navigationRail {
+  border-right: none;
+}
+
+/* The macOS toggle sits beyond the 56px rail, beside the native window buttons. */
+.root[data-sidebar-rail-only] .topStrip .toggle {
+  position: fixed;
+  top: 11px;
+  left: var(--dsh-frame-leading-start, 88px);
+}
+
 /* Logo row: 8px vertical and leading padding, with no trailing padding or
    bottom margin. Expanded keeps the panel toggle at the
    right edge; the rail gives every control the same base left anchor before
