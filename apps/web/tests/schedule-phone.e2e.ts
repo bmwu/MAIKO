@@ -25,9 +25,9 @@ interface ViewFacts {
 async function openTaskManager(page: Page, url: string): Promise<Locator> {
   await page.goto(url, { waitUntil: 'load' })
   await revealNavigationDrawer(page, 'zh')
-  await page.getByRole('button', { name: '自动化任务', exact: true }).click()
+  await page.getByRole('button', { name: '定时任务', exact: true }).click()
   const panel = page.getByTestId('task-manager-page')
-  await panel.getByRole('heading', { name: '自动化任务', exact: true }).waitFor({ timeout: 30_000 })
+  await panel.getByRole('heading', { name: '定时任务', exact: true }).waitFor({ timeout: 30_000 })
   await page.evaluate(() => document.fonts.ready)
   return panel
 }
@@ -146,7 +146,7 @@ it('keeps the automation page on screen with its text fields at the touch step',
       await detail.getByRole('button', { name: '放弃', exact: true }).click()
       await phonePanel.getByRole('button', { name: '关闭详情', exact: true }).click()
       await phonePanel.getByRole('button', { name: '选择创建方式', exact: true }).click()
-      await phonePage.getByRole('menuitem', { name: '手动创建', exact: true }).click()
+      await phonePage.getByRole('menuitem', { name: '手动创建（默认）', exact: true }).click()
       const creation = phonePanel.getByRole('complementary', { name: '手动创建', exact: true })
       await creation.waitFor()
       await expectEditorAlignment(creation.getByRole('textbox', { name: '自动化任务名称', exact: true }))
@@ -211,15 +211,15 @@ it('keeps the automation page on screen with its text fields at the touch step',
 
 it.each([
   { locale: 'en-US', tasks: 'Automation tasks', sidebar: 'Collapse sidebar', openSidebar: 'Open sidebar', close: 'Close details',
-    methods: 'Choose a creation method', manual: 'Create manually', title: 'Automation task name', discard: 'Discard',
+    methods: 'Choose a creation method', manual: 'Create manually (default)', title: 'Automation task name', discard: 'Discard',
     instruction: 'Automation task instruction', create: 'Create',
     repeat: /^Repeat /, frequencies: ['Every month', 'Weekly', 'Once'] },
-  { locale: 'zh-CN', tasks: '自动化任务', sidebar: '收起侧边栏', openSidebar: '打开侧边栏', close: '关闭详情',
-    methods: '选择创建方式', manual: '手动创建', title: '自动化任务名称', discard: '放弃',
+  { locale: 'zh-CN', tasks: '定时任务', sidebar: '收起侧边栏', openSidebar: '打开侧边栏', close: '关闭详情',
+    methods: '选择创建方式', manual: '手动创建（默认）', title: '自动化任务名称', discard: '放弃',
     instruction: '自动化任务内容', create: '创建',
     repeat: /^重复 /, frequencies: ['每月', '每周', '仅一次'] },
   { locale: 'fr-FR', tasks: "Tâches d'automatisation", sidebar: 'Réduire la barre latérale', openSidebar: 'Ouvrir la barre latérale', close: 'Fermer les détails',
-    methods: 'Choisir le mode de création', manual: 'Créer manuellement', title: "Nom de la tâche d'automatisation", discard: 'Abandonner',
+    methods: 'Choisir le mode de création', manual: 'Créer manuellement (par défaut)', title: "Nom de la tâche d'automatisation", discard: 'Abandonner',
     instruction: "Instruction de tâche d'automatisation", create: 'Créer',
     repeat: /^Répéter /, frequencies: ['Tous les mois', 'Hebdomadaire', 'Une fois'] },
 ] as const)('keeps both editor modes inside a narrow pane with the sidebar open ($locale)', async (copy) => {

@@ -26,7 +26,20 @@ const transient = [
   'http 504',
 ]
 
-/** Never persist stdout, stderr, notification cards or secrets. Only classify bounded output. */
+/** Only explicit positive evidence enables the change gate. Suppression always wins.
+ * @param text - Bounded JSON stdout.
+ * @returns Whether a script requested analysis.
+ */
+export function changed(text: string): boolean {
+  try {
+    const value = JSON.parse(text) as Record<string, unknown> | null
+    return value?.requires_agent !== false && (value?.changed === true || value?.requires_agent === true)
+  } catch {
+    return false
+  }
+}
+
+/** Never persist stdout or stderr in the script run history. */
 export function classify(exit: number | null, stdout: string, stderr: string, controller: boolean): Result {
   const code = exit === null ? {} : { exitCode: exit }
   let data: Record<string, unknown> = {}
@@ -48,13 +61,13 @@ export function classify(exit: number | null, stdout: string, stderr: string, co
   }
   if (controller && data.ok !== true) return { ...code, status: 'failed' }
   if (data.skipped === true || data.business_outcome === 'skipped') return { ...code, status: 'skipped' }
-  if (data.deduplicated === true || data.quiet === true || data.business_outcome === 'no_op' || data.changed === false)
+  if (data.deduplicated === true || data.quiet === true || data.business_outcome === 'no_op' || data.changed === false || data.requires_agent === false)
     return { ...code, status: 'unchanged' }
   return { ...code, status: 'success' }
 }
 
 export function runner(subprocess: Context['subprocess']): Launch {
-  return async ({ argv, cwd, controller }, signal) => {
+  return async ({ argv, cwd, controller, ai }, signal) => {
     const handle = subprocess.spawn({
       argv,
       cwd,
@@ -72,6 +85,11 @@ export function runner(subprocess: Context['subprocess']): Launch {
     if (!stdout || !stderr) return { status: 'failed' }
     const out = stdout.readFrom(0)
     if (out.lossy) return { status: 'failed' }
-    return classify(exitCode, out.text, stderr.readFrom(0).text, controller)
+    const result = classify(exitCode, out.text, stderr.readFrom(0).text, controller)
+    if (!ai) return result
+    if (ai.when === 'changed' && result.status === 'success' && !changed(out.text)) {
+      return { ...result, status: 'unchanged' }
+    }
+    return { ...result, output: out.text }
   }
 }

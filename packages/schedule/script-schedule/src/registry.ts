@@ -2,15 +2,17 @@ import { createHash } from 'node:crypto'
 import { openSync, constants, fstatSync, readFileSync, closeSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { z } from 'zod'
-import type { ScriptChoice } from './types.ts'
+import { hostname } from 'node:os'
+import type { ScriptChoice, ScriptProgram } from './types.ts'
 
-/** Only trusted local configuration supplies argv. The web client sees the choice only. */
+/** Resolved launch settings for a registered or desktop-authored task. */
 export interface Definition {
   choice: ScriptChoice
   argv: string[]
   cwd: string
   fingerprint: string
   controller: boolean
+  ai?: ScriptProgram['ai']
 }
 const path = z
   .string()
@@ -33,6 +35,27 @@ const custom = z.strictObject({
     .max(32),
   cwd: path,
 })
+export const programSchema = custom.pick({ executable: true, args: true, cwd: true, timeoutSeconds: true }).extend({
+  ai: z.strictObject({
+    when: z.enum(['changed', 'success', 'failure']),
+    prompt: z.string().trim().min(1).max(8000),
+  }).optional(),
+})
+
+/** Bind an inline definition to this desktop and its exact launch and delivery settings.
+ * @param choice - Saved schedule identity and display fields.
+ * @param program - Validated local execution settings.
+ * @returns A definition outside the legacy registration namespace.
+ */
+export function inlineDefinition(choice: ScriptChoice, program: ScriptProgram): Definition {
+  const { executable, args, cwd, timeoutSeconds, ai } = program
+  const argv = [executable, ...args]
+  const fingerprint = createHash('sha256')
+    .update(JSON.stringify([hostname(), cwd, argv, timeoutSeconds, ai?.when, ai?.prompt]))
+    .digest('hex')
+  return { choice: { ...choice, timeoutSeconds }, argv, cwd, controller: false, fingerprint, ai }
+}
+
 const schema = z.strictObject({
   host: z.string().min(1),
   multica: z

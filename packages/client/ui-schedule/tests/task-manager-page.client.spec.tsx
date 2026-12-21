@@ -488,26 +488,28 @@ it('updates original Session navigation as metadata arrives and archive state ch
 })
 
 describe('Task manager catalog', () => {
-  it('starts a new Session from the heading and offers manual creation from its method menu', () => {
+  it('opens manual creation first and starts a session only on explicit menu selection', () => {
     const h = mount({ records: [at] })
     // The heading's compact action and the empty state's named action are the
     // mock's two creation entries; only the heading's shows while a row exists.
     const group = screen.getByRole('group', { name: en['host.create'] })
     fireEvent.click(within(group).getByRole('button', { name: en['new.action'] }))
-    expect(h.props.onNewTask).toHaveBeenCalledOnce()
+    expect(h.props.onNewTask).not.toHaveBeenCalled()
+    const creation = screen.getByRole('complementary', { name: en['host.manualCreate'] })
+    fireEvent.click(within(creation).getByRole('button', { name: en['host.closeCreate'] }))
     expect(screen.queryByRole('button', { name: en['empty.action'] })).toBeNull()
     const method = within(group).getByRole('button', { name: en['host.createMethod'] })
     expect(method.getAttribute('aria-haspopup')).toBe('menu')
     fireEvent.click(method)
     expect(method.getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([en['host.chatCreate'], en['host.manualCreate']])
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([en['host.manualDefault'], en['host.chatCreate']])
     fireEvent.click(screen.getByRole('menuitem', { name: en['host.chatCreate'] }))
-    expect(h.props.onNewTask).toHaveBeenCalledTimes(2)
+    expect(h.props.onNewTask).toHaveBeenCalledOnce()
     expect(screen.queryByRole('dialog')).toBeNull()
     fireEvent.click(method)
-    fireEvent.click(screen.getByRole('menuitem', { name: en['host.manualCreate'] }))
+    fireEvent.click(screen.getByRole('menuitem', { name: en['host.manualDefault'] }))
     const dialog = screen.getByRole('complementary')
-    expect(h.props.onNewTask).toHaveBeenCalledTimes(2)
+    expect(h.props.onNewTask).toHaveBeenCalledOnce()
     fireEvent.click(within(dialog).getByRole('button', { name: en['host.closeCreate'] }))
     expect(screen.queryByRole('complementary')).toBeNull()
     expect(h.props.onCreateTask).not.toHaveBeenCalled()
@@ -563,7 +565,9 @@ describe('Task manager catalog', () => {
     expect(screen.queryByText(gamma)).toBeNull()
     expect(screen.getAllByText('Once')).toHaveLength(2)
     expect(screen.getByText('Every 5 minutes')).toBeDefined()
-    expect(screen.queryByRole('button', { name: /new task|resume|edit|run now|history/i })).toBeNull()
+    const list = within(screen.getByRole('list', { name: en['list.label'] }))
+    expect(list.queryByRole('button', { name: /new task|resume|edit|run now|history/i })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'New task' })).toHaveLength(1)
     expect(screen.queryByRole('complementary')).toBeNull()
     fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' })
     expect(taskNames()).toHaveLength(3)
@@ -2613,7 +2617,7 @@ it('filters scripts independently, shows the actual process outcome and confirms
   expect(scripts).toHaveBeenCalledWith({ action: 'run', id: 'T04' })
 })
 
-it('creates only a registered script with the five-field rule and never submits executable arguments', async () => {
+it('keeps legacy registrations in manual creation without copying command arguments', async () => {
   const choice = { id: 'T04', title: 'Growth', cron: '40 8 * * *', zone: 'Asia/Shanghai', timeoutSeconds: 840 }
   const scripts = vi.fn<NonNullable<TaskManagerPageProps['scripts']>>(async input => ({
     snapshot: {
@@ -2625,8 +2629,8 @@ it('creates only a registered script with the five-field rule and never submits 
   mount({}, en, { scripts })
   fireEvent.click(screen.getByRole('button', { name: en['script.script'] }))
   await act(async () => {})
-  fireEvent.click(screen.getAllByRole('button', { name: en['script.create'] })[0]!)
-  const dialog = within(screen.getByRole('dialog'))
+  fireEvent.click(screen.getAllByRole('button', { name: en['new.action'] })[0]!)
+  const dialog = within(screen.getByRole('complementary'))
   fireEvent.click(dialog.getByText(/Growth/))
   await act(async () => fireEvent.click(dialog.getByRole('button', { name: en['host.create'] })))
   expect(scripts).toHaveBeenCalledWith({
@@ -2746,7 +2750,7 @@ describe('desktop script controls', () => {
       .mockRejectedValueOnce(new Error('connection lost'))
     mount({}, en, { scripts })
     fireEvent.click(screen.getByRole('button', { name: en['script.script'] }))
-    fireEvent.click(screen.getByRole('button', { name: en['script.create'] }))
+    fireEvent.click(screen.getByRole('button', { name: en['new.action'] }))
     await act(async () => {
       window.dispatchEvent(new Event('focus'))
     })
@@ -2764,8 +2768,10 @@ describe('desktop script controls', () => {
     mount({}, en, { scripts: async () => ({ snapshot: draft }) })
     await screen.findByText('Growth')
     fireEvent.click(screen.getByRole('button', { name: en['script.script'] }))
-    fireEvent.click(screen.getByRole('button', { name: en['script.create'] }))
-    expect(screen.getByText(en['script.empty'])).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en['new.action'] }))
+    const editor = within(screen.getByRole('complementary'))
+    expect(editor.getByLabelText(en['script.program'])).toBeTruthy()
+    expect(editor.queryByText('Growth')).toBeNull()
   })
 })
 
@@ -2809,8 +2815,107 @@ it('finds a paused script by status and opens the script chooser from the enable
   fireEvent.click(screen.getByRole('button', { name: en['status.paused'] }))
   expect(screen.getByText(task.title)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: en['status.active'] }))
-  const buttons = screen.getAllByRole('button', { name: en['script.create'] })
-  expect(buttons).toHaveLength(2)
-  fireEvent.click(buttons[1]!)
-  expect(within(screen.getByRole('dialog')).getByText(en['script.empty'])).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en['empty.action'] }))
+  expect(within(screen.getByRole('complementary')).getByLabelText(en['script.program'])).toBeTruthy()
+})
+
+it('offers all three modes in manual creation and saves script settings without a separate AI schedule', async () => {
+  const scripts = vi.fn<NonNullable<TaskManagerPageProps['scripts']>>(async input => ({
+    snapshot: { state: 'ready', choices: [], tasks: input ? [{
+      id: input.id, title: 'Daily audit', cron: '0 9 * * *', zone: 'UTC', timeoutSeconds: 300,
+      enabled: false, next: FIXTURE_NOW + 60000, history: [], program: input.program,
+    }] : [] },
+  }))
+  const onCreateTask = vi.fn()
+  mount({}, en, { scripts, onCreateTask })
+  await act(async () => {})
+  fireEvent.click(screen.getByRole('button', { name: en['host.createMethod'] }))
+  fireEvent.click(screen.getByRole('menuitem', { name: en['host.manualDefault'] }))
+  const panel = within(screen.getByRole('complementary'))
+  const mode = (name: string) => panel.getByRole('button', { name })
+  expect(mode(en['script.ai']).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(mode(en['script.script']))
+  expect(panel.queryByLabelText(en['detail.instruction'])).toBeNull()
+  const change = (label: string, value: string) => fireEvent.change(panel.getByLabelText(label), { target: { value } })
+  change(en['script.name'], 'Daily audit')
+  change(en['script.program'], '/usr/bin/python3')
+  change(en['script.args'], 'temporary')
+  change(en['script.args'], '')
+  change(en['script.args'], '/tmp/my audit.py\n--daily')
+  change(en['script.seconds'], '')
+  change(en['script.seconds'], '300')
+  fireEvent.click(mode(en['script.interval']))
+  fireEvent.click(panel.getByRole('button', { name: new RegExp('^' + en['timing.zone'] + ' ') }))
+  fireEvent.change(screen.getByRole('searchbox', { name: en['timing.zoneSearch'] }), { target: { value: 'Asia/Tokyo' } })
+  fireEvent.click(screen.getAllByRole('menuitem')[0]!)
+  change(en['script.cwd'], '/tmp')
+  fireEvent.click(mode(en['script.hybrid']))
+  expect(mode(en['host.create']).hasAttribute('disabled')).toBe(true)
+  for (const label of [en['script.onFailure'], en['script.onSuccess'], en['script.changed']]) {
+    fireEvent.click(panel.getByRole('button', { name: new RegExp('^' + en['script.when'] + ' ') }))
+    fireEvent.click(screen.getByRole('menuitem', { name: label }))
+  }
+  change(en['detail.instruction'], 'Summarize changes')
+  fireEvent.click(mode(en['script.ai']))
+  expect(panel.queryByLabelText(en['script.program'])).toBeNull()
+  fireEvent.click(mode(en['script.hybrid']))
+  expect(panel.getByLabelText<HTMLTextAreaElement>(en['detail.instruction']).value).toBe('Summarize changes')
+  await act(async () => fireEvent.click(mode(en['host.create'])))
+  expect(scripts).toHaveBeenLastCalledWith(expect.objectContaining({
+    action: 'create', title: 'Daily audit', cron: '*/15 * * * *', zone: 'Asia/Tokyo', program: { executable: '/usr/bin/python3',
+      args: ['/tmp/my audit.py', '--daily'], cwd: '/tmp', timeoutSeconds: 300,
+      ai: { when: 'changed', prompt: 'Summarize changes' } },
+  }))
+  expect(onCreateTask).not.toHaveBeenCalled()
+  expect(screen.getByRole('dialog')).toBeTruthy()
+})
+
+it('reports the three AI delivery results separately and never reopens a deleted script as a new form', async () => {
+  const program = { executable: '/usr/bin/printf', args: ['report'], cwd: '/tmp', timeoutSeconds: 30,
+    ai: { when: 'success' as const, prompt: 'Summarize' } }
+  const history = (['sent', 'skipped', 'failed'] as const).map(delivery => ({
+    id: delivery, delivery, source: 'manual' as const, scheduled: FIXTURE_NOW, attempt: 1,
+    start: FIXTURE_NOW, end: FIXTURE_NOW + 500, status: 'success' as const,
+  }))
+  const task = { id: 'local-test', title: 'Hybrid review', cron: '0 9 * * *', zone: 'UTC', timeoutSeconds: 30,
+    next: FIXTURE_NOW + 60000, enabled: true, program, history }
+  let removed = false
+  mount({}, en, { scripts: async () => ({ snapshot: { state: 'ready', choices: [], tasks: removed ? [] : [task] } }) })
+  fireEvent.click(await screen.findByText(task.title))
+  const dialog = within(screen.getByRole('dialog'))
+  for (const label of [en['script.delivered'], en['script.notSent'], en['script.deliveryFailed']]) {
+    expect(dialog.getByText(new RegExp(label))).toBeTruthy()
+  }
+  removed = true
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  expect(dialog.getByText(en['detail.missing'])).toBeTruthy()
+  expect(dialog.queryByLabelText(en['script.program'])).toBeNull()
+})
+
+it('keeps a legacy script in its original mode when switching manual creation to script + AI', async () => {
+  const choice = { id: 'T04', title: 'Growth', cron: '40 8 * * *', zone: 'Asia/Shanghai', timeoutSeconds: 840 }
+  mount({}, en, { scripts: async () => ({ snapshot: { state: 'ready', choices: [choice], tasks: [] } }) })
+  await act(async () => {})
+  fireEvent.click(screen.getByRole('button', { name: en['script.script'] }))
+  fireEvent.click(screen.getByRole('button', { name: en['new.action'] }))
+  const editor = within(screen.getByRole('complementary'))
+  fireEvent.click(editor.getByText('Growth'))
+  expect(editor.queryByLabelText(en['script.program'])).toBeNull()
+  fireEvent.click(editor.getByRole('button', { name: en['script.hybrid'] }))
+  expect(editor.getByLabelText<HTMLInputElement>(en['script.program']).value).toBe('')
+})
+
+it.each(['all', 'ai', 'script', 'hybrid'] as const)('defaults to manual creation under the %s filter and preserves it on cancel', async (kind) => {
+  const h = mount({ records: [at] }, zh, { scripts: async () => ({ snapshot: { state: 'ready', choices: [], tasks: [] } }) })
+  await act(async () => {})
+  const filter = screen.getByRole('button', { name: zh[`script.${kind}`] })
+  fireEvent.click(filter)
+  fireEvent.click(screen.getByRole('button', { name: '新建任务' }))
+  const form = within(screen.getByRole('complementary', { name: '手动创建' }))
+  const mode = kind === 'all' ? 'ai' : kind
+  expect(form.getByRole('button', { name: zh[`script.${mode}`] }).getAttribute('aria-pressed')).toBe('true')
+  expect(h.props.onNewTask).not.toHaveBeenCalled()
+  fireEvent.click(form.getByRole('button', { name: zh['host.closeCreate'] }))
+  expect(filter.getAttribute('aria-pressed')).toBe('true')
+  expect(h.props.onCreateTask).not.toHaveBeenCalled()
 })

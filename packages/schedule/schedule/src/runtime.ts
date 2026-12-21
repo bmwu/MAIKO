@@ -163,6 +163,31 @@ export class ScheduleRuntime {
     await this.deliverNow(id, text)
   }
 
+  /** Use one reserved conversation per script, opened only after its condition matches.
+   * @param id - Script identity, separate from ordinary scheduled tasks.
+   * @param title - Initial conversation name.
+   * @param cwd - Directory for the new conversation.
+   * @param text - Instruction and observed script output.
+   * @param signal - Cancellation before the inbox write.
+   * @returns Session persistence acknowledgement.
+   */
+  async deliverScript(id: string, title: string, cwd: string, text: string, signal: AbortSignal): Promise<void> {
+    return this.ctx.agents.withoutInitiator(() => this.transact(async () => {
+      signal.throwIfAborted()
+      if (this.stopping) throw new SourceError('Schedule is stopping', 'SOURCE_CLOSED')
+      const sessionId = brandString<SessionIdType>('session-' + id)
+      if (this.archived(sessionId)) throw new SourceError('Archived Session', 'SOURCE_TASK_UNAVAILABLE')
+      const existing = await this.reservedAgent(sessionId)
+      const agent = existing ?? await this.createAgent(sessionId, { cwd })
+      if (!existing) {
+        await this.joinWorkspace(sessionId, cwd)
+        this.ctx.get('sessionTitle')?.rename(agent.session, title)
+      }
+      signal.throwIfAborted()
+      await this.send(agent, text, [])
+    }))
+  }
+
   private async deliverNow(id: ScheduleId, source: string | undefined, signal?: AbortSignal): Promise<
     { readonly task: ScheduleTask; readonly admitted: boolean } | undefined
   > {

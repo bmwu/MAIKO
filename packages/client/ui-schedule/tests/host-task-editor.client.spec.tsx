@@ -83,7 +83,7 @@ function mount(rows: readonly ScheduleCatalogEntry[] = [task], overrides: Partia
 }
 function openManual(): HTMLElement {
   fireEvent.click(screen.getByRole('button', { name: en['host.createMethod'] }))
-  fireEvent.click(screen.getByRole('menuitem', { name: en['host.manualCreate'] }))
+  fireEvent.click(screen.getByRole('menuitem', { name: en['host.manualDefault'] }))
   return screen.getByRole('complementary')
 }
 function openEdit(): HTMLElement {
@@ -642,14 +642,32 @@ describe('Host task editor on the existing manager', () => {
     expect(h.props.onNewTask).not.toHaveBeenCalled()
   })
 
-  it('keeps New on the existing conversation path and exposes manual creation separately', () => {
+  it('opens the manual editor with a reusable conversation target without sending a message', () => {
     const h = mount()
     fireEvent.click(screen.getByRole('button', { name: en['new.action'] }))
-    expect(h.props.onNewTask).toHaveBeenCalledTimes(1)
+    expect(h.props.onNewTask).not.toHaveBeenCalled()
     expect(h.props.onCreateTask).not.toHaveBeenCalled()
-    const modal = openManual()
+    const modal = screen.getByRole('complementary', { name: en['host.manualCreate'] })
     expect(within(modal).getByRole('button', { name: en['host.create'] }).hasAttribute('disabled')).toBe(true)
     expect(within(modal).getByRole('button', { name: new RegExp('^' + en['host.target'] + ' ') }).textContent).toContain(en['host.targetNewOnce'])
+  })
+
+  it('keeps the current form on a repeated click and reveals an AI task created from the script filter', async () => {
+    const h = mount([task], { scripts: async () => ({ snapshot: { state: 'ready', choices: [], tasks: [] } }) })
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: en['script.script'] }))
+    const create = screen.getByRole('button', { name: en['new.action'] })
+    fireEvent.click(create)
+    const form = within(screen.getByRole('complementary'))
+    fireEvent.click(form.getByRole('button', { name: en['script.ai'] }))
+    fireEvent.change(form.getByRole('textbox', { name: en['detail.name'] }), { target: { value: task.title } })
+    fireEvent.change(form.getByRole('textbox', { name: en['detail.instruction'] }), { target: { value: task.prompt } })
+    fireEvent.click(create)
+    expect(form.getByRole('button', { name: en['script.ai'] }).getAttribute('aria-pressed')).toBe('true')
+    await act(async () => { fireEvent.click(form.getByRole('button', { name: en['host.create'] })) })
+    expect(h.props.onCreateTask).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { name: en['script.ai'] }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: task.title }).getAttribute('aria-expanded')).toBe('true')
   })
 
   it('retains a rejected manual draft and creates no conversation or sent instruction', async () => {
@@ -984,7 +1002,7 @@ describe('Host task editor on the existing manager', () => {
   it('closes the creation menu on Escape without opening a form', () => {
     mount([])
     fireEvent.click(screen.getByRole('button', { name: en['host.createMethod'] }))
-    fireEvent.keyDown(screen.getByRole('menuitem', { name: en['host.manualCreate'] }), { key: 'Escape' })
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: en['host.manualDefault'] }), { key: 'Escape' })
     expect(screen.queryByRole('menu')).toBeNull()
     expect(screen.queryByRole('dialog')).toBeNull()
   })

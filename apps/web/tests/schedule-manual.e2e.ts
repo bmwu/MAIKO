@@ -1,4 +1,5 @@
 /** Schedule creation, prompt prefill, and editing through the shipped Web composition. */
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,11 +11,13 @@ import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchCons
 import { revealNavigationDrawer, writeComposerDraft } from './support.ts'
 
 it.each([
-  { locale: 'en', panel: 'Automation tasks', create: 'New', menu: 'Choose a creation method', chat: 'Create in a session',
+  { locale: 'en', panel: 'Automation tasks', create: 'New task',
+    manual: 'Create manually (default)', menu: 'Choose a creation method', chat: 'Create in a session',
     prompt: 'Please create an automation task based on the requirements.' },
-  { locale: 'zh', panel: '自动化任务', create: '新建', menu: '选择创建方式', chat: '在会话中创建',
+  { locale: 'zh', panel: '定时任务', create: '新建任务',
+    manual: '手动创建（默认）', menu: '选择创建方式', chat: '在会话中创建',
     prompt: '请根据需求创建一个自动化任务。' },
-])('prefills an unsent Schedule creation draft in $locale through both conversation entries', async (copy) => {
+])('defaults to the manual editor in $locale and only prefills a draft through the session menu item', async (copy) => {
   const scaffold = await launchWebScaffold({ firstUse: true })
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
   try {
@@ -24,20 +27,19 @@ it.each([
     const tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     const input = page.locator('[data-composer-input][contenteditable="true"]').first()
-    for (const { entry, draft } of [
-      { entry: 'primary', draft: '' },
-      { entry: 'primary', draft: 'Existing unsent draft' },
-      { entry: 'menu', draft: '' },
-      { entry: 'menu', draft: 'Existing unsent draft' },
-    ]) {
+    for (const draft of ['', 'Existing unsent draft']) {
       await writeComposerDraft(page, input, draft)
       await page.getByRole('button', { name: copy.panel, exact: true }).click()
       const manager = page.getByTestId('task-manager-page')
-      if (entry === 'primary') await manager.getByRole('button', { name: copy.create, exact: true }).click()
-      else {
-        await manager.getByRole('button', { name: copy.menu, exact: true }).click()
-        await page.getByRole('menuitem', { name: copy.chat, exact: true }).click()
-      }
+      await manager.getByRole('button', { name: copy.create, exact: true }).click()
+      const editor = manager.getByRole('complementary')
+      await editor.getByRole('button', { name: 'AI', exact: true }).waitFor({ timeout: 8000 })
+      expect(await editor.getByRole('button', { name: 'AI', exact: true }).getAttribute('aria-pressed')).toBe('true')
+      await page.keyboard.press('Escape')
+      await editor.waitFor({ state: 'detached' })
+      await manager.getByRole('button', { name: copy.menu, exact: true }).click()
+      expect(await page.getByRole('menuitem').allTextContents()).toEqual([copy.manual, copy.chat])
+      await page.getByRole('menuitem', { name: copy.chat, exact: true }).click()
       await manager.waitFor({ state: 'detached' })
       await input.getByText(copy.prompt, { exact: true }).waitFor()
       expect(await input.evaluate(element => [...element.children].map(paragraph => paragraph.textContent).join('\n')))
@@ -55,7 +57,7 @@ it.each([
 it.each([
   { locale: 'en', panel: 'Automation tasks', heading: 'Recommended', title: 'Daily brief',
     prompt: 'Create an automation task named "Daily brief": every weekday at 9:00, review the last 24 hours of changes in the current workspace and list what needs my follow-up and what to do first today; when the workspace is a code repository, also cover new commits, pull requests awaiting my review, and failing CI.' },
-  { locale: 'zh', panel: '自动化任务', heading: '推荐', title: '每日简报',
+  { locale: 'zh', panel: '定时任务', heading: '推荐', title: '每日简报',
     prompt: '创建一个名为「每日简报」的自动化任务：每个工作日 9:00 查看当前工作区过去 24 小时的变化，列出需要我跟进的事和今天先做的事；工作区是代码仓库时，也看新提交、待我评审的 PR 和失败的 CI。' },
 ])('prefills a recommended task request from the empty task page in $locale', async (copy) => {
   const scaffold = await launchWebScaffold({ firstUse: true })
@@ -166,7 +168,7 @@ it('opens stored timing fields immediately without selecting another repeat opti
     await page.addInitScript(() => { localStorage.setItem('dsh.locale', 'zh') })
     const tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-    await page.getByRole('button', { name: '自动化任务', exact: true }).click()
+    await page.getByRole('button', { name: '定时任务', exact: true }).click()
     const manager = page.getByTestId('task-manager-page')
     await manager.getByRole('button', { name: '全部', exact: true }).click()
     for (const { task, repeat, field } of tasks) {
@@ -205,7 +207,7 @@ it.each(['2026-03-07T16:00:00.000Z', '2026-03-08T16:00:00.000Z'])(
       }, now)
       const tripwire = watchConsole(page)
       await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-      await page.getByRole('button', { name: '自动化任务', exact: true }).click()
+      await page.getByRole('button', { name: '定时任务', exact: true }).click()
       const manager = page.getByTestId('task-manager-page')
       await manager.getByRole('button', { name: '全部', exact: true }).click()
       await manager.getByRole('button', { name: task.title, exact: true }).click()
@@ -225,7 +227,7 @@ it.each(['2026-03-07T16:00:00.000Z', '2026-03-08T16:00:00.000Z'])(
       expect(updated.rrule).toContain('BYDAY=MO,FR')
 
       await page.reload({ waitUntil: 'load' })
-      await page.getByRole('button', { name: '自动化任务', exact: true }).click()
+      await page.getByRole('button', { name: '定时任务', exact: true }).click()
       await manager.getByRole('button', { name: '全部', exact: true }).click()
       await manager.getByRole('button', { name: task.title, exact: true }).click()
       await detail.getByRole('button', { name: '重复 每周', exact: true }).waitFor()
@@ -251,7 +253,7 @@ it('creates from a paused empty state, selects the task, and saves an inline edi
     await page.addInitScript(() => { localStorage.setItem('dsh.locale', 'zh') })
     const tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-    await page.getByRole('button', { name: '自动化任务', exact: true }).click()
+    await page.getByRole('button', { name: '定时任务', exact: true }).click()
     const manager = page.getByTestId('task-manager-page')
     const createStyles = await manager.getByRole('group', { name: '创建', exact: true }).getByRole('button').evaluateAll(buttons => buttons.map((button) => {
       const style = getComputedStyle(button)
@@ -265,7 +267,7 @@ it('creates from a paused empty state, selects the task, and saves an inline edi
     await manager.getByRole('button', { name: '已暂停', exact: true }).click()
     await manager.getByRole('heading', { name: '没有已暂停的自动化任务', exact: true }).waitFor()
     await manager.getByRole('button', { name: '选择创建方式', exact: true }).click()
-    await page.getByRole('menuitem', { name: '手动创建', exact: true }).waitFor()
+    await page.getByRole('menuitem', { name: '手动创建（默认）', exact: true }).waitFor()
     await page.keyboard.press('Escape')
     await manager.getByRole('button', { name: '新建自动化任务', exact: true }).click()
     const dialog = manager.getByRole('complementary', { name: '手动创建', exact: true })
@@ -357,7 +359,7 @@ it('creates from a paused empty state, selects the task, and saves an inline edi
     expect(await scaffold.ctx.schedule.view({ id: task.id })).toMatchObject({ title: '本地简报草稿', prompt: '来自其他窗口的新指令' })
     expect(await detail.evaluate(element => element === document.activeElement)).toBe(true)
     await manager.getByRole('button', { name: '选择创建方式', exact: true }).click()
-    await page.getByRole('menuitem', { name: '手动创建', exact: true }).click()
+    await page.getByRole('menuitem', { name: '手动创建（默认）', exact: true }).click()
     await dialog.getByRole('textbox', { name: '自动化任务名称', exact: true }).fill('检查最新进展')
     await dialog.getByRole('textbox', { name: '自动化任务内容', exact: true }).fill('汇总最近的更新')
     await dialog.getByRole('button', { name: /^重复 / }).click()
@@ -396,10 +398,10 @@ it('creates and edits Custom Cron through the built UI while retaining its expli
     await page.addInitScript(() => { localStorage.setItem('dsh.locale', 'zh') })
     const tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-    await page.getByRole('button', { name: '自动化任务', exact: true }).click()
+    await page.getByRole('button', { name: '定时任务', exact: true }).click()
     const manager = page.getByTestId('task-manager-page')
     await manager.getByRole('button', { name: '选择创建方式', exact: true }).click()
-    await page.getByRole('menuitem', { name: '手动创建', exact: true }).click()
+    await page.getByRole('menuitem', { name: '手动创建（默认）', exact: true }).click()
     const dialog = manager.getByRole('complementary', { name: '手动创建', exact: true })
     await dialog.getByRole('textbox', { name: '自动化任务名称', exact: true }).fill('Cron deployment check')
     await dialog.getByRole('textbox', { name: '自动化任务内容', exact: true }).fill('Check the deployment status.')
@@ -469,29 +471,87 @@ it('creates a paused registered script and reads back the real child result thro
     }), { mode: 0o600 })
     vi.stubEnv('MAIKO_HOME', home)
     vi.stubEnv('MAIKO_SCRIPT_DESKTOP', '1')
+    const access = randomUUID()
+    vi.stubEnv('MAIKO_SCRIPT_ACCESS_HASH', createHash('sha256').update(access).digest('hex'))
     scaffold = await launchWebScaffold({ firstUse: true })
     browser = await chromium.launch()
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: 'en' })
     page.setDefaultTimeout(10000)
-    await page.addInitScript(() => { localStorage.setItem('dsh.locale', 'en') })
+    await page.addInitScript((key) => {
+      localStorage.setItem('dsh.locale', 'en')
+      Object.assign(globalThis, { dshDesktop: { protocolVersion: 1, scriptAccess: async () => key } })
+    }, access)
     const tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
     const manager = page.getByTestId('task-manager-page')
     await manager.getByRole('button', { name: 'Script', exact: true }).click()
-    await manager.getByRole('button', { name: 'Create script task', exact: true }).first().click()
+    await manager.getByRole('button', { name: 'New task', exact: true }).click()
+    const editor = manager.getByRole('complementary')
+    await editor.getByRole('button', { name: /Local sample/ }).click()
+    await editor.getByRole('button', { name: 'Create', exact: true }).click()
     const dialog = page.getByRole('dialog')
-    await dialog.getByRole('button', { name: /Local sample/ }).click()
-    await dialog.getByRole('button', { name: 'Create', exact: true }).click()
     await dialog.getByRole('button', { name: 'Resume', exact: true }).waitFor()
     const run = dialog.getByRole('button', { name: 'Run now', exact: true })
     await run.click()
-    await dialog.getByText('Run the registered script now?', { exact: false }).waitFor()
+    await dialog.getByText('Run the saved script now?', { exact: false }).waitFor()
     await run.click()
     await dialog.getByText(/No changes ·/).waitFor()
     expect(await scaffold.ctx.schedule.catalog()).toEqual([])
     const events = scaffold.ctx.agents.list().flatMap(agent => agent.session.snapshotEvents())
     expect(events.some(event => event.type === 'turn/start')).toBe(false)
+    expect(tripwire.pageErrors).toEqual([])
+  } finally {
+    try { await browser?.close() } finally {
+      try { await scaffold?.close() } finally {
+        vi.unstubAllEnvs()
+        await rm(home, { recursive: true, force: true })
+      }
+    }
+  }
+})
+
+it('creates Script + AI without a registry and skips AI when a real script reports no change', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'maiko-inline-script-'))
+  let scaffold: Awaited<ReturnType<typeof launchWebScaffold>> | undefined
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
+  try {
+    vi.stubEnv('MAIKO_HOME', home)
+    vi.stubEnv('MAIKO_SCRIPT_DESKTOP', '1')
+    const access = randomUUID()
+    vi.stubEnv('MAIKO_SCRIPT_ACCESS_HASH', createHash('sha256').update(access).digest('hex'))
+    scaffold = await launchWebScaffold({ firstUse: true })
+    browser = await chromium.launch()
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: 'en' })
+    page.setDefaultTimeout(12000)
+    await page.addInitScript((key) => {
+      localStorage.setItem('dsh.locale', 'en')
+      Object.assign(globalThis, { dshDesktop: { protocolVersion: 1, scriptAccess: async () => key } })
+    }, access)
+    const tripwire = watchConsole(page)
+    await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
+    const manager = page.getByTestId('task-manager-page')
+    await manager.getByRole('button', { name: 'Choose a creation method' }).click()
+    await page.getByRole('menuitem', { name: 'Create manually (default)' }).click()
+    const editor = manager.getByRole('complementary')
+    await editor.getByRole('button', { name: 'Script + AI' }).click()
+    await editor.getByLabel('Task name').fill('Local review')
+    await editor.getByLabel('Executable or script path').fill(process.execPath)
+    await editor.getByLabel('Arguments · one per line').fill('-e\nconsole.log(JSON.stringify({changed:false}))')
+    await editor.getByLabel('Working directory').fill(home)
+    await editor.locator('textarea').last().fill('Summarize the changes')
+    await editor.getByRole('button', { name: 'Create', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'Resume', exact: true }).waitFor()
+    const run = dialog.getByRole('button', { name: 'Run now', exact: true })
+    await run.click()
+    await dialog.getByText('Run the saved script now?', { exact: false }).waitFor()
+    await run.click()
+    await dialog.getByText(/No changes · AI skipped/).waitFor()
+    expect(await scaffold.ctx.schedule.catalog()).toEqual([])
+    expect(scaffold.ctx.agents.list().flatMap(agent => agent.session.snapshotEvents())
+      .filter(event => event.type === 'turn/start')).toEqual([])
     expect(tripwire.pageErrors).toEqual([])
   } finally {
     try { await browser?.close() } finally {

@@ -34,6 +34,7 @@ function createProductApi(): DshDesktopProductApi {
         // Main-process shutdown also releases every prepared file.
       }) },
     },
+    scriptAccess: () => ipcRenderer.invoke(DESKTOP_IPC.scriptAccess) as Promise<string>,
     deviceInfo: () => ipcRenderer.invoke(DESKTOP_IPC.deviceInfo) as Promise<string>,
     keyboard: {
       closeWindow: revision => ipcRenderer.invoke(DESKTOP_IPC.shortcutsCloseWindow, revision) as Promise<void>,

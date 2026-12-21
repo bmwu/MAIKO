@@ -959,7 +959,7 @@ it('routes script reads and actions through the dedicated Remote and contains tr
   try {
     expect(await face.scripts!()).toEqual({ snapshot })
     expect(await face.scripts!({ id: 'T04', action: 'pause' })).toEqual({ snapshot })
-    expect(manage).toHaveBeenCalledWith({ id: 'T04', action: 'pause' })
+    expect(manage).toHaveBeenCalledWith({ id: 'T04', action: 'pause' }, '')
     expect((await face.scripts!()).error).toBe('unavailable')
     expect((await face.scripts!({ id: 'T04', action: 'resume' })).error).toBe('unavailable')
   } finally { await close() }

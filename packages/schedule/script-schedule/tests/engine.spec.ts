@@ -50,7 +50,7 @@ it('creates paused, ignores unknown ids and rejects invalid edits without changi
 it('persists admission before spawn and refuses a second manual launch while the first is active', async () => {
   const launch = vi.fn<Launch>(async (_, signal) => {
     expect(task().history[0]?.status).toBe('running')
-    return new Promise(resolve => signal.addEventListener('abort', () => resolve({ status: 'failed' })))
+    return new Promise((resolve) => { signal.addEventListener('abort', () => { resolve({ status: 'failed' }) }) })
   })
   await setup(launch)
   const both = await Promise.all([runNow(), runNow()])
@@ -62,7 +62,7 @@ it('persists admission before spawn and refuses a second manual launch while the
 })
 it('aborts on the registered timeout and does not automatically duplicate uncertain side effects', async () => {
   await setup(
-    async (_, signal) => new Promise(resolve => signal.addEventListener('abort', () => resolve({ status: 'failed' }))),
+    async (_, signal) => new Promise((resolve) => { signal.addEventListener('abort', () => { resolve({ status: 'failed' }) }) }),
   )
   await enable()
   await tick(841000)
@@ -221,7 +221,7 @@ it('bounds manual history even when an executable disappeared', async () => {
 })
 it('shutdown aborts a live child, waits for its completion and pauses the affected task', async () => {
   await setup(
-    async (_, signal) => new Promise(resolve => signal.addEventListener('abort', () => resolve({ status: 'failed' }))),
+    async (_, signal) => new Promise((resolve) => { signal.addEventListener('abort', () => { resolve({ status: 'failed' }) }) }),
   )
   await enable()
   await runNow()
@@ -265,7 +265,7 @@ it('treats duplicate reports as unchanged and retries only exact transient HTTP 
 
 it('rejects an unexpected operation even when invoked outside the typed gateway', async () => {
   await setup(async () => ({ status: 'success' }))
-  const request = JSON.parse('{"id":"T04","action":"shell"}')
+  const request = JSON.parse('{"id":"T04","action":"shell"}') as Parameters<ScriptEngine['command']>[0]
   expect((await engine.command(request)).error).toBe('invalid')
 })
 it('does not start a child if shutdown begins during the durable admission', async () => {
@@ -307,4 +307,45 @@ it('advances beyond a missed tick after a long run, pausing when the next date i
   done.resolve({ status: 'success' })
   await tick(0)
   expect(task().enabled).toBe(false)
+})
+
+it('holds AI until the retry budget is exhausted and records delivery failure without repeating the script', async () => {
+  const launch = vi.fn<Launch>().mockResolvedValue({ status: 'transient', exitCode: 75 })
+  const deliver = vi.fn().mockRejectedValue(new Error('no session'))
+  engine = new ScriptEngine(table, choices, launch, deliver)
+  await engine.start()
+  const program = { executable: '/bin/check', cwd: '/tmp', args: [], timeoutSeconds: 10,
+    ai: { when: 'failure' as const, prompt: 'Diagnose the failure' } }
+  const local = 'local-12345678-1234-4321-8321-123456789012'
+  const request = { id: local, action: 'create' as const, title: 'Check', cron: '40 8 * * *', zone: 'Asia/Shanghai', program }
+  expect((await engine.command({ ...request, id })).error).toBe('invalid')
+  expect((await engine.command(request)).error).toBeUndefined()
+  const reserved = items.get(local)?.reservation
+  await engine.command({ id: local, action: 'resume' })
+  expect(items.get(local)?.reservation).toBe(reserved)
+  await tick(1000)
+  await tick(60000)
+  await tick(300000)
+  expect(deliver).not.toHaveBeenCalled()
+  await tick(900000)
+  expect(launch).toHaveBeenCalledTimes(4)
+  expect(deliver).toHaveBeenCalledTimes(1)
+  expect(items.get(local)?.history[0]).toMatchObject({ status: 'transient', delivery: 'failed' })
+  expect(items.get(local)?.retry).toBeUndefined()
+  await engine.command({ id: local, action: 'edit', program: { ...program, cwd: '/different' } })
+  expect(items.get(local)?.reservation).not.toBe(reserved)
+  expect(items.get(local)?.enabled).toBe(false)
+})
+
+it('records unavailable AI delivery separately from the successful script and does not repeat it', async () => {
+  const launch = vi.fn<Launch>().mockResolvedValue({ status: 'success' })
+  await setup(launch)
+  const local = 'local-12345678-1234-4321-8321-123456789013'
+  await engine.command({ id: local, action: 'create', title: 'Check', cron: '0 9 * * *', zone: 'UTC',
+    program: { executable: '/bin/check', cwd: '/tmp', args: [], timeoutSeconds: 10,
+      ai: { when: 'success', prompt: 'Summarize' } } })
+  await engine.command({ id: local, action: 'run' })
+  await tick(5000)
+  expect(launch).toHaveBeenCalledTimes(1)
+  expect(items.get(local)?.history[0]).toMatchObject({ status: 'success', delivery: 'failed' })
 })

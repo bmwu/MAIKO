@@ -1,7 +1,9 @@
+import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, IconClockOutlineRegular, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
+  ScriptProgram,
   ScriptChoice,
   ScriptCommand,
   ScriptResponse,
@@ -9,6 +11,7 @@ import type {
   ScriptSnapshot,
   ScriptTask,
 } from '@deepseek-ai/dsh-script-schedule/types'
+import { RuleSelectRow, RuleZoneRow } from './RuleSelectRow.tsx'
 import css from './TaskManagerPage.module.css'
 
 type Translate = PropsLocale<'schedule.manager'>['t']
@@ -66,7 +69,7 @@ export function useScriptTasks(api: ScriptApi | undefined) {
       },
       Math.min(delay, 2147483647),
     )
-    return () => clearTimeout(timer)
+    return () => { clearTimeout(timer) }
   }, [result, request])
   return { result, busy, request }
 }
@@ -78,8 +81,9 @@ function time(epoch: number): string {
 function outcome(run: ScriptRun, t: Translate): string {
   return [
     t(`script.${run.status}`),
+    run.delivery && t(run.delivery === 'sent' ? 'script.delivered' : run.delivery === 'failed' ? 'script.deliveryFailed' : 'script.notSent'),
     run.end !== undefined && ((run.end - run.start) / 1000).toFixed(1) + ' s',
-    run.exitCode !== undefined && run.exitCode !== 0 && t('script.exit') + ' ' + run.exitCode,
+    run.exitCode !== undefined && run.exitCode !== 0 && t('script.exit') + ' ' + String(run.exitCode),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -93,7 +97,7 @@ export function ScriptRow({ task, t, open }: { task: ScriptTask; t: Translate; o
         <span className={css.rowContent}>
           <span className={css.rowTitle}>{task.title}</span>
           <span className={css.rowSummary}>
-            <span className={css.metadata}>{t('script.script')}</span>
+            <span className={css.metadata}>{t(task.program?.ai ? 'script.hybrid' : 'script.script')}</span>
             <span className={css.metadata}>
               {task.cron} · {task.zone}
             </span>
@@ -119,155 +123,211 @@ export function ScriptNotice({ snapshot, t }: { snapshot: ScriptSnapshot | undef
   )
 }
 
-export function ScriptDialog({
-  catalog,
-  t,
-  selected,
-  close,
-  created,
-}: {
+const conditions = ['changed', 'success', 'failure'] as const
+type Condition = typeof conditions[number]
+const conditionKey = (when: Condition) =>
+  when === 'changed' ? 'script.changed' : when === 'success' ? 'script.onSuccess' : 'script.onFailure'
+const presets = [['script.daily', '0 9 * * *'], ['script.weekdays', '0 9 * * 1-5'], ['script.interval', '*/15 * * * *']] as const
+
+interface FormProps {
   catalog: Catalog
   t: Translate
-  selected: string
   close: () => void
-  created: (id: string) => void
+}
+
+/** Inspect or update the saved task. Creation always lives in the manual editor. */
+export function ScriptDialog({ catalog, t, selected, close }: FormProps & { selected: string }) {
+  const task = catalog.result?.snapshot.tasks.find(item => item.id === selected)
+  return <Modal open className={css.confirmDialog as string} contentClassName={css.confirmContent as string}
+    title={task?.title ?? t('detail.label')} closeLabel={t('clear.close')} onClose={close}>
+    {task ? <ScriptForm catalog={catalog} t={t} task={task} hybrid={!!task.program?.ai} close={close} />
+      : <p role="status">{t('detail.missing')}</p>}
+  </Modal>
+}
+
+/** The same program, timing and conditional AI settings are editable after creation. */
+export function ScriptForm({ catalog, t, task, hybrid, close, created, inactive }: FormProps & {
+  task?: ScriptTask
+  hybrid: boolean
+  inactive?: boolean
+  created?: (id: string) => void
 }) {
   const snapshot = catalog.result?.snapshot
-  const task = snapshot?.tasks.find(item => item.id === selected)
-  const [draft, setDraft] = useState<ScriptChoice | undefined>(task)
+  const [custom] = useState<ScriptChoice>(() => ({
+    id: 'local-' + randomUUID(), title: '', cron: '0 9 * * *',
+    zone: Intl.DateTimeFormat().resolvedOptions().timeZone, timeoutSeconds: 300,
+  }))
+  const [choice, setDraft] = useState<ScriptChoice>(task ?? custom)
+  const draft = hybrid && !task && choice.id !== custom.id ? custom : choice
+  const inline = task ? !!task.program : draft.id === custom.id
+  const [program, setProgram] = useState<ScriptProgram>(() => {
+    const { executable, args, cwd, timeoutSeconds } = task?.program ?? {
+      executable: '', args: [], cwd: '', timeoutSeconds: custom.timeoutSeconds,
+    }
+    return { executable, args, cwd, timeoutSeconds }
+  })
+  const [when, setWhen] = useState<Condition>(task?.program?.ai?.when ?? 'changed')
+  const [prompt, setPrompt] = useState(task?.program?.ai?.prompt ?? '')
+  const settings = hybrid ? { ...program, ai: { when, prompt } } : program
+  const dirty = task && (task.title !== draft.title || task.cron !== draft.cron || task.zone !== draft.zone ||
+    (inline && (program.executable !== task.program?.executable || program.cwd !== task.program.cwd ||
+      program.timeoutSeconds !== task.program.timeoutSeconds || program.args.join('\n') !== task.program.args.join('\n') ||
+      (hybrid && (prompt !== task.program.ai?.prompt || when !== task.program.ai.when)))))
+  const valid = !!draft.title.trim() && !!draft.zone.trim() && !!draft.cron.trim() &&
+    (!inline || (program.executable.startsWith('/') && program.cwd.startsWith('/') &&
+      Number.isInteger(program.timeoutSeconds) && program.timeoutSeconds > 0 && program.timeoutSeconds <= 3600 &&
+      (!hybrid || !!prompt.trim())))
   const [confirm, setConfirm] = useState<'run' | 'delete'>()
   const [error, setError] = useState(false)
-  const available = snapshot?.choices.filter(choice => !snapshot.tasks.some(row => row.id === choice.id)) ?? []
+  const available = snapshot?.choices.filter(item => !snapshot.tasks.some(row => row.id === item.id)) ?? []
   const running = task?.history[0]?.status === 'running'
   const pending = task?.retry !== undefined
-  const send = async (choice: ScriptChoice, action: ScriptCommand['action']) => {
-    const { id, title, cron, zone } = choice
-    const ok = await catalog.request(
-      action === 'create' || action === 'edit' ? { id, action, title, cron, zone } : { id, action },
-    )
+  const send = async (value: ScriptChoice, action: ScriptCommand['action']) => {
+    const { id, title, cron, zone } = value
+    const ok = await catalog.request(action === 'create' || action === 'edit'
+      ? { id, action, title, cron, zone, ...(inline ? { program: settings } : {}) } : { id, action })
     setConfirm(undefined)
-    if (!ok) {
-      setError(true)
-      return
-    }
-    setError(false)
-    if (action === 'create') created(id)
+    setError(!ok)
+    if (!ok) return
+    if (action === 'create') created?.(id)
     if (action === 'delete' || action === 'edit') close()
   }
-  const disabled = catalog.busy || running || pending
+  const disabled = catalog.busy || running || pending || !!confirm
+  // Preserve the script draft when the user temporarily switches to the AI editor.
+  if (inactive) return null
+  if (snapshot?.state !== 'ready') return <ScriptNotice snapshot={snapshot} t={t} />
   return (
-    <Modal
-      open
-      className={css.confirmDialog as string}
-      contentClassName={css.confirmContent as string}
-      title={task?.title ?? t('script.create')}
-      closeLabel={t('clear.close')}
-      onClose={close}
-    >
-      <div className={css.scriptForm}>
-        <ScriptNotice snapshot={snapshot} t={t} />
-        {snapshot?.state === 'ready' && !draft && (
-          <>
-            <span>{t(available.length ? 'script.choose' : 'script.empty')}</span>
-            {available.map(choice => (
-              <Button key={choice.id} variant="outline" onClick={() => setDraft(choice)}>
-                {choice.title} · {choice.cron}
+    <div className={css.scriptForm}>
+      {!task && !hybrid && available.length > 0 && <div className={css.scriptPresets}>
+        {[custom, ...available].map(item => <Button key={item.id} variant={draft.id === item.id ? 'primary' : 'outline'}
+          size="sm" disabled={disabled} onClick={() => { setDraft(item) }}>{item.title || t('script.custom')}</Button>)}
+      </div>}
+
+      <span className={css.rowSummary}>
+        {!inline && <>{draft.id} · {t('script.limit')} {draft.timeoutSeconds} s · </>}
+        {task ? t(task.enabled ? 'status.active' : 'status.paused') : t('script.safe')}
+      </span>
+      <label>
+        {t('script.name')}
+        <Input
+          value={draft.title}
+          disabled={disabled}
+          onChange={(e) => { setDraft({ ...draft, title: e.target.value }) }}
+        />
+      </label>
+      {inline && <>
+        <label>{t('script.program')}
+          <Input value={program.executable} disabled={disabled} placeholder="/usr/bin/python3"
+            onChange={(e) => { setProgram({ ...program, executable: e.target.value }) }} />
+        </label>
+        <label>{t('script.args')}
+          <textarea className={css.scriptArgs} rows={3} value={program.args.join('\n')} disabled={disabled}
+            placeholder={'/path/to/report.py\n--daily'} onChange={(e) => { setProgram({ ...program,
+              args: e.target.value === '' ? [] : e.target.value.split('\n') }) }} />
+        </label>
+        <span className={css.rowSummary}>{t('script.argHint')}</span>
+        <label>{t('script.cwd')}
+          <Input value={program.cwd} disabled={disabled} placeholder="/path/to/workspace"
+            onChange={(e) => { setProgram({ ...program, cwd: e.target.value }) }} />
+        </label>
+        <label>{t('script.seconds')}
+          <Input type="number" min={1} max={3600} disabled={disabled} value={program.timeoutSeconds || ''}
+            onChange={(e) => { setProgram({ ...program, timeoutSeconds: Number(e.target.value) }) }} />
+        </label>
+        {hybrid && <>
+          <RuleSelectRow label={t('script.when')} value={when} current={t(conditionKey(when))} disabled={disabled}
+            items={conditions.map(id => ({ id, label: t(conditionKey(id)) }))}
+            onChange={(value) => { setWhen(value as Condition) }} />
+          {when === 'changed' && <span className={css.rowSummary}>{t('script.changeHint')}</span>}
+          <label>{t('detail.instruction')}
+            <textarea className={css.instruction} value={prompt} maxLength={8000} disabled={disabled}
+              placeholder={t('detail.instructionPlaceholder')} onChange={(e) => { setPrompt(e.target.value) }} />
+          </label>
+          <span className={css.rowSummary}>{t('script.dataHint')}</span>
+        </>}
+        <div className={css.scriptPresets} role="group" aria-label={t('script.presets')}>
+          {presets.map(([label, cron]) => <Button size="sm" key={label} variant="outline"
+            disabled={disabled} onClick={() => { setDraft({ ...draft, cron }) }}>{t(label)}</Button>)}
+        </div>
+      </>}
+      <label>
+        {t('script.cron')}
+        <Input
+          value={draft.cron}
+          disabled={disabled}
+          onChange={(e) => { setDraft({ ...draft, cron: e.target.value }) }}
+        />
+      </label>
+      {inline ? <RuleZoneRow value={draft.zone} disabled={disabled} t={t}
+        onChange={(zone) => { setDraft({ ...draft, zone }) }} /> : <label>
+        {t('script.zone')}
+        <Input
+          value={draft.zone}
+          disabled={disabled}
+          onChange={(e) => { setDraft({ ...draft, zone: e.target.value }) }}
+        />
+      </label>}
+      {task && dirty && <span className={css.rowSummary}>{t('script.edited')}</span>}
+      {error && <div role="alert">{t(`script.${catalog.result?.error ?? 'invalid'}`)}</div>}
+      {confirm ? (
+        <>
+          <strong>{t(confirm === 'run' ? 'script.real' : 'script.confirm')}</strong>
+          <div className={css.confirmActions}>
+            <Button onClick={() => { setConfirm(undefined) }}>{t('rule.cancel')}</Button>
+            <Button variant="primary" disabled={catalog.busy} onClick={() => void send(draft, confirm)}>
+              {t(confirm === 'run' ? 'host.run' : 'delete.confirm')}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <div className={css.confirmActions}>
+          {task && (
+            <>
+              <Button
+                disabled={catalog.busy || running}
+                className={css.deleteButton}
+                onClick={() => { setConfirm('delete') }}
+              >
+                {t('delete.action')}
               </Button>
-            ))}
-          </>
-        )}
-        {draft && (
-          <>
-            <span className={css.rowSummary}>
-              {draft.id} · {t('script.limit')} {draft.timeoutSeconds} s ·{' '}
-              {task ? t(task.enabled ? 'status.active' : 'status.paused') : t('script.safe')}
-            </span>
-            <label>
-              {t('script.name')}
-              <Input
-                value={draft.title}
-                disabled={disabled}
-                onChange={e => setDraft({ ...draft, title: e.target.value })}
-              />
-            </label>
-            <label>
-              {t('script.cron')}
-              <Input
-                value={draft.cron}
-                disabled={disabled}
-                onChange={e => setDraft({ ...draft, cron: e.target.value })}
-              />
-            </label>
-            <label>
-              {t('script.zone')}
-              <Input
-                value={draft.zone}
-                disabled={disabled}
-                onChange={e => setDraft({ ...draft, zone: e.target.value })}
-              />
-            </label>
-            {error && <div role="alert">{t(`script.${catalog.result?.error ?? 'invalid'}`)}</div>}
-            {confirm ? (
-              <>
-                <strong>{t(confirm === 'run' ? 'script.real' : 'script.confirm')}</strong>
-                <div className={css.confirmActions}>
-                  <Button onClick={() => setConfirm(undefined)}>{t('rule.cancel')}</Button>
-                  <Button variant="primary" disabled={catalog.busy} onClick={() => void send(draft, confirm)}>
-                    {t(confirm === 'run' ? 'host.run' : 'delete.confirm')}
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <div className={css.confirmActions}>
-                {task && (
-                  <>
-                    <Button
-                      disabled={catalog.busy || running}
-                      className={css.deleteButton}
-                      onClick={() => setConfirm('delete')}
-                    >
-                      {t('delete.action')}
-                    </Button>
-                    <Button
-                      disabled={catalog.busy || running}
-                      onClick={() => void send(draft, task.enabled ? 'pause' : 'resume')}
-                    >
-                      {t(task.enabled ? 'host.pause' : 'host.resume')}
-                    </Button>
-                    {running ? (
-                      <Button disabled={catalog.busy} onClick={() => void send(draft, 'cancel')}>
-                        {t('script.cancel')}
-                      </Button>
-                    ) : (
-                      <Button variant="outline" disabled={disabled} onClick={() => setConfirm('run')}>
-                        {t('host.run')}
-                      </Button>
-                    )}
-                  </>
-                )}
-                <Button disabled={disabled} variant="primary" onClick={() => void send(draft, task ? 'edit' : 'create')}>
-                  {t(task ? 'rule.save' : 'host.create')}
+              <Button
+                disabled={catalog.busy || running || (!task.enabled && dirty)}
+                onClick={() => void send(draft, task.enabled ? 'pause' : 'resume')}
+              >
+                {t(task.enabled ? 'host.pause' : 'host.resume')}
+              </Button>
+              {running ? (
+                <Button disabled={catalog.busy} onClick={() => void send(draft, 'cancel')}>
+                  {t('script.cancel')}
                 </Button>
+              ) : (
+                <Button variant="outline" disabled={disabled || dirty} onClick={() => { setConfirm('run') }}>
+                  {t('host.run')}
+                </Button>
+              )}
+            </>
+          )}
+          {!task && <Button disabled={catalog.busy} onClick={close}>{t('rule.cancel')}</Button>}
+          <Button disabled={disabled || !valid} variant="primary"  onClick={() => void send(draft, task ? 'edit' : 'create')}>
+            {t(task ? 'rule.save' : 'host.create')}
+          </Button>
+        </div>
+      )}
+      {task && (
+        <>
+          <strong>{t('script.history')}</strong>
+          {!task.history.length && <span>{t('script.never')}</span>}
+          {task.history.map(run => (
+            <div key={run.id}>
+              {outcome(run, t)}
+              <div className={css.rowSummary}>
+                {time(run.start)} · {t(run.source === 'retry' ? 'script.retryRun' : `script.${run.source}`)} ·{' '}
+                {t('script.attempt')} {run.attempt}
               </div>
-            )}
-            {task && (
-              <>
-                <strong>{t('script.history')}</strong>
-                {!task.history.length && <span>{t('script.never')}</span>}
-                {task.history.map(run => (
-                  <div key={run.id}>
-                    {outcome(run, t)}
-                    <div className={css.rowSummary}>
-                      {time(run.start)} · {t(run.source === 'retry' ? 'script.retryRun' : `script.${run.source}`)} ·{' '}
-                      {t('script.attempt')} {run.attempt}
-                    </div>
-                  </div>
-                ))}
-              </>
-            )}
-          </>
-        )}
-      </div>
-    </Modal>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
   )
 }

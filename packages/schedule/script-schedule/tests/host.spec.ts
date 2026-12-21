@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto'
 import { ScriptEngine } from '../src/engine.ts'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, chmodSync, existsSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
@@ -46,13 +47,14 @@ function configure(executable: string, args: string[], timeoutSeconds = 10, host
   )
 }
 
-async function open() {
+async function open(submitScript?: () => Promise<void>) {
   const ctx = new Context()
   await ctx.plugin(Storage)
   const backend = new JsonStorageBackend(home)
   ctx.storage.backend.register('json', backend)
   ctx.provide('storageDomain', new DomainFacility(ctx, { backend: 'json' }))
   await ctx.plugin(LocalSubprocessRuntime)
+  if (submitScript) ctx.provide('schedule', { submitScript } as never)
   const service = new ScriptSchedule(ctx)
   hosts.push(async () => {
     await ctx.fiber.dispose()
@@ -146,11 +148,12 @@ it.skipIf(!fixtureRoot)(
 )
 
 it('keeps the desktop available without a registry or when the file cannot be validated', async () => {
-  expect((await (await open()).list()).state).toBe('unconfigured')
+  expect((await (await open()).list()).state).toBe('ready')
+  await hosts.pop()!()
   writeFileSync(join(home, 'script-schedule.json'), '{', { mode: 0o600 })
   expect((await (await open()).list()).state).toBe('invalid')
   writeFileSync(join(home, 'script-schedule.json'), JSON.stringify({ host: hostname() }))
-  expect((await (await open()).list()).state).toBe('unconfigured')
+  expect((await (await open()).list()).state).toBe('ready')
   configure(process.execPath, ['-v'], 5, 'another-host')
   expect((await (await open()).list()).state).toBe('otherHost')
 })
@@ -199,14 +202,14 @@ it('supplies the controller flag and fails closed when a registered operation re
   await service.manage({ id: 'T04', action: 'create' })
   await service.manage({ id: 'T04', action: 'run' })
   await vi.waitFor(
-    async () => expect((await service.list()).tasks[0]?.history[0]).toMatchObject({ status: 'failed', exitCode: 0 }),
+    async () => { expect((await service.list()).tasks[0]?.history[0]).toMatchObject({ status: 'failed', exitCode: 0 }) },
     { timeout: 6000 },
   )
 })
 
 it('reports failure if the subprocess provider cannot return its requested output streams', async () => {
   configure(process.execPath, ['-v'])
-  const original = LocalSubprocessRuntime.prototype.spawn
+  const original = Object.getOwnPropertyDescriptor(LocalSubprocessRuntime.prototype, 'spawn')?.value as LocalSubprocessRuntime['spawn']
   const stub = vi.spyOn(LocalSubprocessRuntime.prototype, 'spawn').mockImplementationOnce(function (
     this: LocalSubprocessRuntime,
     spec,
@@ -218,4 +221,84 @@ it('reports failure if the subprocess provider cannot return its requested outpu
   } finally {
     stub.mockRestore()
   }
+})
+
+it('creates and edits a local script without a registry, persists through restart, and never evaluates args as shell', async () => {
+  const service = await open()
+  const id = 'local-' + randomUUID()
+  const program = { executable: '/usr/bin/printf', cwd: home, args: ['%s', '$(touch unsafe)'], timeoutSeconds: 10 }
+  const create = { id, action: 'create' as const, program, title: 'Report', cron: '0 9 * * *', zone: 'UTC' }
+  expect((await service.manage({ ...create, program: { ...program, executable: 'printf' } })).error).toBe('invalid')
+  expect((await service.manage({ ...create, program: { ...program, cwd: '.' } })).error).toBe('invalid')
+  expect((await service.manage({ ...create, program: { ...program, timeoutSeconds: 0 } })).error).toBe('invalid')
+  expect((await service.manage(create)).snapshot.tasks[0]).toMatchObject({ enabled: false, program })
+  expect((await service.manage({ id, action: 'resume' })).snapshot.tasks[0]?.enabled).toBe(true)
+  await hosts.pop()!()
+  const reopened = await open()
+  expect((await reopened.list()).tasks[0]).toMatchObject({ enabled: true, program })
+  expect((await reopened.manage({ id, action: 'run' })).error).toBeUndefined()
+  await vi.waitFor(async () => { expect((await reopened.list()).tasks[0]?.history[0]?.status).toBe('success') })
+  expect(existsSync(join(home, 'unsafe'))).toBe(false)
+  const edit = { ...program, args: ['next'] }
+  expect((await reopened.manage({ id, action: 'edit', program: edit })).snapshot.tasks[0])
+    .toMatchObject({ enabled: false, program: edit })
+  expect((await reopened.manage({ id, action: 'delete' })).snapshot.tasks).toEqual([])
+})
+
+it.each([
+  ['changed', '{"changed":true,"note":"sample"}', 0, 'sent'],
+  ['changed', '{"requires_agent":true}', 0, 'sent'],
+  ['changed', '{"changed":false}', 0, 'skipped'],
+  ['changed', '{"changed":true,"quiet":true}', 0, 'skipped'],
+  ['changed', 'plain text', 0, 'skipped'],
+  ['changed', '{"changed":true}', 1, 'skipped'],
+  ['success', 'plain text', 0, 'sent'],
+  ['success', '{"business_outcome":"no_op"}', 0, 'skipped'],
+  ['failure', '{"ok":false}', 0, 'sent'],
+  ['failure', 'failed', 1, 'sent'],
+  ['failure', 'ok', 0, 'skipped'],
+] as const)('hybrid gate %s, stdout %s, exit %i records AI as %s without saving process output', async (when, stdout, code, delivery) => {
+  const submitScript = vi.fn().mockResolvedValue(undefined)
+  const service = await open(submitScript)
+  const id = 'local-' + randomUUID()
+  const program = { executable: process.execPath, cwd: home, timeoutSeconds: 10, ai: { when, prompt: 'Review' },
+    args: ['-e', 'console.error("stderr-only"); console.log(process.argv[1]); process.exitCode=Number(process.argv[2])', stdout, String(code)] }
+  expect((await service.manage({ id, action: 'create', title: 'Check', program, cron: '0 9 * * *', zone: 'UTC' })).error)
+    .toBeUndefined()
+  await service.manage({ id, action: 'run' })
+  await vi.waitFor(async () => { expect((await service.list()).tasks[0]?.history[0]?.delivery).toBe(delivery) })
+  expect(submitScript).toHaveBeenCalledTimes(delivery === 'sent' ? 1 : 0)
+  if (delivery === 'sent') {
+    const text = submitScript.mock.calls[0]![3] as string
+    expect(text).toContain('Review')
+    expect(text).not.toContain('stderr-only')
+    expect(JSON.parse(text.split('source_input_json: ')[1]!)).toMatchObject({ stdout: stdout + '\n' })
+  }
+  expect((await service.list()).tasks[0]?.history[0]).not.toHaveProperty('output')
+})
+
+it('denies paired clients both the saved arguments and command execution without this desktop launch capability', async () => {
+  const access = randomUUID()
+  vi.stubEnv('MAIKO_SCRIPT_ACCESS_HASH', createHash('sha256').update(access).digest('hex'))
+  const service = await open()
+  const id = 'local-' + randomUUID()
+  const program = { executable: '/usr/bin/printf', cwd: home, args: ['private'], timeoutSeconds: 10 }
+  const request = { id, action: 'create' as const, program, title: 'Audit', cron: '0 9 * * *', zone: 'UTC' }
+  expect((await service.manage(request, 'invalid')).error).toBe('unavailable')
+  expect((await service.manage(request, access)).snapshot.tasks).toHaveLength(1)
+  expect(await service.list()).toEqual({ state: 'otherHost', choices: [], tasks: [] })
+  expect((await service.manage({ id, action: 'run' }, 'invalid')).error).toBe('unavailable')
+  expect((await service.list(access)).tasks[0]?.history).toEqual([])
+})
+
+it('reports missing Schedule service when a successful script has an AI instruction', async () => {
+  const service = await open()
+  const id = 'local-' + randomUUID()
+  const program = { executable: process.execPath, args: ['-v'], cwd: home, timeoutSeconds: 10,
+    ai: { when: 'success' as const, prompt: 'Summarize' } }
+  await service.manage({ id, action: 'create', title: 'Check', program, cron: '0 9 * * *', zone: 'UTC' })
+  await service.manage({ id, action: 'run' })
+  await vi.waitFor(async () => {
+    expect((await service.list()).tasks[0]?.history[0]).toMatchObject({ status: 'success', delivery: 'failed' })
+  })
 })

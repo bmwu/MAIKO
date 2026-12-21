@@ -3,6 +3,7 @@
  * occurrence, the minimum interval between deliveries of one task, archived target Sessions, and the Workspace and title
  * of each Session that a delivery creates.
  */
+import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -638,4 +639,18 @@ it('delivers when the Workspace join and the naming of a created Session fail', 
     ['schedule: Session reserved did not join the Workspace at /missing: Error: ENOENT: /missing'],
     ['schedule: Session reserved was not named: SessionTitleInvalidError: session title must contain visible characters'],
   ])
+})
+
+it('delivers matching script runs to one reserved conversation without creating any scheduled AI task', async () => {
+  const { service, agents, createSession } = await setup([])
+  const signal = new AbortController().signal
+  const id = randomUUID()
+  await service.submitScript(id, 'Review', '/work', 'first observation', signal)
+  await service.submitScript(id, 'Review', '/work', 'second observation', signal)
+  expect(createSession).toHaveBeenCalledTimes(1)
+  expect(createSession).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/work', sessionId: 'session-' + id }))
+  expect(agents.get('session-' + id)?.followup).toHaveBeenCalledTimes(2)
+  expect(await service.catalog()).toEqual([])
+  await expect(service.submitScript(id, 'Review', '/work', 'cancelled', AbortSignal.abort())).rejects.toThrow()
+  expect(agents.get('session-' + id)?.followup).toHaveBeenCalledTimes(2)
 })

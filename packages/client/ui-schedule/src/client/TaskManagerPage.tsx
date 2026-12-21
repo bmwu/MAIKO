@@ -21,7 +21,7 @@ import { formatScheduleFrequency, nextRunParts, taskName, zoneLabel } from './sc
 import type { FrequencyZone } from './schedule-format.ts'
 import { ScheduleEmptyIllustration } from './ScheduleEmptyIllustration.tsx'
 import { ScheduleRecommendations } from './ScheduleRecommendations.tsx'
-import { ScriptDialog, ScriptNotice, ScriptRow, useScriptTasks, type ScriptApi } from './ScriptTasks.tsx'
+import { ScriptForm, ScriptDialog, ScriptNotice, ScriptRow, useScriptTasks, type ScriptApi } from './ScriptTasks.tsx'
 import css from './TaskManagerPage.module.css'
 
 /** Injected catalog and task actions for the management page. */
@@ -70,9 +70,11 @@ type StatusFilter = 'all' | ScheduleCatalogEntry['status']
 export function TaskManagerPage(props: TaskManagerPageProps) {
   const { useCatalog, onNewTask, onUseRecommendation, onClearEnded, onRetry, onCreateTask, t } = props
   const scripts = useScriptTasks(props.scripts)
-  const [kind, setKind] = useState<'all' | 'ai' | 'script'>('all')
+  const [kind, setKind] = useState<'all' | 'ai' | 'script' | 'hybrid'>('all')
   const [scriptId, setScriptId] = useState<string>()
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
+  const [mode, setMode] = useState<'ai' | 'script' | 'hybrid'>('ai')
+  const scriptFilter = kind === 'script' || kind === 'hybrid'
   const [manualOpen, setManualOpen] = useState(false)
   const catalog = useCatalog(snapshot => snapshot)
   const { records, status } = catalog
@@ -111,19 +113,13 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
       .toSorted((left, right) => Date.parse(taskNextRunAt(left)) - Date.parse(taskNextRunAt(right))),
     record => ({ fuzzy: [taskName(record)], substring: [taskSessionId(record), record.prompt] }),
   ), [records, statusFilter])
-  const rows = useMemo(() => kind === 'script' ? [] : rowIndex.search(search), [rowIndex, search, kind])
+  const rows = useMemo(() => scriptFilter ? [] : rowIndex.search(search), [rowIndex, search, scriptFilter])
   const scriptRows = kind === 'ai' ? [] : (scripts.result?.snapshot.tasks ?? []).filter(task =>
-    (statusFilter === 'all' || statusFilter === (task.enabled ? 'active' : 'paused'))
+    (kind === 'all' || kind === (task.program?.ai ? 'hybrid' : 'script'))
+    && (statusFilter === 'all' || statusFilter === (task.enabled ? 'active' : 'paused'))
     && [task.title, task.id, task.cron].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   const empty = rows.length === 0 && scriptRows.length === 0
-  const createScript = (): void => {
-    setCreateMenuOpen(false)
-    closeDetails()
-    setKind('script')
-    setScriptId('')
-  }
-
-  const showRecommendations = kind !== 'script' && status === 'ready' && empty && search.trim() === ''
+  const showRecommendations = !scriptFilter && status === 'ready' && empty && search.trim() === ''
     && (statusFilter === 'active' || statusFilter === 'all')
   const emptyTitle = search.trim() !== '' ? 'list.noMatches'
     : statusFilter === 'paused' ? 'list.emptyPaused'
@@ -157,7 +153,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
     setManualOpen(false)
   }
   const createManually = (trigger: HTMLButtonElement | null): void => {
-    setKind('all')
+    if (!manualOpen) setMode(scriptFilter ? kind : 'ai')
     rowRef.current = trigger
     setSelectedId(null); setManualOpen(true); setTab('rule')
   }
@@ -224,22 +220,19 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
               <div className={css.creationActions}>
                 <span className={css.createGroup} role="group" aria-label={t('host.create')}>
                   <Button variant="primary" size="sm" className={clsx(css.headerAction, css.createPrimary)} icon={<IconPlusOutlineRegular size={13} />}
-                    onClick={kind === 'script' ? createScript : onNewTask}>{t(kind === 'script' ? 'script.create' : 'new.action')}</Button>
+                    onClick={(event) => { createManually(event.currentTarget) }}>{t('new.action')}</Button>
                   <Menu open={createMenuOpen} onClose={() => { setCreateMenuOpen(false) }} align="end" portal autoFocus
                     listClassName={css.createMenu}
                     anchor={<Button ref={createTriggerRef} variant="primary" size="sm" className={css.createMore} aria-label={t('host.createMethod')}
                       aria-haspopup="menu" aria-expanded={createMenuOpen} onClick={() => { setCreateMenuOpen(value => !value) }}>
                       <IconChevronDownOutlineRegular size={12} />
                     </Button>}>
-                    <MenuItemButton icon={<ReferenceIconRegular kind="session" size={14} />}
-                      onSelect={() => { setCreateMenuOpen(false); onNewTask() }}>{t('host.chatCreate')}</MenuItemButton>
                     <MenuItemButton icon={<IconEditOutlineRegular size={14} />}
                       onSelect={() => { setCreateMenuOpen(false); createManually(createTriggerRef.current) }}>
-                      {t('host.manualCreate')}
+                      {t('host.manualDefault')}
                     </MenuItemButton>
-                    {props.scripts && <MenuItemButton icon={<IconClockOutlineRegular size={14} />} onSelect={createScript}>
-                      {t('script.create')}
-                    </MenuItemButton>}
+                    <MenuItemButton icon={<ReferenceIconRegular kind="session" size={14} />}
+                      onSelect={() => { setCreateMenuOpen(false); onNewTask() }}>{t('host.chatCreate')}</MenuItemButton>
                   </Menu>
                 </span>
               </div>
@@ -259,7 +252,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
                 ))}
               </div>
               {props.scripts && <div className={css.kindTabs} role="group" aria-label={t('script.all')}>
-                {(['all','ai','script'] as const).map(value => (
+                {(['all','ai','script','hybrid'] as const).map(value => (
                   <button key={value} type="button" className={clsx(css.filterTab,kind === value && css.filterTabActive)}
                     aria-pressed={kind === value} onClick={() => { closeDetails(); setKind(value) }}>{t(`script.${value}`)}</button>
                 ))}
@@ -279,7 +272,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
                   <IconCloseOutlineRegular />
                 </Button>}
               </div>
-              {kind !== 'script' && statusFilter !== 'active' && endedCount > 0 && <Menu
+              {!scriptFilter && statusFilter !== 'active' && endedCount > 0 && <Menu
                 open={clearMenu}
                 onClose={() => { setClearMenu(false) }}
                 align="end"
@@ -311,13 +304,15 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
               />}
             </div>
             <div className={clsx(css.list, showRecommendations && css.listWithRecommendations)}>
-              {kind === 'script' && <ScriptNotice snapshot={scripts.result?.snapshot} t={t} />}
-              {kind !== 'script' && selected === undefined && <CatalogFeedback status={status} populated={rows.length > 0} onRetry={onRetry} t={t} />}
-              {empty && (kind === 'script' ? scripts.result?.snapshot.state === 'ready' : status === 'ready') && <div className={css.empty} role="status">
+              {scriptFilter && <ScriptNotice snapshot={scripts.result?.snapshot} t={t} />}
+              {!scriptFilter && selected === undefined &&
+                <CatalogFeedback status={status} populated={rows.length > 0} onRetry={onRetry} t={t} />}
+              {empty && (scriptFilter ? scripts.result?.snapshot.state === 'ready' : status === 'ready') && <div
+                className={css.empty} role="status">
                 <ScheduleEmptyIllustration className={css.emptyIllustration} />
                 <h2>{t(emptyTitle)}</h2>
-                <Button variant="outline" className={css.emptyAction} onClick={(event) => { if (kind === 'script') createScript(); else createManually(event.currentTarget) }}>
-                  {t(kind === 'script' ? 'script.create' : 'empty.action')}
+                <Button variant="outline" className={css.emptyAction} onClick={(event) => { createManually(event.currentTarget) }}>
+                  {t('empty.action')}
                 </Button>
               </div>}
               {showRecommendations && <ScheduleRecommendations t={t} onUse={onUseRecommendation} />}
@@ -370,10 +365,26 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
         </div>
       </div>
       {scriptId !== undefined && <ScriptDialog key={scriptId} selected={scriptId} catalog={scripts} t={t}
-        close={() => setScriptId(undefined)} created={(id) => { setScriptId(id); setStatusFilter('all'); setSearch('') }} />}
-      {manualOpen ? <TaskDetail {...detail.props} onCreateTask={onCreateTask} onClose={closeDetails} onDeleted={closeDetails}
+        close={() => { setScriptId(undefined) }} />}
+      {manualOpen ? <TaskDetail {...detail.props}
+        method={props.scripts && <div className={css.method}>
+          <span>{t('script.mode')}</span>
+          <div role="group" aria-label={t('script.mode')} className={css.filterTabs}>
+            {(['ai', 'script', 'hybrid'] as const).map(value => <button type="button" key={value}
+              className={clsx(css.filterTab, mode === value && css.filterTabActive)}
+              aria-pressed={mode === value} disabled={scripts.busy} onClick={() => { setMode(value) }}>{t(`script.${value}`)}</button>)}
+          </div>
+        </div>}
+        scriptActive={mode !== 'ai'}
+        scriptForm={props.scripts && <ScriptForm inactive={mode === 'ai'} catalog={scripts} t={t} hybrid={mode === 'hybrid'}
+          close={closeDetails} created={(id) => {
+            closeDetails(); setScriptId(id); setStatusFilter('all'); setSearch('')
+            if (kind !== 'all') setKind(mode)
+          }} />}
+        onCreateTask={onCreateTask} onClose={closeDetails} onDeleted={closeDetails}
         onCreated={(task) => {
           setManualOpen(false); setSearch(''); setStatusFilter('all'); setSelectedId(task.id); setTab('rule')
+          if (scriptFilter) setKind('ai')
         }} /> : selected !== undefined && <TaskDetail
         {...detail.props}
         task={selected}

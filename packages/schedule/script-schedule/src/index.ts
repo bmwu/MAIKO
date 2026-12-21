@@ -1,11 +1,13 @@
+import { createHash } from 'node:crypto'
+import type {} from '@deepseek-ai/dsh-schedule'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { principalOf, Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { z } from 'zod'
 import { ScriptEngine, type StoredTask } from './engine.ts'
-import { readRegistry } from './registry.ts'
+import { programSchema, readRegistry } from './registry.ts'
 import { runner } from './runner.ts'
 import type { ScriptCommand, ScriptResponse, ScriptSnapshot } from './types.ts'
 
@@ -17,6 +19,8 @@ const taskSchema = z.strictObject({
   zone: z.string(),
   timeoutSeconds: z.int().positive(),
   fingerprint: z.string(),
+  reservation: z.uuid().optional(),
+  program: programSchema.optional(),
   enabled: z.boolean(),
   next: z.int(),
   retry: z.int().optional(),
@@ -29,6 +33,7 @@ const taskSchema = z.strictObject({
         end: z.int().optional(),
         attempt: z.int(),
         exitCode: z.int().optional(),
+        delivery: z.enum(['sent', 'failed', 'skipped']).optional(),
         source: z.enum(['manual', 'scheduled', 'retry']),
         status: z.enum([
           'running',
@@ -61,7 +66,7 @@ export async function claim(home: string): Promise<() => void> {
     database.close()
     throw error
   }
-  return () => database.close()
+  return () => { database.close() }
 }
 
 /** No Agent tools or command-line RPC. The registered namespace is global to the Host. */
@@ -83,11 +88,14 @@ export class ScriptSchedule extends TypertRemoteService {
       try {
         definitions = readRegistry(home, hostname())
       } catch (error) {
-        this.state = (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'unconfigured' : 'invalid'
-        return () => undefined
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          this.state = 'invalid'
+          return () => undefined
+        }
+        definitions = []
       }
-      if (!definitions?.length) {
-        this.state = definitions ? 'unconfigured' : 'otherHost'
+      if (!definitions) {
+        this.state = 'otherHost'
         return () => undefined
       }
       let release
@@ -100,7 +108,12 @@ export class ScriptSchedule extends TypertRemoteService {
       try {
         const domain = await ctx.storageDomain.open(scriptDomain)
         try {
-          const engine = new ScriptEngine(domain.table('tasks'), definitions, runner(ctx.subprocess))
+          const engine = new ScriptEngine(domain.table('tasks'), definitions, runner(ctx.subprocess),
+            async (task, text, signal) => {
+              const schedule = ctx.get('schedule')
+              if (!schedule || !task.program || !task.reservation) throw new Error('Schedule is unavailable')
+              await schedule.submitScript(task.reservation, task.title, task.program.cwd, text, signal)
+            })
           await engine.start()
           this.engine = engine
           return async () => {
@@ -126,17 +139,25 @@ export class ScriptSchedule extends TypertRemoteService {
     })
   }
 
+  private authorized(access?: string): boolean {
+    const hash = process.env.MAIKO_SCRIPT_ACCESS_HASH
+    if (!hash) return !this.ctx.invocation
+    return !principalOf(this.ctx.invocation) && !!access && createHash('sha256').update(access).digest('hex') === hash
+  }
+
   @Remote('list')
-  async list(): Promise<ScriptSnapshot> {
+  async list(access?: string): Promise<ScriptSnapshot> {
+    if (!this.authorized(access)) return { state: 'otherHost', choices: [], tasks: [] }
     await this.initialized
     return this.engine?.snapshot() ?? { state: this.state, choices: [], tasks: [] }
   }
 
   @Remote('manage')
-  async manage(input: ScriptCommand): Promise<ScriptResponse> {
+  async manage(input: ScriptCommand, access?: string): Promise<ScriptResponse> {
+    if (!this.authorized(access)) return { snapshot: await this.list(access), error: 'unavailable' }
     await this.initialized
     if (this.engine) return this.engine.command(input)
-    return { snapshot: await this.list(), error: 'unavailable' }
+    return { snapshot: await this.list(access), error: 'unavailable' }
   }
 }
 export default ScriptSchedule

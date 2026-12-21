@@ -121,6 +121,9 @@ export type TaskDetailProps = TaskDetailCommonProps & ({
   readonly onCreated?: never
 } | {
   readonly task?: undefined
+  readonly method?: ReactNode
+  readonly scriptForm?: ReactNode
+  readonly scriptActive?: boolean
   readonly authoritative?: never
   readonly onCreateTask: (request: ScheduleCreateRequest) => Promise<TaskCreateOutcome>
   readonly onCreated: (task: ScheduleCatalogEntry) => void
@@ -359,46 +362,50 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
       </div>
       <div ref={scrollRef} className={clsx(css.detailScroll, tab === 'records' && css.detailRecords)} role={task === undefined ? undefined : 'tabpanel'}
         id={`${id}-${tab}-panel`} aria-labelledby={task === undefined ? undefined : `${id}-${tab}-tab`} tabIndex={0}>
-        <CatalogFeedback status={status} populated onRetry={onRetry} t={t} />
-        {tab === 'rule' && <>
-          {task !== undefined && <>
-            <header className={css.detailHeader}><h2 className={css.readonlyName}>{task.title}</h2></header>
-            <div className={css.nextRun}><p>{task.status === 'active'
-              ? <>{t('detail.nextRun')} <time dateTime={nextRunAt}>{next?.absolute}</time>{' '}
-                <span className={css.nextRunRelative}>{next?.relative}</span></>
-              : t(`status.${task.status}`)}</p></div>
-            {linkedId !== undefined && linkedState !== 'available' && task.target.kind === 'session'
+        {props.task === undefined && props.method}
+        {props.task === undefined && props.scriptForm}
+        {!(props.task === undefined && props.scriptActive) && <>
+          <CatalogFeedback status={status} populated onRetry={onRetry} t={t} />
+          {tab === 'rule' && <>
+            {task !== undefined && <>
+              <header className={css.detailHeader}><h2 className={css.readonlyName}>{task.title}</h2></header>
+              <div className={css.nextRun}><p>{task.status === 'active'
+                ? <>{t('detail.nextRun')} <time dateTime={nextRunAt}>{next?.absolute}</time>{' '}
+                  <span className={css.nextRunRelative}>{next?.relative}</span></>
+                : t(`status.${task.status}`)}</p></div>
+              {linkedId !== undefined && linkedState !== 'available' && task.target.kind === 'session'
               && <p className={css.detailNotice} role="status">{t(linkedState === 'archived' ? 'detail.sessionArchived'
                 : linkedState === 'loading' ? 'detail.sessionLoading' : 'detail.sessionUnavailable')}</p>}
-            {/* A refused run states the same cause, so it alone reports a queued or running execution. */}
-            {executionActive && failure !== 'host.executionPending'
+              {/* A refused run states the same cause, so it alone reports a queued or running execution. */}
+              {executionActive && failure !== 'host.executionPending'
               && <p className={css.detailNotice} role="status">{t('host.executionActive')}</p>}
-            {dirty && !props.authoritative && status === 'ready' && !deletingTask && failure !== 'detail.missing'
+              {dirty && !props.authoritative && status === 'ready' && !deletingTask && failure !== 'detail.missing'
               && <p className={css.detailNotice} role="status">{t('detail.missing')}</p>}
-          </>}
-          {/* A refused run is an expected wait, not a failure of the Host or of the user's input. */}
-          {failure === 'host.conflict' ? <div className={clsx(css.notice, css.conflictNotice)}>
-            <p role="alert">{t(failure)}</p>
-            {changes !== undefined && dirty && task !== undefined && props.authoritative && status === 'ready'
+            </>}
+            {/* A refused run is an expected wait, not a failure of the Host or of the user's input. */}
+            {failure === 'host.conflict' ? <div className={clsx(css.notice, css.conflictNotice)}>
+              <p role="alert">{t(failure)}</p>
+              {changes !== undefined && dirty && task !== undefined && props.authoritative && status === 'ready'
               && <Button variant="outline" size="sm" disabled={busy} onClick={() => {
                 props.actions.setDraft(key, { base: task, draft: reapplyTaskDraft(draft, task, changes) })
                 setFailure(null)
                 panelRef.current?.focus({ preventScroll: true })
               }}>{t('host.reapply')}</Button>}
-          </div> : failure === 'host.executionPending' ? <p className={css.detailNotice} role="status">{t(failure)}</p>
-            : failure !== null && <p className={css.saveFailure} role="alert">{t(failure)}</p>}
-          <TaskEditorFields draft={draft} onChange={setDraft}
-            disabled={pending || executionActive || deletingTask} held={actionHold}
-            projects={projects} original={base} t={t} />
-          {draft.target === 'new'
+            </div> : failure === 'host.executionPending' ? <p className={css.detailNotice} role="status">{t(failure)}</p>
+              : failure !== null && <p className={css.saveFailure} role="alert">{t(failure)}</p>}
+            <TaskEditorFields draft={draft} onChange={setDraft}
+              disabled={pending || executionActive || deletingTask} held={actionHold}
+              projects={projects} original={base} t={t} />
+            {draft.target === 'new'
             && <NewSessionLimit load={hostActions.loadNewSessionInterval} t={t} />}
-          {failure === null && issue !== undefined && issue !== 'incomplete'
+            {failure === null && issue !== undefined && issue !== 'incomplete'
             && <p className={css.saveFailure} role="status">{t(issue)}</p>}
+          </>}
+          {tab === 'records' && task !== undefined && <DeliveryHistory id={task.id} latestMessageId={task.lastDelivery?.messageId}
+            timeZone={recordTimeZone(task)} loadHistory={loadHistory} onOpenSession={onOpenSession}
+            sessionTitles={Object.fromEntries(choices.map(choice => [choice.value, choice.label]))}
+            availableSessionIds={sessions.ids.filter(value => sessionLinkState(value, sessions, workspaces) === 'available')} t={t} />}
         </>}
-        {tab === 'records' && task !== undefined && <DeliveryHistory id={task.id} latestMessageId={task.lastDelivery?.messageId}
-          timeZone={recordTimeZone(task)} loadHistory={loadHistory} onOpenSession={onOpenSession}
-          sessionTitles={Object.fromEntries(choices.map(choice => [choice.value, choice.label]))}
-          availableSessionIds={sessions.ids.filter(value => sessionLinkState(value, sessions, workspaces) === 'available')} t={t} />}
       </div>
       {task !== undefined && (task.target.kind !== 'new' || linkedId !== undefined) && <footer className={css.hostSessionFooter}>
         <span>{t(task.target.kind === 'new' ? 'host.latestConversation' : 'detail.session')}</span>
@@ -410,7 +417,7 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
             {linkedText}<IconChevronRightOutlineRegular />
           </Button>}
       </footer>}
-      {(tab === 'rule' || dirty) && <footer className={css.saveFooter}>
+      {!(props.task === undefined && props.scriptActive) && (tab === 'rule' || dirty) && <footer className={css.saveFooter}>
         <span className={css.saveNotice}>{dirty ? t('rule.unsaved') : ''}</span>
         <Button disabled={nativeHold || task !== undefined && !dirty && failure === null} aria-disabled={actionHold || undefined}
           onClick={() => { if (actionHold) return; reset(); if (task === undefined) onClose?.() }}>{t('rule.cancel')}</Button>
