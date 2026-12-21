@@ -2632,6 +2632,8 @@ it('keeps legacy registrations in manual creation without copying command argume
   fireEvent.click(screen.getAllByRole('button', { name: en['new.action'] })[0]!)
   const dialog = within(screen.getByRole('complementary'))
   fireEvent.click(dialog.getByText(/Growth/))
+  fireEvent.click(dialog.getByText(en['script.custom']))
+  fireEvent.click(dialog.getByText(/Growth/))
   await act(async () => fireEvent.click(dialog.getByRole('button', { name: en['host.create'] })))
   expect(scripts).toHaveBeenCalledWith({
     action: 'create',
@@ -2827,7 +2829,8 @@ it('offers all three modes in manual creation and saves script settings without 
     }] : [] },
   }))
   const onCreateTask = vi.fn()
-  mount({}, en, { scripts, onCreateTask })
+  mount({}, en, { scripts, onCreateTask,
+    loadModels: async () => [{ provider: 'maiko-codex', model: 'default', label: 'Codex · Auto' }] })
   await act(async () => {})
   fireEvent.click(screen.getByRole('button', { name: en['host.createMethod'] }))
   fireEvent.click(screen.getByRole('menuitem', { name: en['host.manualDefault'] }))
@@ -2849,6 +2852,9 @@ it('offers all three modes in manual creation and saves script settings without 
   fireEvent.change(screen.getByRole('searchbox', { name: en['timing.zoneSearch'] }), { target: { value: 'Asia/Tokyo' } })
   fireEvent.click(screen.getAllByRole('menuitem')[0]!)
   change(en['script.cwd'], '/tmp')
+  await act(async () => {})
+  fireEvent.click(panel.getByText(en['policy.primary']))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Codex · Auto' }))
   fireEvent.click(mode(en['script.hybrid']))
   expect(mode(en['host.create']).hasAttribute('disabled')).toBe(true)
   for (const label of [en['script.onFailure'], en['script.onSuccess'], en['script.changed']]) {
@@ -2866,6 +2872,7 @@ it('offers all three modes in manual creation and saves script settings without 
       args: ['/tmp/my audit.py', '--daily'], cwd: '/tmp', timeoutSeconds: 300,
       ai: { when: 'changed', prompt: 'Summarize changes' } },
   }))
+  expect(scripts.mock.calls.at(-1)?.[0]?.policy?.models).toBeUndefined()
   expect(onCreateTask).not.toHaveBeenCalled()
   expect(screen.getByRole('dialog')).toBeTruthy()
 })
@@ -2954,4 +2961,97 @@ it('keeps report and alert destinations independent and validates each retry int
   expect(panel.getByLabelText<HTMLInputElement>(en['policy.reportId']).value).toBe('oc_report')
   toggle(en['policy.report'])
   expect(panel.queryByLabelText(en['policy.reportId'])).toBeNull()
+})
+
+it('chooses primary and backup CLI models for a script only and clears them when the script inherits settings', async () => {
+  const scripts = vi.fn<NonNullable<TaskManagerPageProps['scripts']>>(async () => ({
+    snapshot: { state: 'ready', choices: [], tasks: [] },
+  }))
+  const loadModels: NonNullable<TaskManagerPageProps['loadModels']> = async () => [
+    { provider: 'maiko-claude', model: 'MiniMax', label: 'Claude Code · MiniMax' },
+    { provider: 'maiko-codex', model: 'default', label: 'Codex · Auto' },
+  ]
+  mount({}, en, { scripts, loadModels })
+  await act(async () => {})
+  fireEvent.click(screen.getByRole('button', { name: en['host.createMethod'] }))
+  fireEvent.click(screen.getByRole('menuitem', { name: en['host.manualDefault'] }))
+  const panel = within(screen.getByRole('complementary'))
+  expect(panel.queryByText(en['policy.primary'])).toBeNull()
+  fireEvent.click(panel.getByRole('button', { name: en['script.script'] }))
+  await act(async () => {})
+  const select = (field: string, label: string) => {
+    fireEvent.click(panel.getByText(field))
+    fireEvent.click(screen.getByRole('menuitem', { name: label }))
+  }
+  select(en['policy.primary'], 'Claude Code · MiniMax')
+  fireEvent.click(panel.getByText(en['policy.backup']))
+  expect(screen.queryByRole('menuitem', { name: 'Claude Code · MiniMax' })).toBeNull()
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Codex · Auto' }))
+  expect(panel.getByText('Codex · Auto')).toBeDefined()
+  select(en['policy.primary'], 'Codex · Auto')
+  expect(panel.getByText(en['policy.noBackup'])).toBeDefined()
+  select(en['policy.primary'], en['policy.inherit'])
+  expect(panel.queryByText(en['policy.backup'])).toBeNull()
+  select(en['policy.primary'], 'Claude Code · MiniMax')
+  select(en['policy.backup'], 'Codex · Auto')
+  fireEvent.click(panel.getByRole('button', { name: en['script.hybrid'] }))
+  expect(panel.queryByText(en['policy.primary'])).toBeNull()
+  fireEvent.click(panel.getByRole('button', { name: en['script.script'] }))
+  await act(async () => {})
+  const change = (label: string, value: string) => fireEvent.change(panel.getByLabelText(label), { target: { value } })
+  change(en['script.name'], 'Daily audit')
+  change(en['script.program'], '/usr/bin/python3')
+  change(en['script.cwd'], '/tmp')
+  fireEvent.click(panel.getByRole('button', { name: en['host.create'] }))
+  await act(async () => {})
+  expect(scripts.mock.calls.at(-1)?.[0]).toMatchObject({
+    action: 'create', policy: { models: {
+      primary: { provider: 'maiko-claude', model: 'MiniMax' }, backup: { provider: 'maiko-codex', model: 'default' },
+    } },
+  })
+})
+
+it('keeps saved model names available when the catalog fails and explains each previous run in the editor', async () => {
+  const primary = { provider: 'maiko-claude', model: 'MiniMax' } as const
+  const backup = { provider: 'maiko-codex', model: 'gpt-test' } as const
+  const history = (['primary', 'backup', 'failed'] as const).map((aiStatus, index) => ({
+    id: aiStatus, aiStatus, aiModel: [primary, backup][index], reason: ['network', 'future'][index],
+    status: 'failed' as const, source: 'manual' as const, scheduled: FIXTURE_NOW, start: FIXTURE_NOW, attempt: 1,
+  }))
+  const task = { id: 'T05', title: 'Event monitor', cron: '*/15 * * * *', zone: 'UTC', timeoutSeconds: 300,
+    next: FIXTURE_NOW + 60000, enabled: true, policy: { models: { primary, backup } }, notificationFailed: true, history }
+  mount({}, en, { scripts: async () => ({ snapshot: { state: 'ready', choices: [task], tasks: [task] } }),
+    loadModels: async () => { throw new Error('offline') } })
+  fireEvent.click(await screen.findByText(task.title))
+  const dialog = within(screen.getByRole('dialog'))
+  await dialog.findByText(en['policy.modelsMissing'])
+  expect(dialog.getByText(en['policy.ai.primary'] + ' · Claude Code · MiniMax')).toBeDefined()
+  expect(dialog.getByText(en['policy.ai.backup'] + ' · Codex · gpt-test')).toBeDefined()
+  for (const key of ['policy.ai.failed', 'policy.failed', 'reason.network', 'reason.unknown', 'reason.legacy'] as const) {
+    expect(dialog.getByText(en[key])).toBeDefined()
+  }
+})
+
+it('discards a catalog reply after moving from the script to the conversation editor', async () => {
+  const loading = Promise.withResolvers<[]>()
+  const loadModels = vi.fn(() => loading.promise)
+  mount({}, en, { loadModels, scripts: async () => ({ snapshot: { state: 'ready', choices: [], tasks: [] } }) })
+  await act(async () => {})
+  fireEvent.click(screen.getByRole('button', { name: en['script.script'] }))
+  fireEvent.click(screen.getByRole('button', { name: en['new.action'] }))
+  const panel = within(screen.getByRole('complementary'))
+  expect(loadModels).toHaveBeenCalled()
+  fireEvent.click(panel.getByRole('button', { name: en['script.ai'] }))
+  await act(async () => { loading.resolve([]) })
+  expect(panel.queryByText(en['policy.modelsMissing'])).toBeNull()
+})
+
+it('retains the conversation task retry policy and notification state independently of script model configuration', () => {
+  mount({ records: [{ ...at, policy: { retryMinutes: [1] }, notificationFailed: true, retryAt: FIXTURE_NOW }] })
+  openEditor(at.title)
+  expect(screen.getByText(en['policy.failed'])).toBeDefined()
+  fireEvent.click(screen.getByText(en['policy.title']))
+  const input = screen.getByLabelText(en['policy.intervals'] + ' 1')
+  fireEvent.change(input, { target: { value: '0' } })
+  expect(screen.queryByText(en['policy.primary'])).toBeNull()
 })

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { taskPolicySchema, notifyOutcome, type Notify } from '@deepseek-ai/dsh-schedule'
+import { notifyOutcome, type Notify } from '@deepseek-ai/dsh-schedule'
 import { Cron } from '@deepseek-ai/dsh-util-time'
-import { inlineDefinition, programSchema, type Definition } from './registry.ts'
+import { inlineDefinition, programSchema, scriptPolicySchema, type Definition } from './registry.ts'
 import type { ScriptCommand, ScriptResponse, ScriptRun, ScriptSnapshot, ScriptTask } from './types.ts'
 
 /** Task with the approved command fingerprint and optional conversation reservation. */
@@ -17,7 +17,7 @@ export interface Store {
   delete(id: string): Promise<unknown>
 }
 /** Execution outcome with transient output for conditional AI delivery. */
-export type Result = Pick<ScriptRun, 'status' | 'exitCode' | 'reason'> & { output?: string }
+export type Result = Pick<ScriptRun, 'status' | 'exitCode' | 'reason' | 'aiStatus'> & { output?: string }
 /** Send one matching result to the reserved conversation. */
 export type Deliver = (task: StoredTask, text: string, signal: AbortSignal) => Promise<void>
 /** Start a registered program with cancellation support. */
@@ -145,8 +145,8 @@ export class ScriptEngine {
       }
       if (action !== 'create' && action !== 'edit' && action !== 'resume') return respond('invalid')
       if (task?.retry !== undefined) return respond('busy')
-      const parsed = taskPolicySchema.optional().safeParse(input.policy)
-      if (!parsed.success || (parsed.data && action === 'resume')) return respond('invalid')
+      const parsed = scriptPolicySchema.optional().safeParse(input.policy)
+      if (!parsed.success || (parsed.data && action === 'resume') || (program?.ai && (parsed.data ?? task?.policy)?.models)) return respond('invalid')
       const base = task ?? def.choice
       const title = (input.title ?? base.title).trim()
       const cron = (input.cron ?? base.cron).trim()
@@ -253,7 +253,11 @@ export class ScriptEngine {
     try {
       const chat = row.policy?.scriptReports && row.policy.reportChatId
       result = controller.signal.aborted ? { status: 'interrupted' }
-        : await this.launch(chat ? { ...def, reportChatId: chat } : def, controller.signal)
+        : await this.launch({
+          ...def,
+          ...chat && { reportChatId: chat },
+          ...!def.ai && row.policy?.models && { models: row.policy.models },
+        }, controller.signal)
     } catch (error) {
       const code = error instanceof Error && 'code' in error ? error.code : undefined
       const startup = typeof code === 'string' && [
@@ -272,7 +276,8 @@ export class ScriptEngine {
     const minutes = intervals?.[run.attempt - 1]
     const delay = intervals === undefined ? delays[run.attempt - 1] : minutes === undefined ? undefined : minutes * 60000
     // A killed process may have completed external writes. Never replay timeouts or cancellations.
-    const retryable = status === 'transient' || (intervals !== undefined && (status === 'failed' || status === 'startup'))
+    const retryable = result.aiStatus !== 'failed'
+      && (status === 'transient' || (intervals !== undefined && (status === 'failed' || status === 'startup')))
     const retry = row.enabled && run.source !== 'manual' && retryable && delay !== undefined
       ? Date.now() + delay : undefined
     let delivery: ScriptRun['delivery']
@@ -307,7 +312,10 @@ export class ScriptEngine {
     await this.serial(async () => {
       const next = row.enabled && row.next <= end ? nextTime(row.cron, row.zone, end) : row.next
       const finished: ScriptRun = {
-        ...run, status, end, ...(result.reason ? { reason: result.reason } : {}), ...(delivery ? { delivery } : {}),
+        ...run,
+        ...result.aiStatus && { aiStatus: result.aiStatus,
+          aiModel: result.aiStatus === 'failed' ? undefined : row.policy?.models?.[result.aiStatus] },
+        status, end, ...(result.reason ? { reason: result.reason } : {}), ...(delivery ? { delivery } : {}),
         ...(result.exitCode === undefined ? {} : { exitCode: result.exitCode }) }
       await this.store.put(row.id, {
         ...row,

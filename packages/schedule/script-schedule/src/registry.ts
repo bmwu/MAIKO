@@ -2,8 +2,20 @@ import { createHash } from 'node:crypto'
 import { openSync, constants, fstatSync, readFileSync, closeSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { z } from 'zod'
+import { taskPolicySchema } from '@deepseek-ai/dsh-schedule'
 import { hostname } from 'node:os'
-import type { ScriptChoice, ScriptProgram } from './types.ts'
+import type { ScriptChoice, ScriptProgram, ScriptPolicy } from './types.ts'
+
+/** Restrict process configuration to the two local CLI integrations. */
+export const scriptModelSchema = z.strictObject({
+  provider: z.enum(['maiko-claude', 'maiko-codex']),
+  model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,159}$/),
+})
+/** Script-only extension of the shared task policy. */
+export const scriptPolicySchema = taskPolicySchema.extend({
+  models: z.strictObject({ primary: scriptModelSchema, backup: scriptModelSchema.optional() })
+    .refine(({ primary, backup }) => !backup || primary.provider !== backup.provider || primary.model !== backup.model).optional(),
+})
 
 /** Resolved launch settings for a registered or desktop-authored task. */
 export interface Definition {
@@ -12,6 +24,7 @@ export interface Definition {
   cwd: string
   fingerprint: string
   reportChatId?: string
+  models?: ScriptPolicy['models']
   controller: boolean
   ai?: ScriptProgram['ai']
 }

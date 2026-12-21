@@ -313,13 +313,32 @@ it('persists only the recognized reason for a real failing process and never its
   expect(JSON.stringify(snapshot)).not.toContain('private-sample')
 })
 
-it('passes only the configured report destination to the child, independently from the alert destination', async () => {
-  configure(process.execPath, ['-e', 'process.exit(process.env.MAIKO_FEISHU_CHAT_ID === "oc_report" ? 0 : 1)'])
+it('passes model choices and the report chat to the child, and records the backup used without collecting output', async () => {
+  configure(process.execPath, ['-e', 'console.error("MAIKO_AI_STATUS=backup"); process.exit(process.env.MAIKO_FEISHU_CHAT_ID === "oc_report" && JSON.parse(process.env.MAIKO_AI_ROUTE).backup.provider === "maiko-codex" ? 0 : 1)'])
   const service = await open()
   const id = 'check'
   await service.manage({ id, action: 'create', policy: {
+    models: { primary: { provider: 'maiko-claude', model: 'default' }, backup: { provider: 'maiko-codex', model: 'default' } },
     reportChatId: 'oc_report', scriptReports: true, alerts: { chatId: 'oc_alert', events: ['recovery'], repeat: false },
   } })
   await service.manage({ id, action: 'run' })
   await vi.waitFor(async () => { expect((await service.list()).tasks[0]?.history[0]?.status).toBe('success') })
+  expect((await service.list()).tasks[0]?.history[0]).toMatchObject({
+    aiStatus: 'backup', aiModel: { provider: 'maiko-codex', model: 'default' },
+  })
+})
+
+it.each([
+  ['MAIKO_AI_STATUS=primary', 'primary'],
+  ['MAIKO_AI_STATUS=primary\nMAIKO_AI_STATUS=failed', 'failed'],
+  ['MAIKO_AI_STATUS=backup', undefined],
+  ['log MAIKO_AI_STATUS=primary', undefined],
+] as const)('uses only exact configured model markers and prioritizes failures for %s', async (line, status) => {
+  configure(process.execPath, ['-e', 'console.error(' + JSON.stringify(line) + ')'])
+  const service = await open()
+  const id = 'check'
+  await service.manage({ id, action: 'create', policy: { models: { primary: { provider: 'maiko-codex', model: 'default' } } } })
+  await service.manage({ id, action: 'run' })
+  await vi.waitFor(async () => { expect((await service.list()).tasks[0]?.history[0]?.status).toBe('success') })
+  expect((await service.list()).tasks[0]?.history[0]?.aiStatus).toBe(status)
 })

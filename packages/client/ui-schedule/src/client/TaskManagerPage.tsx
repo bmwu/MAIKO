@@ -26,6 +26,7 @@ import css from './TaskManagerPage.module.css'
 
 /** Injected catalog and task actions for the management page. */
 export interface TaskManagerInjected extends TaskDetailInjected {
+  readonly loadModels?: import('./ScriptTasks.tsx').TaskModelLoader | undefined
   readonly scripts?: ScriptApi
   /** Host task catalog with its query and deletion state. */
   readonly hooks: { readonly catalog: HostObservable<CatalogSnapshot<ScheduleCatalogEntry>> }
@@ -364,7 +365,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
           </div>
         </div>
       </div>
-      {scriptId !== undefined && <ScriptDialog key={scriptId} selected={scriptId} catalog={scripts} t={t}
+      {scriptId !== undefined && <ScriptDialog loadModels={props.loadModels} key={scriptId} selected={scriptId} catalog={scripts} t={t}
         close={() => { setScriptId(undefined) }} />}
       {manualOpen ? <TaskDetail {...detail.props}
         method={props.scripts && <div className={css.method}>
@@ -376,7 +377,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
           </div>
         </div>}
         scriptActive={mode !== 'ai'}
-        scriptForm={props.scripts && <ScriptForm inactive={mode === 'ai'} catalog={scripts} t={t} hybrid={mode === 'hybrid'}
+        scriptForm={props.scripts && <ScriptForm loadModels={props.loadModels} inactive={mode === 'ai'} catalog={scripts} t={t} hybrid={mode === 'hybrid'}
           close={closeDetails} created={(id) => {
             closeDetails(); setScriptId(id); setStatusFilter('all'); setSearch('')
             if (kind !== 'all') setKind(mode)

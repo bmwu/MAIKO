@@ -64,6 +64,7 @@ it('aborts on the registered timeout and does not automatically duplicate uncert
   await setup(
     async (_, signal) => new Promise((resolve) => { signal.addEventListener('abort', () => { resolve({ status: 'failed' }) }) }),
   )
+  await engine.command({ id, action: 'edit', policy: { retryMinutes: [1] } })
   await enable()
   await tick(841000)
   expect(task().history[0]?.status).toBe('timeout')
@@ -341,7 +342,7 @@ it('records unavailable AI delivery separately from the successful script and do
   const launch = vi.fn<Launch>().mockResolvedValue({ status: 'success' })
   await setup(launch)
   const local = 'local-12345678-1234-4321-8321-123456789013'
-  await engine.command({ id: local, action: 'create', title: 'Check', cron: '0 9 * * *', zone: 'UTC',
+  await engine.command({ id: local, action: 'create', policy: { retryMinutes: [1] }, title: 'Check', cron: '0 9 * * *', zone: 'UTC',
     program: { executable: '/bin/check', cwd: '/tmp', args: [], timeoutSeconds: 10,
       ai: { when: 'success', prompt: 'Summarize' } } })
   await engine.command({ id: local, action: 'run' })
@@ -403,4 +404,65 @@ it('rejects malformed routes and retry schedules before storage', async () => {
     expect((await engine.command({ id, action: 'edit', policy })).error).toBe('invalid')
   }
   expect(task().policy).toBeUndefined()
+})
+
+it('stores distinct CLI models on the task, rejects duplicate or malformed choices and lets the user clear them', async () => {
+  const launch = vi.fn<Launch>().mockResolvedValue({ status: 'success' })
+  engine = new ScriptEngine(table, choices, launch)
+  await engine.start()
+  const primary = { provider: 'maiko-claude', model: 'MiniMax-M3.1-Flash[1M]' } as const
+  const models = { primary, backup: { provider: 'maiko-codex', model: 'default' } } as const
+  await engine.command({ id, action: 'create', policy: { models } })
+  for (const backup of [primary, { ...primary, model: '--token' }]) {
+    expect((await engine.command({ id, action: 'edit', policy: { models: { primary, backup } } })).error).toBe('invalid')
+  }
+  await enable()
+  await tick(1000)
+  expect(launch.mock.calls[0]?.[0].models).toEqual(models)
+  await engine.command({ id, action: 'edit', policy: {} })
+  expect(task().policy?.models).toBeUndefined()
+})
+
+it('records the selected backup in history and never replays a script when its AI routes are exhausted', async () => {
+  const launch = vi.fn<Launch>()
+    .mockResolvedValueOnce({ status: 'transient', aiStatus: 'failed' })
+    .mockResolvedValueOnce({ status: 'success', aiStatus: 'backup' })
+  await setup(launch)
+  const models = {
+    primary: { provider: 'maiko-codex', model: 'default' },
+    backup: { provider: 'maiko-claude', model: 'MiniMax' },
+  } as const
+  await engine.command({ id, action: 'edit', policy: { models } })
+  await enable()
+  await tick(1000)
+  expect(task().retry).toBeUndefined()
+  expect(task().history[0]?.aiStatus).toBe('failed')
+  await runNow()
+  await tick(0)
+  expect(task().history[0]).toMatchObject({ aiStatus: 'backup', aiModel: models.backup })
+})
+
+it('keeps a launch permission error separate from a missing model and records no AI invocation', async () => {
+  await setup(async () => { throw Object.assign(new Error(), { code: 'EACCES' }) })
+  await runNow()
+  await tick(0)
+  expect(task().history[0]).toMatchObject({ reason: 'spawn', status: 'startup' })
+  expect(task().history[0]?.aiStatus).toBeUndefined()
+})
+
+it('rejects script routes on hybrid tasks and preserves successful delivery through the reserved session', async () => {
+  const launch = vi.fn<Launch>().mockResolvedValue({ status: 'success' })
+  engine = new ScriptEngine(table, choices, launch, async () => {})
+  await engine.start()
+  const local = 'local-12345678-1234-4321-8321-123456789014'
+  const program = { executable: '/bin/check', cwd: '/tmp', args: [], timeoutSeconds: 10,
+    ai: { when: 'success' as const, prompt: 'Summarize' } }
+  const create = { id: local, action: 'create' as const, title: 'Check', cron: '0 9 * * *', zone: 'UTC', program }
+  const primary = { provider: 'maiko-codex', model: 'default' } as const
+  expect((await engine.command({ ...create, policy: { models: { primary } } })).error).toBe('invalid')
+  await engine.command({ ...create, policy: { retryMinutes: [] } })
+  await engine.command({ id: local, action: 'run' })
+  await tick(0)
+  expect(items.get(local)?.history[0]?.delivery).toBe('sent')
+  expect(launch.mock.calls[0]?.[0].models).toBeUndefined()
 })

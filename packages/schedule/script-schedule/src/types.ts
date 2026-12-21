@@ -1,5 +1,16 @@
 import type { TaskPolicy } from '@deepseek-ai/dsh-schedule/client'
 
+/** A local CLI and a catalog model ID. No credentials are persisted. */
+export interface ScriptModel {
+  provider: 'maiko-claude' | 'maiko-codex'
+  model: string
+}
+
+/** Only opt-in scripts consume these choices. Native conversation delivery is independent. */
+export interface ScriptPolicy extends TaskPolicy {
+  models?: { primary: ScriptModel; backup?: ScriptModel | undefined } | undefined
+}
+
 /** A command is an executable and an argument vector. No implicit shell or environment overrides. */
 export interface ScriptProgram {
   executable: string
@@ -40,6 +51,8 @@ export interface ScriptRun {
   start: number
   end?: number | undefined
   status: RunStatus
+  aiStatus?: 'primary' | 'backup' | 'failed' | undefined
+  aiModel?: ScriptModel | undefined
   delivery?: 'sent' | 'failed' | 'skipped' | undefined
   /** Bounded diagnostic category, never raw subprocess output. */
   reason?: string | undefined
@@ -47,7 +60,7 @@ export interface ScriptRun {
 }
 /** Schedule settings and recent attempts visible in the desktop editor. */
 export interface ScriptTask extends ScriptChoice {
-  policy?: TaskPolicy | undefined
+  policy?: ScriptPolicy | undefined
   incident?: string | undefined
   notificationFailed?: boolean | undefined
   program?: ScriptProgram | undefined
@@ -64,7 +77,7 @@ export interface ScriptSnapshot {
 }
 /** Requested action and optional configuration for one task. */
 export interface ScriptCommand {
-  policy?: TaskPolicy | undefined
+  policy?: ScriptPolicy | undefined
   action: 'create' | 'edit' | 'pause' | 'resume' | 'run' | 'cancel' | 'delete'
   id: string
   program?: ScriptProgram | undefined

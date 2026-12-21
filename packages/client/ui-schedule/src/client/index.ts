@@ -77,7 +77,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /** Required services for catalogs, ambient Session marks, the right Sidebar, Remote queries, linked-Session navigation, and access. */
 export const inject = [
-  'slots', 'locale', 'remote', 'remote.schedule', 'remote.scriptSchedule', 'conversation', 'uiConversation', 'uiWorkspace', 'sessions',
+  'slots', 'locale', 'remote', 'remote.schedule', 'remote.session', 'remote.scriptSchedule', 'conversation', 'uiConversation', 'uiWorkspace', 'sessions',
   'workspaces', 'sidebarRightTabs', 'sidebarRight', 'remoteAccess',
 ]
 
@@ -234,6 +234,17 @@ export function apply(ctx: ClientContext): void {
       store: createEditorStore(),
       inject: (): TaskManagerInjected => ({
         ...detail,
+        loadModels: async () => {
+          const result = await ctx.remote.session.modelCatalog()
+          if (!result.ok) return []
+          return result.value.groups.flatMap((group) => {
+            const provider = group.id
+            if (provider !== 'maiko-claude' && provider !== 'maiko-codex') return []
+            return group.models.map(model => ({
+              provider, model: model.id, label: group.name + ' · ' + model.name,
+            }))
+          })
+        },
         scripts: async (input) => {
           const access = await localAccess()
           if (input) {

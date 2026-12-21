@@ -15,7 +15,7 @@ import type { CatalogSnapshot } from '../src/client/catalog-source.ts'
 import { rruleFromDraft, timingFromRecord } from '../src/client/editor-timing.ts'
 import { createAtScheduleRecord, createDailyScheduleRecord, createRRuleScheduleRecord, createWeeklyScheduleRecord } from '../../../schedule/schedule/src/domain.ts'
 import type { ScheduleId as createScheduleId } from '../../../schedule/schedule/src/types.ts'
-import { draftTarget, reapplyTaskDraft, taskDraft, taskDraftIssue, taskDraftPatch } from '../src/client/TaskEditorFields.tsx'
+import { draftTarget, newTaskDraft, reapplyTaskDraft, taskDraft, taskDraftIssue, taskDraftPatch } from '../src/client/TaskEditorFields.tsx'
 import { formatAvailableAt, formatScheduleFrequency, orderScheduleRecords, zoneLabel, zoneName } from '../src/client/schedule-format.ts'
 import { en, zh, ja, es, fr, de, ru, pt } from '../src/client/task-manager-locales.ts'
 import { pinSystemZone } from './zone-fixture.ts'
@@ -1714,3 +1714,20 @@ function rruleOf(timing: import('@deepseek-ai/dsh-schedule/client').ScheduleTimi
   if (timing?.kind !== 'rrule') throw new Error('expected RRULE timing')
   return timing.rrule
 }
+
+it('preserves local retry edits across an unrelated schedule revision without adding a script model', () => {
+  const draft = { ...taskDraft(task), policy: { retryMinutes: [2, 6] } }
+  const changes = taskDraftPatch(draft, task)
+  expect(changes.policy).toEqual(draft.policy)
+  expect(reapplyTaskDraft(draft, task, changes).policy).toEqual(draft.policy)
+})
+
+it('submits a saved conversation draft without an explicit policy without adding script routing fields', async () => {
+  const h = mount()
+  const panel = within(openManual())
+  const draft = { ...newTaskDraft(), title: task.title, prompt: task.prompt, policy: undefined }
+  act(() => { h.editor.actions.setDraft('new', { base: undefined, draft }) })
+  await act(async () => { fireEvent.click(panel.getByRole('button', { name: en['host.create'] })) })
+  expect(h.props.onCreateTask).toHaveBeenCalledOnce()
+  expect(vi.mocked(h.props.onCreateTask).mock.calls[0]?.[0]).not.toHaveProperty('policy')
+})

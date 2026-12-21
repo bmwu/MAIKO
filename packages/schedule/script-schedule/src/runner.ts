@@ -106,7 +106,7 @@ function diagnostic(text: string): string {
  * @returns Launcher with bounded output and cancellation support.
  */
 export function runner(subprocess: Context['subprocess']): Launch {
-  return async ({ argv, cwd, controller, ai, reportChatId }, signal) => {
+  return async ({ argv, cwd, controller, ai, reportChatId, models }, signal) => {
     const handle = subprocess.spawn({
       argv,
       cwd,
@@ -114,6 +114,7 @@ export function runner(subprocess: Context['subprocess']): Launch {
       graceMs: 1500,
       env: {
         ...(controller ? { MULTICA_CONTROLLER_ACTIVITY: '1' } : {}),
+        ...(models ? { MAIKO_AI_ROUTE: JSON.stringify(models) } : {}),
         ...(reportChatId ? { MAIKO_FEISHU_CHAT_ID: reportChatId } : {}),
       },
       stdio: { stdin: 'ignore', stdout: { maxBytes: 65536 }, stderr: { maxBytes: 8192 } },
@@ -130,6 +131,12 @@ export function runner(subprocess: Context['subprocess']): Launch {
     const err = stderr.readFrom(0).text
     const result = classify(exitCode, out.text, err, controller)
     if (result.status === 'failed' || result.status === 'transient') result.reason = diagnostic(err + '\n' + out.text)
+    if (models) {
+      const markers = err.split(/\r?\n/)
+      if (markers.includes('MAIKO_AI_STATUS=failed')) result.aiStatus = 'failed'
+      else if (models.backup && markers.includes('MAIKO_AI_STATUS=backup')) result.aiStatus = 'backup'
+      else if (markers.includes('MAIKO_AI_STATUS=primary')) result.aiStatus = 'primary'
+    }
     if (!ai) return result
     if (ai.when === 'changed' && result.status === 'success' && !changed(out.text)) {
       return { ...result, status: 'unchanged' }

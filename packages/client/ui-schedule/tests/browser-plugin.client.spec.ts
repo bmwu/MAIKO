@@ -76,6 +76,7 @@ function sidebarStubs(): SidebarStubs {
 }
 
 interface RemoteStubInput {
+  session?: object
   scriptSchedule?: object
   schedule?: object
   $on: (event: 'schedule/changed', listener: () => void) => () => void
@@ -104,6 +105,7 @@ async function baseContext(
   new RemoteStub(ctx, remote.$on)
   await ctx.plugin({ apply(provider: Context) {
     provider.provide('remote.scriptSchedule', (remote.scriptSchedule ?? {}) as never)
+    provider.provide('remote.session', (remote.session ?? {}) as never)
     provider.provide('remote.schedule', (remote.schedule ?? {}) as never)
   } }).await()
   ctx.provide('uiWorkspace', { openSession: vi.fn(), startSession: vi.fn() } as never)
@@ -169,8 +171,8 @@ interface HostPage {
  * @param schedule - Schedule Remote methods that the case stubs.
  * @returns the page face and its teardown.
  */
-async function hostPage(schedule: object, scriptSchedule: object = {}): Promise<HostPage> {
-  const ctx = await baseContext({ schedule, scriptSchedule, $on: () => () => {} })
+async function hostPage(schedule: object, scriptSchedule: object = {}, session: object = {}): Promise<HostPage> {
+  const ctx = await baseContext({ schedule, scriptSchedule, session, $on: () => () => {} })
   ctx.slots.register({ name: 'root', children: { main: { kind: 'keyed', scope: 'root' } } } as never, Empty)
   await ctx.plugin({ inject: [...inject], apply }).await()
   const face = injectedFace(ctx.slots.entries('main')[0]!, undefined as never) as TaskManagerInjected
@@ -205,9 +207,28 @@ describe('ui-schedule browser half', () => {
     } finally { await ctx.fiber.dispose() }
   })
 
+  it('offers only local CLI models from the workbench when editing a script', async () => {
+    const modelCatalog = vi.fn()
+      .mockResolvedValueOnce({ ok: true, value: { groups: [
+        { id: 'deepseek', name: 'DeepSeek', models: [{ id: 'api', name: 'API' }] },
+        { id: 'maiko-claude', name: 'Claude Code', models: [{ id: 'MiniMax', name: 'MiniMax' }] },
+        { id: 'maiko-codex', name: 'Codex', models: [{ id: 'default', name: 'Auto' }] },
+      ] } })
+      .mockResolvedValueOnce({ ok: false })
+    const page = await hostPage({ catalog: async () => ({ ok: true, value: [] }) }, {}, { modelCatalog })
+    try {
+      expect(modelCatalog).not.toHaveBeenCalled()
+      await expect(page.face.loadModels?.()).resolves.toEqual([
+        { provider: 'maiko-claude', model: 'MiniMax', label: 'Claude Code · MiniMax' },
+        { provider: 'maiko-codex', model: 'default', label: 'Codex · Auto' },
+      ])
+      await expect(page.face.loadModels?.()).resolves.toEqual([])
+    } finally { await page.close() }
+  })
+
   it('declares only the services used by registration', () => {
     expect(inject).toEqual([
-      'slots', 'locale', 'remote', 'remote.schedule', 'remote.scriptSchedule', 'conversation', 'uiConversation', 'uiWorkspace', 'sessions',
+      'slots', 'locale', 'remote', 'remote.schedule', 'remote.session', 'remote.scriptSchedule', 'conversation', 'uiConversation', 'uiWorkspace', 'sessions',
       'workspaces', 'sidebarRightTabs', 'sidebarRight', 'remoteAccess',
     ])
   })
@@ -963,4 +984,21 @@ it('routes script reads and actions through the dedicated Remote and contains tr
     expect((await face.scripts!()).error).toBe('unavailable')
     expect((await face.scripts!({ id: 'T04', action: 'resume' })).error).toBe('unavailable')
   } finally { await close() }
+})
+
+it('passes desktop access only for notification edits and leaves conversation task deletion untouched', async () => {
+  const rejected = vi.fn().mockRejectedValue(new Error('Offline'))
+  const { face, close } = await hostPage({ catalog: async () => ({ ok: true, value: [hostTask] }), edit: rejected, create: rejected })
+  try {
+    const policy = { reportChatId: 'oc_report' }
+    await face.hostActions.edit({ id: hostTask.id, action: 'update', patch: { policy } })
+    await face.hostActions.edit({ id: hostTask.id, action: 'delete' })
+    await face.onCreateTask({ title: 'Review', prompt: 'Review', policy, timing: { kind: 'rrule', rrule: '' },
+      target: { kind: 'session', sessionId: COLD_SESSION } })
+    expect(rejected.mock.calls[0]?.[0]).toMatchObject({ patch: { policy, policyAccess: '' } })
+    expect(rejected.mock.calls[1]?.[0]).toEqual({ id: hostTask.id, action: 'delete' })
+    expect(rejected.mock.calls[2]?.[0]).toMatchObject({ policy, policyAccess: '' })
+  } finally {
+    await close()
+  }
 })

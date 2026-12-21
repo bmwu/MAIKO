@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { taskPolicySchema } from '@deepseek-ai/dsh-schedule'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -7,7 +6,7 @@ import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { principalOf, Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { z } from 'zod'
 import { ScriptEngine, type StoredTask } from './engine.ts'
-import { programSchema, readRegistry } from './registry.ts'
+import { programSchema, readRegistry, scriptPolicySchema, scriptModelSchema } from './registry.ts'
 import { runner } from './runner.ts'
 import type { ScriptCommand, ScriptResponse, ScriptSnapshot } from './types.ts'
 
@@ -19,7 +18,7 @@ const taskSchema = z.strictObject({
   zone: z.string(),
   timeoutSeconds: z.int().positive(),
   fingerprint: z.string(),
-  policy: taskPolicySchema.optional(),
+  policy: scriptPolicySchema.optional(),
   incident: z.string().optional(),
   notificationFailed: z.boolean().optional(),
   reservation: z.uuid().optional(),
@@ -35,6 +34,8 @@ const taskSchema = z.strictObject({
         start: z.int(),
         end: z.int().optional(),
         attempt: z.int(),
+        aiStatus: z.enum(['primary', 'backup', 'failed']).optional(),
+        aiModel: scriptModelSchema.optional(),
         reason: z.string().max(64).optional(),
         exitCode: z.int().optional(),
         delivery: z.enum(['sent', 'failed', 'skipped']).optional(),

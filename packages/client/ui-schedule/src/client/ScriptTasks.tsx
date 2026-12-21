@@ -1,10 +1,11 @@
 import { AdvancedSettings, validPolicy } from './AdvancedSettings.tsx'
-import type { TaskPolicy } from '@deepseek-ai/dsh-schedule/client'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, IconClockOutlineRegular, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
+  ScriptPolicy,
+  ScriptModel,
   ScriptProgram,
   ScriptChoice,
   ScriptCommand,
@@ -131,16 +132,61 @@ const conditionKey = (when: Condition) =>
   when === 'changed' ? 'script.changed' : when === 'success' ? 'script.onSuccess' : 'script.onFailure'
 const presets = [['script.daily', '0 9 * * *'], ['script.weekdays', '0 9 * * 1-5'], ['script.interval', '*/15 * * * *']] as const
 
+type ModelOption = ScriptModel & { label: string }
+/** Read local CLI models from the workbench catalog on demand. */
+export type TaskModelLoader = () => Promise<ModelOption[]>
+const modelKey = (model?: ScriptModel) => model ? model.provider + '/' + model.model : ''
+const modelName = (model: ScriptModel) => (model.provider === 'maiko-claude' ? 'Claude Code' : 'Codex') + ' · ' + model.model
+
+function ScriptModels({ load, models, change, t, disabled }: {
+  load: TaskModelLoader
+  models: ScriptPolicy['models']
+  change: (models: ScriptPolicy['models']) => void
+  t: Translate
+  disabled: boolean
+}) {
+  const [options, setOptions] = useState<ModelOption[]>()
+  useEffect(() => {
+    let active = true
+    void load().catch(() => []).then((items) => { if (active) setOptions(items) })
+    return () => { active = false }
+  }, [load])
+  const row = (backup: boolean) => {
+    const selected = backup ? models?.backup : models?.primary
+    const initial = backup ? t('policy.noBackup') : t('policy.inherit')
+    const items = [{ id: 'none', label: initial }, ...(options ?? [])
+      .filter(item => !backup || modelKey(item) !== modelKey(models?.primary))
+      .map(item => ({ id: modelKey(item), label: item.label }))]
+    const value = modelKey(selected) || 'none'
+    return <RuleSelectRow label={backup ? t('policy.backup') : t('policy.primary')} value={value}
+      current={selected ? items.find(item => item.id === value)?.label ?? modelName(selected) : initial}
+      items={items} disabled={disabled || !options} onChange={(id) => {
+        const item = options?.find(option => modelKey(option) === id)
+        const model = item && { provider: item.provider, model: item.model }
+        if (backup && models) change({ primary: models.primary, backup: model })
+        else change(model && { primary: model, backup: id === modelKey(models?.backup) ? undefined : models?.backup })
+      }} />
+  }
+  return <div className={css.policySection}>
+    {row(false)}
+    {models && row(true)}
+    <span className={css.rowSummary}>{t('policy.scriptModels')}</span>
+    {options && !options.length && <span role="status" className={css.saveFailure}>{t('policy.modelsMissing')}</span>}
+  </div>
+}
+
 interface FormProps {
+  loadModels?: TaskModelLoader | undefined
   catalog: Catalog
   t: Translate
   close: () => void
 }
 
 /** Inspect or update the saved task. Creation always lives in the manual editor. */
-export function ScriptDialog({ catalog, t, selected, close }: FormProps & { selected: string }) {
+export function ScriptDialog({ catalog, t, loadModels, selected, close }: FormProps & { selected: string }) {
   const task = catalog.result?.snapshot.tasks.find(item => item.id === selected)
-  if (task) return <ScriptForm key={selected} catalog={catalog} t={t} task={task} hybrid={!!task.program?.ai} close={close} />
+  if (task) return <ScriptForm loadModels={loadModels} key={selected} catalog={catalog} t={t}
+    task={task} hybrid={!!task.program?.ai} close={close} />
   return <Modal open className={css.scriptDialog as string} contentClassName={css.confirmContent as string}
     title={t('detail.label')} closeLabel={t('clear.close')} onClose={close}>
     <p role="status">{t('detail.missing')}</p>
@@ -148,7 +194,7 @@ export function ScriptDialog({ catalog, t, selected, close }: FormProps & { sele
 }
 
 /** The same program, timing and conditional AI settings are editable after creation. */
-export function ScriptForm({ catalog, t, task, hybrid, close, created, inactive }: FormProps & {
+export function ScriptForm({ catalog, t, loadModels, task, hybrid, close, created, inactive }: FormProps & {
   task?: ScriptTask
   hybrid: boolean
   inactive?: boolean
@@ -168,7 +214,7 @@ export function ScriptForm({ catalog, t, task, hybrid, close, created, inactive 
     }
     return { executable, args, cwd, timeoutSeconds }
   })
-  const [policy, setPolicy] = useState<TaskPolicy | undefined>(() => task ? task.policy : { retryMinutes: [1, 5, 15] })
+  const [policy, setPolicy] = useState<ScriptPolicy | undefined>(() => task ? task.policy : { retryMinutes: [1, 5, 15] })
   const [when, setWhen] = useState<Condition>(task?.program?.ai?.when ?? 'changed')
   const [prompt, setPrompt] = useState(task?.program?.ai?.prompt ?? '')
   const settings = hybrid ? { ...program, ai: { when, prompt } } : program
@@ -188,8 +234,9 @@ export function ScriptForm({ catalog, t, task, hybrid, close, created, inactive 
   const pending = task?.retry !== undefined
   const send = async (value: ScriptChoice, action: ScriptCommand['action']) => {
     const { id, title, cron, zone } = value
+    const saved = hybrid && policy?.models ? { ...policy, models: undefined } : policy
     const ok = await catalog.request(action === 'create' || action === 'edit'
-      ? { id, action, title, cron, zone, ...(policy ? { policy } : {}), ...(inline ? { program: settings } : {}) } : { id, action })
+      ? { id, action, title, cron, zone, ...(saved ? { policy: saved } : {}), ...(inline ? { program: settings } : {}) } : { id, action })
     setConfirm(undefined)
     setError(!ok)
     if (!ok) return
@@ -315,6 +362,8 @@ export function ScriptForm({ catalog, t, task, hybrid, close, created, inactive 
           onChange={(e) => { setDraft({ ...draft, zone: e.target.value }) }}
         />
       </label>}
+      {!hybrid && loadModels && <ScriptModels t={t} load={loadModels} models={policy?.models} disabled={disabled}
+        change={(models) => { setPolicy({ ...policy, models }) }} />}
       <AdvancedSettings script value={policy} onChange={setPolicy} disabled={disabled} t={t} />
       {task?.notificationFailed && <span role="alert" className={css.saveFailure}>{t('policy.failed')}</span>}
       {task && dirty && <span className={css.rowSummary}>{t('script.edited')}</span>}
@@ -326,6 +375,8 @@ export function ScriptForm({ catalog, t, task, hybrid, close, created, inactive 
           {task.history.map(run => (
             <div key={run.id}>
               {outcome(run, t)}
+              {run.aiStatus && <div className={css.rowSummary}>{t(`policy.ai.${run.aiStatus}`)}
+                {run.aiModel && ' · ' + modelName(run.aiModel)}</div>}
               {['failed', 'startup', 'transient'].includes(run.status) && (
                 <div className={css.saveFailure}>{t(reasonKey(run.reason))}</div>
               )}
