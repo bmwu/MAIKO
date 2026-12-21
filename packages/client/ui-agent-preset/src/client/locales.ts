@@ -10,6 +10,7 @@ export type AgentPresetSettingsKey =
   | 'seatHint'
   | 'headerHint'
   | 'panel'
+  | 'panelIntro'
   | 'cliHeading'
   | 'cliIntro'
   | 'cliDescription'
@@ -95,6 +96,7 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   seatHint: 'Choose the agent preset for your new task',
   headerHint: 'The agent preset chosen when this task started',
   panel: 'AI',
+  panelIntro: 'Manage agent presets, memory and AI CLIs. View skills, teams and runtime details for the current conversation.',
   cliHeading: 'AI CLIs',
   cliIntro: 'Delegate independent tasks to Claude Code or Codex. MAIKO uses their native authentication and settings.',
   cliDescription: 'Runs one task in a fresh isolated CLI session and returns its answer to the current agent.',
@@ -192,6 +194,7 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   seatHint: '选择新任务使用的 Agent 预设',
   headerHint: '本任务的 Agent 预设，在任务开始时确定',
   panel: 'AI',
+  panelIntro: '管理智能体预设、记忆和 AI CLI，查看当前会话的技能、小队和运行时。',
   cliHeading: 'AI CLI',
   cliIntro: '把独立任务委派给 Claude Code 或 Codex。MAIKO 沿用它们的原生认证和设置。',
   cliDescription: '在全新隔离的 CLI 会话中运行单个任务，并把答案返回给当前智能体。',
@@ -291,6 +294,7 @@ export const ja = {
   'seatHint': '新しいタスクで使用するエージェントプリセットを選択',
   'headerHint': 'このタスクの開始時に選択されたエージェントプリセット',
   'panel': 'AI',
+  'panelIntro': 'エージェントのプリセット、メモリ、AI CLI を管理し、現在の会話のスキル、チーム、ランタイムを確認します。',
   'cliHeading': 'AI CLI',
   'cliIntro': '独立したタスクを Claude Code または Codex に委任します。MAIKO はネイティブの認証と設定を使用します。',
   'cliDescription': '新しい分離された CLI セッションで 1 つのタスクを実行し、回答を現在のエージェントに返します。',
@@ -376,6 +380,7 @@ export const es = {
   seatHint: 'Elija el agente preestablecido para su nueva tarea',
   headerHint: 'El agente preestablecido elegido cuando comenzó esta tarea',
   panel: 'AI',
+  panelIntro: 'Gestiona los ajustes de agentes, la memoria y las CLI de IA. Consulta las habilidades, el equipo y el entorno de ejecución de esta conversación.',
   cliHeading: 'CLI de IA',
   cliIntro: 'Delegue tareas independientes a Claude Code o Codex. MAIKO usa su autenticación y configuración nativas.',
   cliDescription: 'Ejecuta una tarea en una sesión de CLI nueva y aislada y devuelve la respuesta al agente actual.',
@@ -473,6 +478,7 @@ export const fr = {
   seatHint: "Choisissez le préréglage d'agent pour votre nouvelle tâche",
   headerHint: "Le préréglage d'agent choisi au démarrage de cette tâche",
   panel: 'AI',
+  panelIntro: 'Gérez les préréglages des agents, la mémoire et les CLI d’IA. Consultez les compétences, l’équipe et l’environnement de la conversation.',
   cliHeading: 'CLI d’IA',
   cliIntro: 'Déléguez des tâches indépendantes à Claude Code ou Codex. MAIKO utilise leur authentification et leurs paramètres natifs.',
   cliDescription: 'Exécute une tâche dans une nouvelle session CLI isolée et renvoie sa réponse à l’agent actuel.',
@@ -570,6 +576,7 @@ export const de = {
   seatHint: 'Wählen Sie die Agentenvoreinstellung für Ihre neue Aufgabe',
   headerHint: 'Die Agentenvoreinstellung, die beim Start dieser Aufgabe ausgewählt wurde',
   panel: 'AI',
+  panelIntro: 'Agentenvoreinstellungen, Speicher und KI-CLIs verwalten und Skills, Team und Laufzeit der aktuellen Unterhaltung ansehen.',
   cliHeading: 'KI-CLIs',
   cliIntro: 'Delegieren Sie unabhängige Aufgaben an Claude Code oder Codex. MAIKO verwendet deren native Authentifizierung und Einstellungen.',
   cliDescription: 'Führt eine Aufgabe in einer neuen isolierten CLI-Sitzung aus und gibt die Antwort an den aktuellen Agenten zurück.',
@@ -667,6 +674,7 @@ export const ru = {
   seatHint: 'Выберите предустановку агента для вашей новой задачи',
   headerHint: 'Предварительная настройка агента, выбранная при запуске этой задачи',
   panel: 'AI',
+  panelIntro: 'Управляйте настройками агентов, памятью и CLI для ИИ. Смотрите навыки, команду и среду выполнения текущей беседы.',
   cliHeading: 'CLI для ИИ',
   cliIntro: 'Делегируйте независимые задачи Claude Code или Codex. MAIKO использует их собственную аутентификацию и настройки.',
   cliDescription: 'Выполняет одну задачу в новом изолированном сеансе CLI и возвращает ответ текущему агенту.',
@@ -764,6 +772,7 @@ export const pt = {
   seatHint: 'Escolha a predefinição de agente para sua nova tarefa',
   headerHint: 'A predefinição do agente escolhida quando esta tarefa foi iniciada',
   panel: 'AI',
+  panelIntro: 'Gerencie as predefinições de agentes, a memória e as CLIs de IA. Veja as habilidades, a equipe e o ambiente de execução desta conversa.',
   cliHeading: 'CLIs de IA',
   cliIntro: 'Delegue tarefas independentes ao Claude Code ou Codex. O MAIKO usa a autenticação e as configurações nativas deles.',
   cliDescription: 'Executa uma tarefa em uma nova sessão de CLI isolada e devolve a resposta ao agente atual.',

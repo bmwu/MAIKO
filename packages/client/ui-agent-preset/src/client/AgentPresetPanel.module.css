@@ -3,12 +3,34 @@
   width: 100%;
   height: 100%;
   overflow: auto;
-  padding: 32px clamp(24px, 5vw, 64px) 48px;
+  padding: 28px clamp(24px, 4vw, 48px) 48px;
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--dsw-alias-bg-base);
   display: flex;
   flex-direction: column;
-  gap: 40px;
+  align-items: center;
+  gap: 32px;
+}
+
+/* As on the Plugins page, scroll the whole pane but center one content column. */
+.page > * {
+  flex: none;
+  width: 100%;
+  max-width: 960px;
+}
+
+.pageTitle {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 28px;
+}
+
+.pageIntro {
+  margin: 4px 0 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
 }
 
 /* Keep scrolling content below the native controls when only the icon rail remains. */
@@ -19,34 +41,33 @@
 .cliSection {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  max-width: 720px;
+  gap: 8px;
 }
 
 .sectionHeader {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .sectionTitle {
   margin: 0;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 500;
-  line-height: 24px;
+  line-height: 22px;
 }
 
 .sectionIntro {
   margin: 0;
   color: var(--dsw-alias-label-tertiary);
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .cliCards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -54,25 +75,21 @@
 
 .cliCard {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
-  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
-  border-radius: var(--dsw-radius-xl);
-  background: var(--dsw-alias-settings-card-fill);
+  gap: 14px;
+  padding-block: 8px;
 }
 
 .cliAction {
-  grid-column: 1 / -1;
   justify-self: end;
 }
 
 .cliArtwork {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-lg);
 }
@@ -85,8 +102,9 @@
 }
 
 .cliName {
-  font-size: 15px;
-  line-height: 21px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
 }
 
 .cliDescription {
@@ -418,7 +436,17 @@
 
 @media (max-width: 767px) {
   .page {
-    padding: 24px 20px 40px;
+    padding-inline: 20px;
+  }
+
+  .cliCard {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 8px;
+  }
+
+  .cliAction {
+    grid-column: 2;
+    justify-self: start;
   }
 
   .skillCard {

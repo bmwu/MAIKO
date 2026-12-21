@@ -239,7 +239,11 @@ export function AgentPresetPanel({
       onClick={() => { openConversation(selectedSession.id) }}>{t('teamOpen')}</Button>
   </div>
 
-  return <main className={css.page}>
+  return <main className={css.page} data-ai-panel aria-labelledby="maiko-ai-heading">
+    <header>
+      <h1 className={css.pageTitle} id="maiko-ai-heading">{t('panel')}</h1>
+      <p className={css.pageIntro}>{t('panelIntro')}</p>
+    </header>
     {renderFactorySlot('settings.section.view', { id: 'agent-presets', close })}
     <section className={css.cliSection} aria-labelledby="maiko-ai-memory-heading">
       <div className={css.sectionHeader}>

@@ -8,6 +8,7 @@ import { AgentPresetPanel, type AgentPresetPanelProps } from '../src/client/Agen
 afterEach(cleanup)
 
 const copy: Record<string, string> = {
+  panel: 'AI', panelIntro: 'AI panel overview',
   cliHeading: 'AI CLIs', cliIntro: 'CLI intro', cliDescription: 'CLI description',
   cliManageNamed: 'Manage {name}', memoryHeading: 'Memory', memoryIntro: 'Memory intro',
   memoryDescription: 'Memory description', memoryManage: 'Manage memory', memoryProvider: 'Hindsight',
@@ -68,7 +69,9 @@ it('renders the canonical Agent preset section and forwards its leave action', (
   expect(vi.mocked(props.renderFactorySlot).mock.calls[0]?.[1]).toMatchObject({ id: 'agent-presets' })
   screen.getByRole('button', { name: 'agent-presets' }).click()
   expect(props.close).toHaveBeenCalledOnce()
-  expect(screen.getByRole('main')).toBeDefined()
+  const panel = screen.getByRole('main', { name: 'AI' })
+  expect(within(panel).getByRole('heading', { level: 1, name: 'AI' })).toBeDefined()
+  expect(within(panel).getByText('AI panel overview')).toBeDefined()
   expect(screen.getByRole('heading', { name: 'AI CLIs' })).toBeDefined()
   expect(screen.getByRole('heading', { name: 'Skills' })).toBeDefined()
   expect(screen.getByRole('heading', { name: 'Agent Teams' })).toBeDefined()
@@ -161,7 +164,7 @@ it('renders the selected conversation runtime from the canonical model directory
       byId: { [sessionId]: { id: sessionId, displayTitle: 'Runtime task', running: false, blank: false, updatedAt: 1, retainedBy: { mainView: 1 } } },
     }),
     loadRuntime, openConversation,
-  } as never)} />)
+  })} />)
 
   expect(await screen.findByText('DeepSeek · Reasoner')).toBeDefined()
   const section = screen.getByRole('heading', { name: 'Runtime' }).closest('section')
@@ -191,7 +194,7 @@ it('keeps runtime failure retryable and reports an unroutable saved selection', 
       byId: { [sessionId]: { id: sessionId, displayTitle: 'Saved route', running: false, blank: false, updatedAt: 1, retainedBy: { mainView: 1 } } },
     }),
     loadRuntime,
-  } as never)} />)
+  })} />)
 
   expect((await screen.findByRole('alert')).textContent).toContain('Runtime failed: catalog disconnected')
   screen.getByRole('button', { name: 'Retry Runtime' }).click()
@@ -212,7 +215,7 @@ it('ignores a Runtime failure that settles after the selected view unmounts', as
       byId: { [sessionId]: { id: sessionId, displayTitle: 'Late runtime', running: false, blank: false, updatedAt: 1, retainedBy: { mainView: 1 } } },
     }),
     loadRuntime: vi.fn(() => pending.promise),
-  } as never)} />)
+  })} />)
 
   expect(screen.getByText('Loading Runtime')).toBeDefined()
   view.unmount()
@@ -234,7 +237,7 @@ it('loads, filters, labels, and opens the selected conversation Skill catalog', 
       byId: { [sessionId]: { id: sessionId, displayTitle: 'Skills', running: false, blank: false, updatedAt: 1, retainedBy: { mainView: 1 } } },
     }),
     listSkills, openSkill,
-  } as never)
+  })
   render(<AgentPresetPanel {...props} />)
 
   expect(await screen.findByText('/document-writer')).toBeDefined()
@@ -263,7 +266,7 @@ it('keeps a failed Skill read retryable', async () => {
       byId: { [sessionId]: { id: sessionId, displayTitle: 'Retry', running: false, blank: false, updatedAt: 1, retainedBy: { mainView: 1 } } },
     }),
     listSkills,
-  } as never)
+  })
   render(<AgentPresetPanel {...props} />)
 
   expect((await screen.findByRole('alert')).textContent).toContain('Failed: offline')
@@ -286,17 +289,17 @@ it('renders an empty catalog and ignores late success and failure after cancella
     }
   const view = render(<AgentPresetPanel {...panelProps({
     useSessions: sessionsHook(state('one')), listSkills,
-  } as never)} />)
+  })} />)
   view.rerender(<AgentPresetPanel {...panelProps({
     useSessions: sessionsHook(state('two')), listSkills,
-  } as never)} />)
+  })} />)
   await act(async () => { first.resolve([]); await first.promise })
   view.rerender(<AgentPresetPanel {...panelProps({
     useSessions: sessionsHook(state()), listSkills,
-  } as never)} />)
+  })} />)
   await act(async () => { second.reject(new Error('late')); await second.promise.catch(() => {}) })
   view.rerender(<AgentPresetPanel {...panelProps({
     useSessions: sessionsHook(state('empty')), listSkills,
-  } as never)} />)
+  })} />)
   expect(await screen.findByText('No Skills')).toBeDefined()
 })

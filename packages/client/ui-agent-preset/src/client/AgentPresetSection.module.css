@@ -6,6 +6,28 @@
   color: var(--dsw-alias-label-primary);
 }
 
+/* This section also appears in Settings, where it keeps its narrower layout. */
+:global([data-ai-panel]) .section {
+  flex: none;
+  width: 100%;
+  max-width: 960px;
+  gap: 16px;
+}
+
+:global([data-ai-panel]) .title {
+  font-size: 14px;
+  line-height: 22px;
+}
+
+:global([data-ai-panel]) .intro {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+:global([data-ai-panel]) .cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 268px), 1fr));
+}
+
 .title {
   margin: 0;
   font-size: 16px;
@@ -343,6 +365,13 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity .12s;
+}
+
+/* The view button is on the outside edge of each card. Keep its tooltip inside. */
+:global([data-ai-panel]) .iconButton::after {
+  left: auto;
+  right: 0;
+  transform: none;
 }
 
 .iconButton:focus-visible::after {
