@@ -39,7 +39,14 @@ export function changed(text: string): boolean {
   }
 }
 
-/** Never persist stdout or stderr in the script run history. */
+/**
+ * Never persist stdout or stderr in the script run history.
+ * @param exit - Process exit code or null after a signal.
+ * @param stdout - Bounded standard output.
+ * @param stderr - Bounded diagnostics.
+ * @param controller - Whether the Multica result contract is required.
+ * @returns Run outcome for the scheduler.
+ */
 export function classify(exit: number | null, stdout: string, stderr: string, controller: boolean): Result {
   const code = exit === null ? {} : { exitCode: exit }
   let data: Record<string, unknown> = {}
@@ -66,6 +73,11 @@ export function classify(exit: number | null, stdout: string, stderr: string, co
   return { ...code, status: 'success' }
 }
 
+/**
+ * Create a local script launcher.
+ * @param subprocess - Host process service.
+ * @returns Launcher with bounded output and cancellation support.
+ */
 export function runner(subprocess: Context['subprocess']): Launch {
   return async ({ argv, cwd, controller, ai }, signal) => {
     const handle = subprocess.spawn({

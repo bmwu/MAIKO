@@ -3,18 +3,23 @@ import { Cron } from '@deepseek-ai/dsh-util-time'
 import { inlineDefinition, programSchema, type Definition } from './registry.ts'
 import type { ScriptCommand, ScriptResponse, ScriptRun, ScriptSnapshot, ScriptTask } from './types.ts'
 
+/** Task with the approved command fingerprint and optional conversation reservation. */
 export interface StoredTask extends ScriptTask {
   fingerprint: string
   reservation?: string | undefined
 }
+/** Persistence operations used by the desktop scheduler. */
 export interface Store {
   entries(): Iterable<readonly [string, StoredTask]>
   get(id: string): StoredTask | undefined
   put(id: string, task: StoredTask): Promise<unknown>
   delete(id: string): Promise<unknown>
 }
+/** Execution outcome with transient output for conditional AI delivery. */
 export type Result = Pick<ScriptRun, 'status' | 'exitCode'> & { output?: string }
+/** Send one matching result to the reserved conversation. */
 export type Deliver = (task: StoredTask, text: string, signal: AbortSignal) => Promise<void>
+/** Start a registered program with cancellation support. */
 export type Launch = (definition: Definition, signal: AbortSignal) => Promise<Result>
 const delays = [60000, 300000, 900000]
 function nextTime(cron: string, zone: string, now: number): number {
@@ -79,6 +84,10 @@ export class ScriptEngine {
     })
   }
 
+  /**
+   * Read the current desktop task list.
+   * @returns Scheduler state, choices and tasks.
+   */
   snapshot(): ScriptSnapshot {
     return {
       state: this.failed || this.stopped ? 'unavailable' : 'ready',
@@ -87,6 +96,11 @@ export class ScriptEngine {
     }
   }
 
+  /**
+   * Apply a task operation.
+   * @param input - Requested operation and task settings.
+   * @returns Updated task list or a rejection with the current snapshot.
+   */
   async command(input: ScriptCommand): Promise<ScriptResponse> {
     return this.serial(async () => {
       const respond = (error?: ScriptResponse['error']): ScriptResponse =>
@@ -278,6 +292,10 @@ export class ScriptEngine {
     this.arm()
   }
 
+  /**
+   * Stop scheduling and cancel outstanding work.
+   * @returns Resolves after shutdown.
+   */
   async close(): Promise<void> {
     this.stopped = true
     clearTimeout(this.alarm)

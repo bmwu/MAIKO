@@ -174,6 +174,16 @@ Shared management service; reads and management writes never activate a Session,
  */
 async submit(id: ScheduleId, candidate: AutomationCandidate): Promise<void>
 
+/** Deliver an already scheduled observation without registering a second timer.
+ * @param id - Desktop task identity reserved by the script plugin.
+ * @param title - Initial conversation name.
+ * @param cwd - Script working directory.
+ * @param text - User instruction followed by quoted output.
+ * @param signal - Cancel before enqueue.
+ * @returns A durable inbox acknowledgement.
+ */
+async submitScript(id: string, title: string, cwd: string, text: string, signal: AbortSignal): Promise<void>
+
 /** Read effective delivery limits without loading or activating a task.
  * @returns The configured minimum spacing between deliveries that each create a Session, in seconds.
  */

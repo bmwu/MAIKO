@@ -9,6 +9,7 @@ export interface ScriptProgram {
     prompt: string
   } | undefined
 }
+/** Public schedule defaults for a locally registered program. */
 export interface ScriptChoice {
   id: string
   title: string
@@ -16,6 +17,7 @@ export interface ScriptChoice {
   zone: string
   timeoutSeconds: number
 }
+/** Execution state independent of AI delivery status. */
 export type RunStatus =
   | 'running'
   | 'success'
@@ -26,6 +28,7 @@ export type RunStatus =
   | 'interrupted'
   | 'skipped'
   | 'transient'
+/** One attempt recorded without the process output. */
 export interface ScriptRun {
   id: string
   source: 'manual' | 'scheduled' | 'retry'
@@ -37,6 +40,7 @@ export interface ScriptRun {
   delivery?: 'sent' | 'failed' | 'skipped' | undefined
   exitCode?: number | undefined
 }
+/** Schedule settings and recent attempts visible in the desktop editor. */
 export interface ScriptTask extends ScriptChoice {
   program?: ScriptProgram | undefined
   enabled: boolean
@@ -44,11 +48,13 @@ export interface ScriptTask extends ScriptChoice {
   retry?: number | undefined
   history: ScriptRun[]
 }
+/** Scheduler availability, registered choices and configured tasks. */
 export interface ScriptSnapshot {
   state: 'ready' | 'otherHost' | 'invalid' | 'busy' | 'unavailable'
   choices: ScriptChoice[]
   tasks: ScriptTask[]
 }
+/** Requested action and optional configuration for one task. */
 export interface ScriptCommand {
   action: 'create' | 'edit' | 'pause' | 'resume' | 'run' | 'cancel' | 'delete'
   id: string
@@ -57,6 +63,7 @@ export interface ScriptCommand {
   cron?: string
   zone?: string
 }
+/** Updated scheduler view and any rejected command reason. */
 export interface ScriptResponse {
   snapshot: ScriptSnapshot
   error?: 'invalid' | 'busy' | 'unavailable'

@@ -11,7 +11,7 @@ English | [中文](README.zh.md)
 
 The Automation tasks page and right Sidebar task tab use the same editor for task rules, saved delivery records, deletion, and conversation navigation. Manual creation and target selection use the Host Schedule service; conversation cards, header clocks, and Session row marks retain their existing locations.
 
-MAIKO adds AI, Script and Script + AI to manual creation. The packaged desktop accepts the program, arguments, directory, schedule and optional AI condition in this editor. See [script tasks](../../schedule/script-schedule/README.zh.md).
+MAIKO adds AI, Script and Script + AI to manual creation. The packaged desktop accepts the program, arguments, directory, schedule and optional AI condition in this editor. See [script tasks](../../schedule/script-schedule/README.md).
 
 ## Table of Contents
 

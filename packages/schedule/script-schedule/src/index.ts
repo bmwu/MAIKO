@@ -50,13 +50,18 @@ const taskSchema = z.strictObject({
     )
     .max(50),
 })
+/** Local storage schema for script task definitions and execution history. */
 export const scriptDomain = defineDomain({
   name: 'script_schedule',
   version: 1,
   tables: { tasks: domainTable<string, StoredTask>(taskSchema) },
 })
 
-/** SQLite releases the exclusive lock on process death, without a stale pid-file race. */
+/**
+ * SQLite releases the exclusive lock on process death, without a stale pid-file race.
+ * @param home - MAIKO directory shared by local scheduler instances.
+ * @returns Callback that releases the exclusive lock.
+ */
 export async function claim(home: string): Promise<() => void> {
   const { DatabaseSync } = await import('node:sqlite')
   const database = new DatabaseSync(join(home, 'script-schedule.lock.sqlite'))
@@ -145,6 +150,11 @@ export class ScriptSchedule extends TypertRemoteService {
     return !principalOf(this.ctx.invocation) && !!access && createHash('sha256').update(access).digest('hex') === hash
   }
 
+  /**
+   * List tasks for the authorized desktop.
+   * @param access - Local desktop capability.
+   * @returns Scheduler snapshot with no tasks for unauthorized callers.
+   */
   @Remote('list')
   async list(access?: string): Promise<ScriptSnapshot> {
     if (!this.authorized(access)) return { state: 'otherHost', choices: [], tasks: [] }
@@ -152,6 +162,12 @@ export class ScriptSchedule extends TypertRemoteService {
     return this.engine?.snapshot() ?? { state: this.state, choices: [], tasks: [] }
   }
 
+  /**
+   * Manage a task from the authorized desktop.
+   * @param input - Task operation.
+   * @param access - Local desktop capability.
+   * @returns Current snapshot and any command error.
+   */
   @Remote('manage')
   async manage(input: ScriptCommand, access?: string): Promise<ScriptResponse> {
     if (!this.authorized(access)) return { snapshot: await this.list(access), error: 'unavailable' }

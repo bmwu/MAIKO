@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
-import type { HostObservable, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { HostObservable, SlotRendererHost, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PanelInfo } from './service.ts'
 import { AppFrame } from './AppFrame.tsx'
 import type { AppFrameInjected } from './AppFrame.tsx'
@@ -195,14 +195,17 @@ export function apply(ctx: ClientContext): void {
     }
     // The sidebar owns this optional keyed slot. Follow its live registrations so
     // loading or removing a plugin never leaves a permanent empty column.
+    // ui-sidebar depends on ui-layout, so its optional slots are visible through
+    // the runtime inspection API even when this package is compiled on its own.
+    const sidebarSlots: Pick<SlotRendererHost, 'entriesOfSlot' | 'subscribe'> = ctx.slots
     const sidebarContext: HostObservable<boolean> = {
       getSnapshot: () => {
         const id = panelInfo.getSnapshot().activePanelId
-        return id === null || ctx.slots.entriesOfSlot('sidebar.panel.context').some(entry => entry.options.key === id)
+        return id === null || sidebarSlots.entriesOfSlot('sidebar.panel.context').some(entry => entry.options.key === id)
       },
       subscribe: (listener) => {
         const offPanel = panelInfo.subscribe(listener)
-        const offContext = ctx.slots.subscribe('sidebar.panel.context', listener)
+        const offContext = sidebarSlots.subscribe('sidebar.panel.context', listener)
         return () => { offPanel(); offContext() }
       },
     }

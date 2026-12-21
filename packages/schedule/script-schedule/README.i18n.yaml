@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/schedule/script-schedule/README.md
+/:
+  en: 61434d11dd3145d0
+  zh: c80f712776cc85de
+/deepseek-ai-dsh-script-schedule:
+  en: 8d93e583e8d838eb
+  zh: ba313dbfbe4255bd
+/deepseek-ai-dsh-script-schedule/summary:
+  en: 0c6fe9141b27663f
+  zh: a141d1fc82aee2dd
+/deepseek-ai-dsh-script-schedule/table-of-contents:
+  en: 396ac72e0ccc96e6
+  zh: 9751724f0f62c138
+/deepseek-ai-dsh-script-schedule/configure-and-test:
+  en: 763ec3f909f9e328
+  zh: 64674501d2a34d93
+/deepseek-ai-dsh-script-schedule/existing-registrations:
+  en: 970c231720d69436
+  zh: e6b104eda1f51e3c
+/deepseek-ai-dsh-script-schedule/execution:
+  en: 232dca9274d5d183
+  zh: dbb8fd6514b9dc64
+/deepseek-ai-dsh-script-schedule/multica-cutover:
+  en: e821d4d1e9623525
+  zh: 446d3bccb2435327
+/deepseek-ai-dsh-script-schedule/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-script-schedule/model-experience/conditional-delivery:
+  en: 68ebc3347af89e1c
+  zh: 3b96ac0914172770
+/deepseek-ai-dsh-script-schedule/model-experience/conditional-delivery/what-the-model-sees:
+  en: fb7c0d06d827e5b8
+  zh: f824024751dabb77
+/deepseek-ai-dsh-script-schedule/model-experience/conditional-delivery/token-effect:
+  en: 96f0bbd1678657b3
+  zh: 1a8123ec125611f1
+/deepseek-ai-dsh-script-schedule/model-experience/conditional-delivery/kv-cache-effect:
+  en: 7ee2553196266901
+  zh: 757bef1d2a046e7a
+/deepseek-ai-dsh-script-schedule/known-limitations-and-deferred-work:
+  en: cf367824d568ea58
+  zh: f607f89cbdbe013a
+/deepseek-ai-dsh-script-schedule/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: fb3900485bcc14a3

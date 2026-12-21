@@ -3677,6 +3677,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['SOURCE_INPUT_TOO_LARGE before delivery if the encoded text exceeds the limit. Submission also rejects if the caller is disposed, the runtime or task is unavailable, or delivery fails. A receipt write can fail after the inbox is persisted; submission does not retry.'],
       },
       {
+        signature: 'async submitScript(id: string, title: string, cwd: string, text: string, signal: AbortSignal): Promise<void>',
+        description: 'Deliver an already scheduled observation without registering a second timer.',
+        parameters: [{ name: 'id', description: 'Desktop task identity reserved by the script plugin.' }, { name: 'title', description: 'Initial conversation name.' }, { name: 'cwd', description: 'Script working directory.' }, { name: 'text', description: 'User instruction followed by quoted output.' }, { name: 'signal', description: 'Cancel before enqueue.' }],
+        returns: 'A durable inbox acknowledgement.',
+      },
+      {
         signature: '@Remote(\'deliveryLimits\') deliveryLimits(): { readonly newSessionIntervalSeconds: number }',
         description: 'Read effective delivery limits without loading or activating a task.',
         parameters: [],

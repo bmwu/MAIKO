@@ -35,6 +35,7 @@ const custom = z.strictObject({
     .max(32),
   cwd: path,
 })
+/** Validate a custom local program and its optional AI delivery policy. */
 export const programSchema = custom.pick({ executable: true, args: true, cwd: true, timeoutSeconds: true }).extend({
   ai: z.strictObject({
     when: z.enum(['changed', 'success', 'failure']),
@@ -72,7 +73,12 @@ const templates = [
   ['T06', '多开周报', '0 14 * * 5', 1740, 'multica-duokai-operations', 'briefing', '--slot', 'weekly'],
 ] as const
 
-/** Bind an enabled schedule to the exact executable and arguments approved at creation. */
+/**
+ * Bind an enabled schedule to the exact executable and arguments approved at creation.
+ * @param input - Parsed registry file contents.
+ * @param host - Expected machine identifier.
+ * @returns Registered programs or undefined for a different host.
+ */
 export function registry(input: unknown, host: string): Definition[] | undefined {
   const config = schema.parse(input)
   if (config.host !== host) return undefined
@@ -100,7 +106,12 @@ export function registry(input: unknown, host: string): Definition[] | undefined
   return [...definitions.values()]
 }
 
-/** Owner-only file, no symlinks, no workspace-controlled config or remote registration. */
+/**
+ * Owner-only file, no symlinks, no workspace-controlled config or remote registration.
+ * @param home - Local MAIKO directory.
+ * @param host - Expected machine identifier.
+ * @returns Registered programs or undefined for a different host.
+ */
 export function readRegistry(home: string, host: string): Definition[] | undefined {
   const fd = openSync(
     join(home, 'script-schedule.json'),

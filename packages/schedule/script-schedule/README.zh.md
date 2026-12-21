@@ -1,7 +1,27 @@
-# MAIKO 桌面脚本定时任务
+---
+description: "在桌面端定时运行本地脚本，并按条件将结果发送到 AI 会话。"
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-script-schedule
+
+[English](README.md) | 中文
+
+## 概述
 
 在正式版 MAIKO 桌面端点击「定时任务 → 新建任务」直接打开手动创建页。AI 沿用 DSH 会话任务。脚本和脚本 + AI 共用本地脚本执行器，直接在页面配置，保存即生效。独立 Web Host、远程配对浏览器和开发版不提供本机脚本权限。完全退出客户端期间不会执行。
 
+## 目录
+
+- [页面配置与试跑](#configure-and-test)
+- [兼容已有登记](#existing-registrations)
+- [执行约定](#execution)
+- [Multica 切换清单](#multica-cutover)
+- [模型体验](#model-experience)
+- [已知限制与后续工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
+
+<a id="configure-and-test"></a>
 ## 页面配置与试跑
 
 1. 选择「脚本」，填写任务名称、程序绝对路径、运行参数、工作目录、超时秒数、五段 Cron 和时区。参数每行一个，空格会保留，不隐式展开 Shell。运行 Python 时，程序填解释器绝对路径，第一行参数填脚本绝对路径。参数和指令会随任务保存，不要填写密钥。
@@ -10,10 +30,12 @@
 4. 命中条件后，DSH 把指令、结果状态、退出码和标准输出发往任务专属会话，首次创建，后续复用。工作目录改变时重新分配会话。标准输出会进入会话历史，勿输出敏感内容。标准错误不会交给 AI。「已发送给 AI」表示会话已持久化消息，模型回复请在工作区查看。投递失败不会重跑脚本。
 5. 修改程序、参数、工作目录、超时或 AI 条件及指令会暂停任务。仅改名称、时间和时区保留启停状态。请单独保护程序文件，文件内容变更不改变路径指纹。
 
+<a id="existing-registrations"></a>
 ## 兼容已有登记
 
 可选的 `MAIKO_HOME/script-schedule.json` 继续支持原登记项。文件属主须为当前用户，权限为 0600，不接受符号链接。已有登记项从「手动创建 → 脚本」选择，仍由本地登记文件管理命令。无登记文件时可直接配置自定义脚本。文件损坏或绑定其他主机时执行器保持关闭。
 
+<a id="execution"></a>
 ## 执行约定
 
 - 每个登记 ID 对应一个任务。自定义任务把程序和参数存放在当前桌面端的任务记录中。程序继承本地用户权限，仅选择可信脚本。
@@ -23,6 +45,7 @@
 - 自定义脚本退出 0 默认成功。JSON 中的 `ok:false` 或 `business_outcome:"failed"` 记为失败，`quiet:true`、`changed:false` 或 `business_outcome:"no_op"` 记为无变化，`skipped:true` 记为跳过。退出 75 表示可重试。标准输出超过 64 KiB 按失败处理，标准错误最多读取 8 KiB。任务记录仅保留最近 50 次的状态、投递结果、触发方式、时间、尝试次数和退出码。
 - 不自动发送失败通知。定时任务页显示结果。企业脚本仍由原命令自行产生业务通知，失败通知策略需要在切换前单独确认。
 
+<a id="multica-cutover"></a>
 ## Multica 切换清单
 
 登记表可额外配置 `"multica": {"root": "/绝对路径/multica", "allow": ["T04"]}`。这里只是开放选项，仍需手动创建任务。以下命令均从该目录的 `bin` 启动，仍依赖原脚本、配置、权限和业务状态库。固定任务会设置 `MULTICA_CONTROLLER_ACTIVITY=1`，并要求结果包含 `ok:true`。正式模板的「立即运行」会执行真实业务。
@@ -39,3 +62,36 @@
 先运行隔离测试，核对脚本依赖、状态库、去重及失败告警，再逐项切换。停原任务并确认没有在途运行后，才恢复 MAIKO 对应任务。回滚时先暂停 MAIKO，检查运行记录和外部结果，再恢复原任务。保留原有暂停状态。依赖工单、审核和异步回执的任务不适用这六个模板。
 
 在仓库根目录运行 `MAIKO_MULTICA_FIXTURE_ROOT=/绝对路径/multica pnpm exec vitest run packages/schedule/script-schedule/tests` 可包含 T04 隔离试跑。该用例使用 Multica 测试样本、临时 SQLite 和 `--dry-run`，不连接正式数据源、不发送通知。
+
+<a id="model-experience"></a>
+## 模型体验
+
+### 条件投递
+
+#### 模型看到什么
+
+仅在满足 AI 投递条件时发送指令和引用的脚本结果。标准错误（`stderr`）留在本地。
+
+#### Token 影响
+
+纯脚本运行不调用模型。投递的输出会增加输入 Token。
+
+#### KV Cache 影响
+
+每次投递向任务会话追加一条消息。缓存复用取决于服务商。
+
+## 已知限制与后续工作
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- 客户端需要保持运行。锁只覆盖一个主目录，无法跨设备去重。
+
+<a id="dev-note"></a>
+### 开发备注
+
+<details>
+<summary>维护者工作上下文，点击展开</summary>
+
+无。
+
+</details>

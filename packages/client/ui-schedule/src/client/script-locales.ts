@@ -56,6 +56,7 @@ export const scriptEn = {
   'script.retryRun': 'Retry',
   'script.real': 'Run the saved script now? This can send notifications or update data.',
 }
+/** Chinese labels for the desktop script task editor and run history. */
 export const scriptZh: Record<keyof typeof scriptEn, string> = {
   'script.all': '全部类型',
   'script.hybrid': '脚本 + AI',
