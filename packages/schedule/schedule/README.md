@@ -13,6 +13,8 @@ Schedule sends instructions at a chosen time or on a repeating schedule. Ask an 
 
 The MAIKO [script plugin](../script-schedule/README.md) owns script timing and history. When its condition matches, the Host-only `submitScript` method delivers one message to a reserved conversation without adding another scheduled rule.
 
+Advanced settings apply to timed AI inbox delivery. Retries cover errors before enqueue. A failed acknowledgement after enqueue blocks a replay of that occurrence. Feishu notifications describe delivery only. Model completion remains in the conversation.
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)

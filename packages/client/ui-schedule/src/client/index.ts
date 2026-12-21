@@ -167,6 +167,10 @@ export function apply(ctx: ClientContext): void {
       removeInactive: () => ctx.remote.schedule.deleteInactive(),
       refresh,
     })
+    const localAccess = async () => {
+      const desktop = (globalThis as { dshDesktop?: { scriptAccess?: () => Promise<string> } }).dshDesktop
+      return await desktop?.scriptAccess?.() ?? ''
+    }
     const detail: TaskDetailInjected & ScheduleTaskCatalogInjected = {
       hooks: manager.hooks,
       onDelete: reportedDelete(manager.onDelete),
@@ -175,7 +179,10 @@ export function apply(ctx: ClientContext): void {
       onOpenSession: openSession,
       hostActions: {
         edit: async (request) => {
-          const result = await settle(() => ctx.remote.schedule.edit(request))
+          const patch = request.action === 'update' ? request.patch : undefined
+          const input = request.action === 'update' && (patch?.policy?.reportChatId || patch?.policy?.alerts)
+            ? { ...request, patch: { ...request.patch, policyAccess: await localAccess() } } : request
+          const result = await settle(() => ctx.remote.schedule.edit(input))
           if (result === undefined) return { failed: 'host.saveError' }
           if (!result.ok) return { failed: inputCorrection(result.error) ?? 'host.saveError' }
           await refresh()
@@ -228,8 +235,7 @@ export function apply(ctx: ClientContext): void {
       inject: (): TaskManagerInjected => ({
         ...detail,
         scripts: async (input) => {
-          const desktop = (globalThis as { dshDesktop?: { scriptAccess?: () => Promise<string> } }).dshDesktop
-          const access = await desktop?.scriptAccess?.() ?? ''
+          const access = await localAccess()
           if (input) {
             const result = await settle(() => ctx.remote.scriptSchedule.manage(input, access))
             if (result?.ok) return result.value
@@ -246,7 +252,9 @@ export function apply(ctx: ClientContext): void {
           deleteToast.reportClear(outcome)
         },
         onCreateTask: async (request) => {
-          const result = await settle(() => ctx.remote.schedule.create(request))
+          const input = request.policy?.reportChatId || request.policy?.alerts
+            ? { ...request, policyAccess: await localAccess() } : request
+          const result = await settle(() => ctx.remote.schedule.create(input))
           if (result === undefined) return { failed: 'host.createError' }
           if (!result.ok) return { failed: inputCorrection(result.error) ?? 'host.createError' }
           manager.retainCreated(result.value)

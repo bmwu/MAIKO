@@ -603,3 +603,23 @@ it('resumes a stored RFC-valid RRULE without reapplying the stricter new-rule au
   expect(await test.service.edit({ id: record.id, action: 'update', patch: { active: true } }))
     .toMatchObject({ ...record, status: 'active' })
 })
+
+it('persists AI retry edits without changing the schedule or storing the desktop capability', async () => {
+  const { service } = await setup()
+  const created = await service.create({
+    title: 'Weekly', prompt: 'Review', timing: { kind: 'rrule', rrule: daily }, policy: { retryMinutes: [2] },
+  })
+  expect(created.policy?.retryMinutes).toEqual([2])
+  const policy = { retryMinutes: [3], reportChatId: 'oc_report' }
+  await expect(service.edit({ id: created.id, action: 'update', patch: { policy } },
+    brandString<SessionId>('agent'))).rejects.toThrow('local desktop')
+  vi.stubEnv('MAIKO_SCRIPT_DESKTOP', '1')
+  vi.stubEnv('MAIKO_SCRIPT_ACCESS_HASH', undefined)
+  try {
+    const saved = await service.edit({ id: created.id, action: 'update', patch: { policy, policyAccess: 'private' } })
+    expect(saved).toMatchObject({ policy, scheduledAt: created.scheduledAt })
+    expect(JSON.stringify(await service.catalog())).not.toContain('private')
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})

@@ -13,6 +13,7 @@ import {
 import { CatalogFeedback } from './CatalogFeedback.tsx'
 import { DeliveryHistory, type DeliveryHistoryInjected } from './DeliveryHistory.tsx'
 import type { CatalogDeleteOutcome, CatalogSnapshot } from './catalog-source.ts'
+import { AdvancedSettings } from './AdvancedSettings.tsx'
 import { TaskEditorFields, draftTarget, newTaskDraft, projectChoices, reapplyTaskDraft, taskDraft, taskDraftIssue, taskDraftPatch } from './TaskEditorFields.tsx'
 import type { TaskEditorDraft } from './TaskEditorFields.tsx'
 import type { TaskEditorStoreProps } from './editor-store.ts'
@@ -277,7 +278,7 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
     const existingBase = base as ScheduleCatalogEntry
     const outcome = task === undefined
       ? await props.onCreateTask({ title: draft.title.trim(), prompt: draft.prompt.trim(),
-        timing: timingFromDraft(draft, true), target: draftTarget(draft) })
+        ...(draft.policy ? { policy: draft.policy } : {}), timing: timingFromDraft(draft, true), target: draftTarget(draft) })
       : await hostActions.edit({ id: task.id, action: 'update', patch: taskDraftPatch(draft, existingBase, true),
         expectedUpdatedAt: existingBase.updatedAt ?? null })
     if (outcome === 'saved' || 'created' in outcome) {
@@ -396,6 +397,10 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
             <TaskEditorFields draft={draft} onChange={setDraft}
               disabled={pending || executionActive || deletingTask} held={actionHold}
               projects={projects} original={base} t={t} />
+            <AdvancedSettings script={false} value={draft.policy} onChange={(policy) => { setDraft({ ...draft, policy }) }}
+              disabled={pending || executionActive || deletingTask} t={t} />
+            {task?.notificationFailed && <p role="alert" className={css.saveFailure}>{t('policy.failed')}</p>}
+            {task?.retryAt && <p role="status">{t('script.retry')} · {new Date(task.retryAt).toLocaleString()}</p>}
             {draft.target === 'new'
             && <NewSessionLimit load={hostActions.loadNewSessionInterval} t={t} />}
             {failure === null && issue !== undefined && issue !== 'incomplete'

@@ -852,3 +852,30 @@ describe('Schedule dispatch failures and concurrent changes', () => {
     expect(test.resolve).not.toHaveBeenCalled()
   })
 })
+
+it('retries an opted-in AI task after a pre-enqueue activation failure and clears the retry after delivery', async () => {
+  const row = task(createAfterScheduleRecord(brandString<ScheduleId>('retry'), 'Review', 1, Date.now() - 2000, 'Review'))
+  const tasks: ScheduleTask[] = [{ ...row, policy: { retryMinutes: [2] } }]
+  const test = await setup(tasks)
+  test.resolve.mockRejectedValueOnce(new Error('offline'))
+  test.runtime.requestDrive()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(tasks[0]?.retryAt).toBe(Date.now() + 120000)
+  await vi.advanceTimersByTimeAsync(119999)
+  expect(test.followup).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(test.followup).toHaveBeenCalledOnce()
+  expect(tasks[0]?.status).toBe('ended')
+  expect(tasks[0]?.retryAt).toBeUndefined()
+})
+
+it('does not replay AI instructions after an uncertain persistence acknowledgement', async () => {
+  const row = task(createAfterScheduleRecord(brandString<ScheduleId>('uncertain-ai'), 'Review', 1, Date.now() - 2000, 'Review'))
+  const tasks: ScheduleTask[] = [{ ...row, policy: { retryMinutes: [1, 5] } }]
+  const test = await setup(tasks)
+  test.flush.mockRejectedValue(new Error('disk failure'))
+  test.runtime.requestDrive()
+  await vi.advanceTimersByTimeAsync(600000)
+  expect(test.followup).toHaveBeenCalledOnce()
+  expect(tasks[0]?.status).toBe('paused')
+})

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type {} from '@deepseek-ai/dsh-schedule'
+import { taskPolicySchema } from '@deepseek-ai/dsh-schedule'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -19,6 +19,9 @@ const taskSchema = z.strictObject({
   zone: z.string(),
   timeoutSeconds: z.int().positive(),
   fingerprint: z.string(),
+  policy: taskPolicySchema.optional(),
+  incident: z.string().optional(),
+  notificationFailed: z.boolean().optional(),
   reservation: z.uuid().optional(),
   program: programSchema.optional(),
   enabled: z.boolean(),
@@ -32,6 +35,7 @@ const taskSchema = z.strictObject({
         start: z.int(),
         end: z.int().optional(),
         attempt: z.int(),
+        reason: z.string().max(64).optional(),
         exitCode: z.int().optional(),
         delivery: z.enum(['sent', 'failed', 'skipped']).optional(),
         source: z.enum(['manual', 'scheduled', 'retry']),
@@ -40,6 +44,7 @@ const taskSchema = z.strictObject({
           'success',
           'failed',
           'timeout',
+          'startup',
           'transient',
           'unchanged',
           'cancelled',

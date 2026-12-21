@@ -13,6 +13,8 @@ The Automation tasks page and right Sidebar task tab use the same editor for tas
 
 MAIKO adds AI, Script and Script + AI to manual creation. The packaged desktop accepts the program, arguments, directory, schedule and optional AI condition in this editor. See [script tasks](../../schedule/script-schedule/README.md).
 
+Advanced settings start collapsed. Configure independent Feishu destinations for reports and alerts. The script editor keeps the title and actions visible while scrolling through up to 50 recent attempts. New failures show recognized diagnostics.
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)

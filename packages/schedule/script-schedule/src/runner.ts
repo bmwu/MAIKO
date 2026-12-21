@@ -73,19 +73,49 @@ export function classify(exit: number | null, stdout: string, stderr: string, co
   return { ...code, status: 'success' }
 }
 
+/** Match known failures without recording arbitrary stdout, paths or secrets. */
+function diagnostic(text: string): string {
+  const rules: [RegExp, string][] = [
+    [/capacity totals are inconsistent/i, 'capacityTotals'],
+    [/capacity status counts are inconsistent/i, 'capacityCounts'],
+    [/baseline/i, 'baseline'],
+    [/network_timeout|timed? ?out|TimeoutExpired/i, 'networkTimeout'],
+    [/network_unavailable|connection refused|connection reset/i, 'network'],
+    [/incomplete_result|incomplete or inaccurate/i, 'incomplete'],
+    [/FeishuError/i, 'feishu'],
+    [/login_required|session_expired|token expired/i, 'login'],
+    [/client_update_required/i, 'update'],
+    [/unauthorized|authentication|forbidden|access.denied|credential|permission_denied|HTTP 40[13]/i, 'access'],
+    [/SLS query/i, 'source'],
+    [/ModuleNotFoundError|ImportError|cannot find module/i, 'dependency'],
+    [/No such file|FileNotFoundError|ENOENT|can't open file/i, 'missing'],
+    [/PermissionError|permission denied|EACCES/i, 'permission'],
+    [/SyntaxError|syntax error/i, 'syntax'],
+    [/disk is full|no space left/i, 'disk'],
+    [/database is locked/i, 'locked'],
+    [/invalid.*config|configuration|KeyError/i, 'config'],
+    [/HTTP 429|rate.limit/i, 'limit'],
+    [/upstream_unavailable|HTTP 50[234]/i, 'upstream'],
+  ]
+  return rules.find(([pattern]) => pattern.test(text))?.[1] ?? 'unknown'
+}
+
 /**
  * Create a local script launcher.
  * @param subprocess - Host process service.
  * @returns Launcher with bounded output and cancellation support.
  */
 export function runner(subprocess: Context['subprocess']): Launch {
-  return async ({ argv, cwd, controller, ai }, signal) => {
+  return async ({ argv, cwd, controller, ai, reportChatId }, signal) => {
     const handle = subprocess.spawn({
       argv,
       cwd,
       signal,
       graceMs: 1500,
-      env: controller ? { MULTICA_CONTROLLER_ACTIVITY: '1' } : {},
+      env: {
+        ...(controller ? { MULTICA_CONTROLLER_ACTIVITY: '1' } : {}),
+        ...(reportChatId ? { MAIKO_FEISHU_CHAT_ID: reportChatId } : {}),
+      },
       stdio: { stdin: 'ignore', stdout: { maxBytes: 65536 }, stderr: { maxBytes: 8192 } },
     })
     const { exitCode } = await handle.done
@@ -94,10 +124,12 @@ export function runner(subprocess: Context['subprocess']): Launch {
       await handle.waitForExit()
     }
     const { stdout, stderr } = handle.collected
-    if (!stdout || !stderr) return { status: 'failed' }
+    if (!stdout || !stderr) return { status: 'failed', reason: 'process' }
     const out = stdout.readFrom(0)
-    if (out.lossy) return { status: 'failed' }
-    const result = classify(exitCode, out.text, stderr.readFrom(0).text, controller)
+    if (out.lossy) return { status: 'failed', reason: 'overflow' }
+    const err = stderr.readFrom(0).text
+    const result = classify(exitCode, out.text, err, controller)
+    if (result.status === 'failed' || result.status === 'transient') result.reason = diagnostic(err + '\n' + out.text)
     if (!ai) return result
     if (ai.when === 'changed' && result.status === 'success' && !changed(out.text)) {
       return { ...result, status: 'unchanged' }

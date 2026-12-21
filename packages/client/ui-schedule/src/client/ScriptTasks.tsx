@@ -1,3 +1,5 @@
+import { AdvancedSettings, validPolicy } from './AdvancedSettings.tsx'
+import type { TaskPolicy } from '@deepseek-ai/dsh-schedule/client'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, IconClockOutlineRegular, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -138,10 +140,10 @@ interface FormProps {
 /** Inspect or update the saved task. Creation always lives in the manual editor. */
 export function ScriptDialog({ catalog, t, selected, close }: FormProps & { selected: string }) {
   const task = catalog.result?.snapshot.tasks.find(item => item.id === selected)
-  return <Modal open className={css.confirmDialog as string} contentClassName={css.confirmContent as string}
-    title={task?.title ?? t('detail.label')} closeLabel={t('clear.close')} onClose={close}>
-    {task ? <ScriptForm catalog={catalog} t={t} task={task} hybrid={!!task.program?.ai} close={close} />
-      : <p role="status">{t('detail.missing')}</p>}
+  if (task) return <ScriptForm key={selected} catalog={catalog} t={t} task={task} hybrid={!!task.program?.ai} close={close} />
+  return <Modal open className={css.scriptDialog as string} contentClassName={css.confirmContent as string}
+    title={t('detail.label')} closeLabel={t('clear.close')} onClose={close}>
+    <p role="status">{t('detail.missing')}</p>
   </Modal>
 }
 
@@ -166,14 +168,16 @@ export function ScriptForm({ catalog, t, task, hybrid, close, created, inactive 
     }
     return { executable, args, cwd, timeoutSeconds }
   })
+  const [policy, setPolicy] = useState<TaskPolicy | undefined>(() => task ? task.policy : { retryMinutes: [1, 5, 15] })
   const [when, setWhen] = useState<Condition>(task?.program?.ai?.when ?? 'changed')
   const [prompt, setPrompt] = useState(task?.program?.ai?.prompt ?? '')
   const settings = hybrid ? { ...program, ai: { when, prompt } } : program
-  const dirty = task && (task.title !== draft.title || task.cron !== draft.cron || task.zone !== draft.zone ||
+  const dirty = task && (JSON.stringify(policy) !== JSON.stringify(task.policy) || task.title !== draft.title ||
+    task.cron !== draft.cron || task.zone !== draft.zone ||
     (inline && (program.executable !== task.program?.executable || program.cwd !== task.program.cwd ||
       program.timeoutSeconds !== task.program.timeoutSeconds || program.args.join('\n') !== task.program.args.join('\n') ||
       (hybrid && (prompt !== task.program.ai?.prompt || when !== task.program.ai.when)))))
-  const valid = !!draft.title.trim() && !!draft.zone.trim() && !!draft.cron.trim() &&
+  const valid = validPolicy(policy) && !!draft.title.trim() && !!draft.zone.trim() && !!draft.cron.trim() &&
     (!inline || (program.executable.startsWith('/') && program.cwd.startsWith('/') &&
       Number.isInteger(program.timeoutSeconds) && program.timeoutSeconds > 0 && program.timeoutSeconds <= 3600 &&
       (!hybrid || !!prompt.trim())))
@@ -185,7 +189,7 @@ export function ScriptForm({ catalog, t, task, hybrid, close, created, inactive 
   const send = async (value: ScriptChoice, action: ScriptCommand['action']) => {
     const { id, title, cron, zone } = value
     const ok = await catalog.request(action === 'create' || action === 'edit'
-      ? { id, action, title, cron, zone, ...(inline ? { program: settings } : {}) } : { id, action })
+      ? { id, action, title, cron, zone, ...(policy ? { policy } : {}), ...(inline ? { program: settings } : {}) } : { id, action })
     setConfirm(undefined)
     setError(!ok)
     if (!ok) return
@@ -196,11 +200,55 @@ export function ScriptForm({ catalog, t, task, hybrid, close, created, inactive 
   // Preserve the script draft when the user temporarily switches to the AI editor.
   if (inactive) return null
   if (snapshot?.state !== 'ready') return <ScriptNotice snapshot={snapshot} t={t} />
-  return (
+  const actions = confirm ? (
+    <>
+      <strong>{t(confirm === 'run' ? 'script.real' : 'script.confirm')}</strong>
+      <div className={css.confirmActions}>
+        <Button onClick={() => { setConfirm(undefined) }}>{t('rule.cancel')}</Button>
+        <Button variant="primary" disabled={catalog.busy} onClick={() => void send(draft, confirm)}>
+          {t(confirm === 'run' ? 'host.run' : 'delete.confirm')}
+        </Button>
+      </div>
+    </>
+  ) : (
+    <div className={css.confirmActions}>
+      {task && (
+        <>
+          <Button
+            disabled={catalog.busy || running}
+            className={css.deleteButton}
+            onClick={() => { setConfirm('delete') }}
+          >
+            {t('delete.action')}
+          </Button>
+          <Button
+            disabled={catalog.busy || running || (!task.enabled && dirty)}
+            onClick={() => void send(draft, task.enabled ? 'pause' : 'resume')}
+          >
+            {t(task.enabled ? 'host.pause' : 'host.resume')}
+          </Button>
+          {running ? (
+            <Button disabled={catalog.busy} onClick={() => void send(draft, 'cancel')}>
+              {t('script.cancel')}
+            </Button>
+          ) : (
+            <Button variant="outline" disabled={disabled || dirty} onClick={() => { setConfirm('run') }}>
+              {t('host.run')}
+            </Button>
+          )}
+        </>
+      )}
+      {!task && <Button disabled={catalog.busy} onClick={close}>{t('rule.cancel')}</Button>}
+      <Button disabled={disabled || !valid} variant="primary"  onClick={() => void send(draft, task ? 'edit' : 'create')}>
+        {t(task ? 'rule.save' : 'host.create')}
+      </Button>
+    </div>
+  )
+  const body = (
     <div className={css.scriptForm}>
       {!task && !hybrid && available.length > 0 && <div className={css.scriptPresets}>
         {[custom, ...available].map(item => <Button key={item.id} variant={draft.id === item.id ? 'primary' : 'outline'}
-          size="sm" disabled={disabled} onClick={() => { setDraft(item) }}>{item.title || t('script.custom')}</Button>)}
+          size="sm" disabled={disabled} onClick={() => { setDraft(item); setPolicy(item === custom ? { retryMinutes: [1, 5, 15] } : undefined) }}>{item.title || t('script.custom')}</Button>)}
       </div>}
 
       <span className={css.rowSummary}>
@@ -267,52 +315,10 @@ export function ScriptForm({ catalog, t, task, hybrid, close, created, inactive 
           onChange={(e) => { setDraft({ ...draft, zone: e.target.value }) }}
         />
       </label>}
+      <AdvancedSettings script value={policy} onChange={setPolicy} disabled={disabled} t={t} />
+      {task?.notificationFailed && <span role="alert" className={css.saveFailure}>{t('policy.failed')}</span>}
       {task && dirty && <span className={css.rowSummary}>{t('script.edited')}</span>}
       {error && <div role="alert">{t(`script.${catalog.result?.error ?? 'invalid'}`)}</div>}
-      {confirm ? (
-        <>
-          <strong>{t(confirm === 'run' ? 'script.real' : 'script.confirm')}</strong>
-          <div className={css.confirmActions}>
-            <Button onClick={() => { setConfirm(undefined) }}>{t('rule.cancel')}</Button>
-            <Button variant="primary" disabled={catalog.busy} onClick={() => void send(draft, confirm)}>
-              {t(confirm === 'run' ? 'host.run' : 'delete.confirm')}
-            </Button>
-          </div>
-        </>
-      ) : (
-        <div className={css.confirmActions}>
-          {task && (
-            <>
-              <Button
-                disabled={catalog.busy || running}
-                className={css.deleteButton}
-                onClick={() => { setConfirm('delete') }}
-              >
-                {t('delete.action')}
-              </Button>
-              <Button
-                disabled={catalog.busy || running || (!task.enabled && dirty)}
-                onClick={() => void send(draft, task.enabled ? 'pause' : 'resume')}
-              >
-                {t(task.enabled ? 'host.pause' : 'host.resume')}
-              </Button>
-              {running ? (
-                <Button disabled={catalog.busy} onClick={() => void send(draft, 'cancel')}>
-                  {t('script.cancel')}
-                </Button>
-              ) : (
-                <Button variant="outline" disabled={disabled || dirty} onClick={() => { setConfirm('run') }}>
-                  {t('host.run')}
-                </Button>
-              )}
-            </>
-          )}
-          {!task && <Button disabled={catalog.busy} onClick={close}>{t('rule.cancel')}</Button>}
-          <Button disabled={disabled || !valid} variant="primary"  onClick={() => void send(draft, task ? 'edit' : 'create')}>
-            {t(task ? 'rule.save' : 'host.create')}
-          </Button>
-        </div>
-      )}
       {task && (
         <>
           <strong>{t('script.history')}</strong>
@@ -320,6 +326,9 @@ export function ScriptForm({ catalog, t, task, hybrid, close, created, inactive 
           {task.history.map(run => (
             <div key={run.id}>
               {outcome(run, t)}
+              {['failed', 'startup', 'transient'].includes(run.status) && (
+                <div className={css.saveFailure}>{t(reasonKey(run.reason))}</div>
+              )}
               <div className={css.rowSummary}>
                 {time(run.start)} · {t(run.source === 'retry' ? 'script.retryRun' : `script.${run.source}`)} ·{' '}
                 {t('script.attempt')} {run.attempt}
@@ -330,4 +339,19 @@ export function ScriptForm({ catalog, t, task, hybrid, close, created, inactive 
       )}
     </div>
   )
+  if (!task) return <>{body}{actions}</>
+  return <Modal open className={css.scriptDialog as string} contentClassName={css.scriptContent as string}
+    title={task.title} closeLabel={t('clear.close')} onClose={close} footer={actions}>
+    {body}
+  </Modal>
+}
+
+const reasons = [
+  'missing', 'spawn', 'capacityCounts', 'capacityTotals', 'baseline', 'networkTimeout', 'network', 'incomplete', 'feishu',
+  'access', 'source', 'dependency', 'permission', 'syntax', 'disk', 'locked', 'config', 'limit', 'upstream', 'overflow',
+  'process', 'unknown', 'legacy', 'login', 'update',
+] as const
+function reasonKey(reason?: string): `reason.${typeof reasons[number]}` {
+  const category = reason === undefined ? 'legacy' : reasons.find(value => value === reason) ?? 'unknown'
+  return `reason.${category}`
 }

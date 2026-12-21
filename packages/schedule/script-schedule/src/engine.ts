@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { taskPolicySchema, notifyOutcome, type Notify } from '@deepseek-ai/dsh-schedule'
 import { Cron } from '@deepseek-ai/dsh-util-time'
 import { inlineDefinition, programSchema, type Definition } from './registry.ts'
 import type { ScriptCommand, ScriptResponse, ScriptRun, ScriptSnapshot, ScriptTask } from './types.ts'
@@ -16,7 +17,7 @@ export interface Store {
   delete(id: string): Promise<unknown>
 }
 /** Execution outcome with transient output for conditional AI delivery. */
-export type Result = Pick<ScriptRun, 'status' | 'exitCode'> & { output?: string }
+export type Result = Pick<ScriptRun, 'status' | 'exitCode' | 'reason'> & { output?: string }
 /** Send one matching result to the reserved conversation. */
 export type Deliver = (task: StoredTask, text: string, signal: AbortSignal) => Promise<void>
 /** Start a registered program with cancellation support. */
@@ -44,6 +45,7 @@ export class ScriptEngine {
     definitions: Definition[],
     private launch: Launch,
     private deliver?: Deliver,
+    private notify?: Notify,
   ) {
     this.registry = new Map(definitions.map(def => [def.choice.id, def]))
   }
@@ -143,6 +145,8 @@ export class ScriptEngine {
       }
       if (action !== 'create' && action !== 'edit' && action !== 'resume') return respond('invalid')
       if (task?.retry !== undefined) return respond('busy')
+      const parsed = taskPolicySchema.optional().safeParse(input.policy)
+      if (!parsed.success || (parsed.data && action === 'resume')) return respond('invalid')
       const base = task ?? def.choice
       const title = (input.title ?? base.title).trim()
       const cron = (input.cron ?? base.cron).trim()
@@ -152,6 +156,11 @@ export class ScriptEngine {
       if (!Number.isFinite(next)) return respond('invalid')
       await this.store.put(id, {
         ...base,
+        ...(parsed.data ? {
+          policy: parsed.data,
+          ...(JSON.stringify(parsed.data.alerts) !== JSON.stringify(task?.policy?.alerts)
+            ? { incident: undefined, notificationFailed: undefined } : {}),
+        } : {}),
         title,
         cron,
         zone,
@@ -242,23 +251,35 @@ export class ScriptEngine {
     const timer = setTimeout(() => { controller.abort('timeout') }, row.timeoutSeconds * 1000)
     let result: Result
     try {
-      result = controller.signal.aborted ? { status: 'interrupted' } : await this.launch(def, controller.signal)
-    } catch {
-      result = { status: 'failed' }
+      const chat = row.policy?.scriptReports && row.policy.reportChatId
+      result = controller.signal.aborted ? { status: 'interrupted' }
+        : await this.launch(chat ? { ...def, reportChatId: chat } : def, controller.signal)
+    } catch (error) {
+      const code = error instanceof Error && 'code' in error ? error.code : undefined
+      const startup = typeof code === 'string' && [
+        'SUBPROCESS_EXECUTABLE_NOT_FOUND', 'SUBPROCESS_SPAWN_NOT_FOUND', 'SUBPROCESS_SPAWN_FAILED',
+        'ENOENT', 'EACCES', 'ENOEXEC', 'ENOTDIR',
+      ].includes(code)
+      result = startup ? { status: 'startup', reason: code === 'ENOENT' || code.endsWith('NOT_FOUND') ? 'missing' : 'spawn' }
+        : { status: 'failed', reason: 'process' }
     } finally {
       clearTimeout(timer)
     }
     const status = controller.signal.aborted
       ? (controller.signal.reason as 'timeout' | 'cancelled' | 'interrupted')
       : result.status
-    const delay = delays[run.attempt - 1]
-    const retry = row.enabled && run.source !== 'manual' && status === 'transient' && delay !== undefined
+    const intervals = row.policy?.retryMinutes
+    const minutes = intervals?.[run.attempt - 1]
+    const delay = intervals === undefined ? delays[run.attempt - 1] : minutes === undefined ? undefined : minutes * 60000
+    // A killed process may have completed external writes. Never replay timeouts or cancellations.
+    const retryable = status === 'transient' || (intervals !== undefined && (status === 'failed' || status === 'startup'))
+    const retry = row.enabled && run.source !== 'manual' && retryable && delay !== undefined
       ? Date.now() + delay : undefined
     let delivery: ScriptRun['delivery']
     if (def.ai) {
       delivery = 'skipped'
       const trigger = def.ai.when === 'failure'
-        ? status === 'failed' || (status === 'transient' && retry === undefined)
+        ? (status === 'failed' || status === 'startup' || status === 'transient') && retry === undefined
         : status === 'success'
       if (trigger && !controller.signal.aborted) {
         try {
@@ -274,12 +295,23 @@ export class ScriptEngine {
       }
     }
     const end = Date.now()
+    const problem = status === 'timeout' || status === 'startup' ? status
+      : status === 'failed' || status === 'transient' || delivery === 'failed' ? 'failure' : undefined
+    const terminal = retry === undefined && (problem || status === 'success' || status === 'unchanged')
+    const notification = row.policy && terminal ? await notifyOutcome(row, {
+      title: row.title,
+      detail: delivery === 'failed' ? 'AI 投递失败' : status === 'timeout' ? String(row.timeoutSeconds) + ' s'
+        : [result.reason, problem && result.exitCode !== undefined ? '退出码 ' + String(result.exitCode) : ''].filter(Boolean).join(' · '),
+      ...(problem ? { problem } : status === 'success' ? { success: delivery === 'sent' ? '脚本完成，已投递至 AI 会话' : '脚本执行成功' } : {}),
+    }, this.notify) : {}
     await this.serial(async () => {
       const next = row.enabled && row.next <= end ? nextTime(row.cron, row.zone, end) : row.next
-      const finished: ScriptRun = { ...run, status, end, ...(delivery ? { delivery } : {}),
+      const finished: ScriptRun = {
+        ...run, status, end, ...(result.reason ? { reason: result.reason } : {}), ...(delivery ? { delivery } : {}),
         ...(result.exitCode === undefined ? {} : { exitCode: result.exitCode }) }
       await this.store.put(row.id, {
         ...row,
+        ...notification,
         retry,
         next: Number.isFinite(next) ? next : row.next,
         enabled: row.enabled && status !== 'interrupted' && Number.isFinite(next),

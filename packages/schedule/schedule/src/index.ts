@@ -1,15 +1,16 @@
 /** Host-wide durable reminders and shared human/model management. */
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import z from '@deepseek-ai/schemastery'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+export { taskPolicySchema, notifyOutcome, type Notify } from './policy.ts'
 import { SourceError } from './source-error.ts'
 import { rethrowAfterCleanup } from './cleanup-failure.ts'
 import type { AutomationCandidate } from './source-types.ts'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { RemoteError, TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol'
+import { principalOf, RemoteError, TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol'
 import type { Domain } from '@deepseek-ai/dsh-storage-domain'
 import { delegationDepthOf } from '@deepseek-ai/dsh-subagent'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -215,6 +216,8 @@ function revisedTask(
   const { pendingDelivery, ...kept } = current
   return scheduleTaskSchema.parse({
     ...kept, record, target: nextTarget,
+    ...(patch.policy ? { policy: patch.policy, incident: undefined, notificationFailed: undefined } : {}),
+    ...(patch.policy || changedRule || retargeted || patch.active !== undefined ? { retryAt: undefined, retries: undefined } : {}),
     involvedSessionIds: involved(actorSessionId, nextTarget, current.involvedSessionIds), status, updatedAt,
     ...(pendingDelivery === undefined || changedRule || retargeted ? {} : { pendingDelivery }),
   })
@@ -440,6 +443,7 @@ export class ScheduleService extends TypertRemoteService {
     actorSessionId?: SessionId,
     signal?: AbortSignal,
   ): Promise<ScheduleCatalogEntry> {
+    this.checkPolicy(request, actorSessionId)
     const id = brandString<ScheduleId>(`schedule-${randomUUID()}`)
     const now = Date.now()
     const record = createScheduleRecord(id, request.title, request.prompt, request.timing, now)
@@ -451,7 +455,7 @@ export class ScheduleService extends TypertRemoteService {
       signal?.throwIfAborted()
       const createdAt = new Date(now).toISOString()
       const task = scheduleTaskSchema.parse({
-        record, target, involvedSessionIds: involved(actorSessionId, target, []), status: 'active',
+        record, target, ...(request.policy ? { policy: request.policy } : {}), involvedSessionIds: involved(actorSessionId, target, []), status: 'active',
         createdAt, updatedAt: createdAt,
         deliveryHistory: { records: [], earlierRecordsUnavailable: false, earlierRecordsPruned: false },
       })
@@ -640,6 +644,7 @@ export class ScheduleService extends TypertRemoteService {
         await this.validateTarget(effectiveTarget, signal)
         signal?.throwIfAborted()
       }
+      this.checkPolicy(request.patch, actorSessionId)
       const task = revisedTask(current, request.patch, target, actorSessionId, Date.now())
       await tasks.put(request.id, task)
       this.emitChanged()
@@ -741,10 +746,21 @@ export class ScheduleService extends TypertRemoteService {
     return [...(await this.getDomain()).table('tasks').entries()].map(([, task]) => this.entry(task)).sort(compareEntries)
   }
 
+  private checkPolicy(input: SchedulePatch, actor?: SessionId): void {
+    const policy = input.policy
+    if (!policy) return
+    const hash = process.env.MAIKO_SCRIPT_ACCESS_HASH
+    if (policy.scriptReports || ((policy.reportChatId || policy.alerts) && (
+      actor !== undefined || principalOf(this.ctx.invocation) || process.env.MAIKO_SCRIPT_DESKTOP !== '1'
+      || (hash ? !input.policyAccess || createHash('sha256').update(input.policyAccess).digest('hex') !== hash : !!this.ctx.invocation)
+    ))) throw new ScheduleInputError('invalid_rule', 'Configure Feishu on the local desktop.')
+  }
+
   private entry(task: ScheduleTask): ScheduleCatalogEntry {
     const floorEnd = this.runtime?.deliveryFloorEnd(task)
     return {
       ...task.record,
+      ...(task.policy ? { policy: task.policy, retryAt: task.retryAt, notificationFailed: task.notificationFailed } : {}),
       target: task.target,
       involvedSessionIds: [...task.involvedSessionIds],
       status: task.status,

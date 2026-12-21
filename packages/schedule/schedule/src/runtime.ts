@@ -12,6 +12,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId as SessionIdType } from '@deepseek-ai/dsh-session/types'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { notifyOutcome } from './policy.ts'
 import { SourceError } from './source-error.ts'
 import type { AutomationCandidate } from './source-types.ts'
 import { TimeSource } from './time-source.ts'
@@ -90,6 +91,7 @@ export class ScheduleRuntime {
   private readonly time: TimeSource
   private readonly executing = new Set<ScheduleId>()
   private stopping = false
+  private notifications = Promise.resolve()
 
   /**
    * @param ctx - Host services used to resume and enqueue.
@@ -131,6 +133,7 @@ export class ScheduleRuntime {
   async dispose(): Promise<void> {
     this.stopping = true
     await this.time.dispose()
+    await this.notifications
   }
 
   /**
@@ -229,6 +232,7 @@ export class ScheduleRuntime {
         })
         await this.commit(delivered)
         committed.add(id)
+        this.report(delivered)
         return { task: delivered, admitted: true }
       } finally {
         this.settle(held, committed, sent.execution)
@@ -255,6 +259,24 @@ export class ScheduleRuntime {
     return end > Date.now() ? end : undefined
   }
 
+  /** Keep Feishu I/O outside the scheduling FIFO. A delivery receipt says nothing about model completion. */
+  private report(task: ScheduleTask, problem?: 'failure' | 'timeout'): void {
+    if (!task.policy?.alerts && !task.policy?.reportChatId) return
+    const current = () => this.tasks().find(row => row.record.id === task.record.id)
+    this.notifications = this.notifications.then(async () => {
+      const before = current()
+      if (!before || JSON.stringify(before.policy) !== JSON.stringify(task.policy)) return
+      const state = await notifyOutcome(before, {
+        title: task.record.title, detail: 'AI 会话投递', ...(problem ? { problem } : { success: '已投递至 AI 会话' }),
+      })
+      if (state.incident === before.incident && state.notificationFailed === before.notificationFailed) return
+      await this.transact(async () => {
+        const saved = current()
+        if (saved && JSON.stringify(saved.policy) === JSON.stringify(task.policy)) await this.commit({ ...saved, ...state })
+      })
+    }).catch(() => { this.ctx.logger.warn('schedule: could not record notification state') })
+  }
+
   private async drive(): Promise<void> {
     this.time.arm(undefined)
     const failed = new Set<ScheduleId>()
@@ -262,6 +284,7 @@ export class ScheduleRuntime {
     const scanNow = Date.now()
     const due = this.tasks().filter(task => task.status === 'active'
       && !this.executing.has(task.record.id)
+      && (task.retryAt ?? 0) <= scanNow
       && Date.parse(task.record.scheduledAt) <= scanNow)
     for (const task of due) {
       if (this.stopping) return
@@ -276,7 +299,7 @@ export class ScheduleRuntime {
       && !failed.has(task.record.id)
       && !this.executing.has(task.record.id))
       .reduce<number | undefined>((at, task) => {
-        const target = Math.max(Date.parse(task.record.scheduledAt), this.nextAdmissionAt(task))
+        const target = Math.max(Date.parse(task.record.scheduledAt), this.nextAdmissionAt(task), task.retryAt ?? 0)
         return at === undefined ? target : Math.min(at, target)
       }, undefined)
     this.time.arm(next)
@@ -290,6 +313,7 @@ export class ScheduleRuntime {
    */
   private async deliverDue(group: readonly ScheduleTask[], batch: boolean): Promise<readonly ScheduleId[]> {
     let admitted = group
+    let enqueueStarted = false
     const committed = new Set<ScheduleId>()
     try {
       const candidates: ScheduleTask[] = []
@@ -319,6 +343,7 @@ export class ScheduleRuntime {
         })))
         : renderReminderFraming({ ...single.task.record, scheduledAt: single.occurrence.occurrenceAt })
       const held = deliveries.filter(({ task }) => task.target.kind !== 'new').map(({ task }) => task.record.id)
+      enqueueStarted = true
       const sent = await this.send(target.agent, text, held)
       try {
         for (const { task, occurrence } of deliveries) {
@@ -327,6 +352,7 @@ export class ScheduleRuntime {
             targetSessionId: target.sessionId,
           }))
           committed.add(task.record.id)
+          this.report(task)
         }
       } finally {
         this.settle(held, committed, sent.execution)
@@ -338,7 +364,31 @@ export class ScheduleRuntime {
       const failedAt = Date.now()
       const ids = pending.map(member => member.record.id)
       this.ctx.logger.warn(`schedule: reminders ${JSON.stringify(ids)} were not acknowledged: ${String(error)}`)
-      return pending.filter(member => Date.parse(member.record.scheduledAt) <= failedAt).map(member => member.record.id)
+      const blocked: ScheduleId[] = []
+      for (const member of pending) {
+        if (Date.parse(member.record.scheduledAt) > failedAt) continue
+        const latest = this.tasks().find(row => row.record.id === member.record.id) ?? member
+        if (!latest.policy) {
+          blocked.push(member.record.id)
+          continue
+        }
+        // Preserve any target reserved before activation failed. Never resend an uncertain inbox write.
+        const retries = latest.retries ?? 0
+        const minutes = enqueueStarted ? undefined : latest.policy.retryMinutes?.[retries]
+        if (minutes !== undefined) {
+          await this.commit({ ...latest, retryAt: failedAt + minutes * 60000, retries: retries + 1 })
+          continue
+        }
+        const next = isRecurringScheduleRecord(latest.record)
+          ? resolveRecurringOccurrence(latest.record, failedAt).nextScheduledAt : undefined
+        await this.commit({
+          ...latest, retryAt: undefined, retries: undefined,
+          ...(next ? { record: { ...latest.record, scheduledAt: next }, pendingDelivery: undefined }
+            : { status: 'paused' as const }),
+        })
+        this.report(latest, error instanceof Error && /timeout|timed out/i.test(error.name + error.message) ? 'timeout' : 'failure')
+      }
+      return blocked
     }
   }
 
@@ -467,6 +517,7 @@ export class ScheduleRuntime {
     const scheduledAt = occurrence.nextScheduledAt ?? occurrence.occurrenceAt
     return {
       ...this.delivered(task, receipt),
+      ...(task.policy ? { retryAt: undefined, retries: undefined } : {}),
       record: { ...task.record, scheduledAt },
       status: occurrence.nextScheduledAt === undefined ? 'ended' : 'active',
     }

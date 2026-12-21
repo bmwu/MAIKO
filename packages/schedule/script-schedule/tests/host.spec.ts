@@ -302,3 +302,24 @@ it('reports missing Schedule service when a successful script has an AI instruct
     expect((await service.list()).tasks[0]?.history[0]).toMatchObject({ status: 'success', delivery: 'failed' })
   })
 })
+
+it('persists only the recognized reason for a real failing process and never its output', async () => {
+  configure(process.execPath, ['-e', 'console.error("ModuleNotFoundError: private-sample");process.exit(1)'])
+  const service = await open()
+  expect(await run(service)).toMatchObject({ status: 'failed', exitCode: 1, reason: 'dependency' })
+  await hosts.shift()!()
+  const snapshot = await (await open()).list()
+  expect(snapshot.tasks[0]?.history[0]?.reason).toBe('dependency')
+  expect(JSON.stringify(snapshot)).not.toContain('private-sample')
+})
+
+it('passes only the configured report destination to the child, independently from the alert destination', async () => {
+  configure(process.execPath, ['-e', 'process.exit(process.env.MAIKO_FEISHU_CHAT_ID === "oc_report" ? 0 : 1)'])
+  const service = await open()
+  const id = 'check'
+  await service.manage({ id, action: 'create', policy: {
+    reportChatId: 'oc_report', scriptReports: true, alerts: { chatId: 'oc_alert', events: ['recovery'], repeat: false },
+  } })
+  await service.manage({ id, action: 'run' })
+  await vi.waitFor(async () => { expect((await service.list()).tasks[0]?.history[0]?.status).toBe('success') })
+})

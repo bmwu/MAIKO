@@ -454,8 +454,22 @@ export interface ScheduleDeliveryHistoryMiss {
 /** One saved-delivery page, or a non-mutating lookup miss. */
 export type ScheduleDeliveryHistoryResult = ScheduleDeliveryHistoryPage | ScheduleDeliveryHistoryMiss
 
+/** Delivery problems that can be selected independently in the desktop editor. */
+export type AlertEvent = 'failure' | 'timeout' | 'startup' | 'recovery'
+
+/** Missing intervals preserve the legacy scheduler. An empty list explicitly disables retries. */
+export interface TaskPolicy {
+  retryMinutes?: number[] | undefined
+  reportChatId?: string | undefined
+  scriptReports?: boolean | undefined
+  alerts?: { chatId: string; events: AlertEvent[]; repeat: boolean } | undefined
+}
+
 /** Browser-safe Host task state. */
 export type ScheduleCatalogEntry = ScheduleRecord & {
+  readonly policy?: TaskPolicy | undefined
+  readonly retryAt?: number | undefined
+  readonly notificationFailed?: boolean | undefined
   /** Destination of the next delivery. */
   readonly target: ScheduleTarget
   /**
@@ -482,6 +496,9 @@ export type ScheduleCatalogEntry = ScheduleRecord & {
 
 /** Host task creation request. */
 export interface ScheduleCreateRequest {
+  readonly policy?: TaskPolicy | undefined
+  /** Local capability for enabling Feishu. Never persisted. */
+  readonly policyAccess?: string
   /** Task name of at most 120 characters, non-empty after trimming. */
   readonly title: string
   /** Instruction sent at each occurrence; non-empty after trimming. */
@@ -535,6 +552,9 @@ export type ScheduleViewResult = ScheduleCatalogEntry | ScheduleNotFoundResult
 
 /** Fields changed together by one atomic update; an omitted field keeps its stored value. */
 export interface SchedulePatch {
+  readonly policy?: TaskPolicy | undefined
+  /** Local capability for enabling Feishu. Never persisted. */
+  readonly policyAccess?: string
   /** Replacement task name. */
   readonly title?: string
   /** Replacement instruction. */

@@ -1601,6 +1601,17 @@
   margin-inline-start: auto;
 }
 
+/* The task editor needs room for paths and actions. Keep confirmation modals compact. */
+.scriptDialog[role="dialog"] {
+  width: min(680px, 100%);
+  max-height: 100%;
+  overflow-wrap: anywhere;
+}
+
+.scriptDialog .scriptForm {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .scriptForm {
   display: grid;
   gap: 12px;
@@ -1636,3 +1647,68 @@
   font: inherit;
 }
 .scriptForm .confirmActions { flex-wrap: wrap; }
+
+.scriptContent {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.scriptContent > :first-child,
+.scriptDialog > :last-child {
+  flex: none;
+}
+
+.scriptContent > :last-child {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 4px;
+}
+
+.scriptContent .scriptForm { flex: none; }
+.scriptDialog > :last-child { flex-wrap: wrap; }
+.scriptDialog .deleteButton { margin-inline-end: auto; }
+.scriptDialog .confirmActions { flex: 1 1 auto; }
+
+.policy {
+  min-width: 0;
+  font-size: 14px;
+  border-block-start: 1px solid var(--dsw-alias-border-l2);
+  padding-block: 12px;
+}
+
+.policy summary {
+  cursor: pointer;
+  font-weight: 500;
+  user-select: none;
+}
+
+.policyFields, .policySection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding-top: 12px;
+}
+
+.policySection { border-block-start: 1px solid var(--dsw-alias-border-l2); }
+.policy label { display: grid; gap: 6px; }
+.policy label.policyToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.policyToggle input { margin: 0; width: 15px; height: 15px; flex: none; }
+.policyNumbers { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.policyNumbers > div { flex: 1 1 160px; }
+.policyNumbers select {
+  min-height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l3);
+  background: transparent;
+  color: inherit;
+  padding-inline: 10px;
+}
+.policyMinutes { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; margin-top: 6px; }
+.policyEvents { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 10px; }

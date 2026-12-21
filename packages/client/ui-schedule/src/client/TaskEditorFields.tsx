@@ -4,7 +4,8 @@ import { useId, useRef, useState } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { ScheduleCatalogEntry, SchedulePatch, ScheduleTargetRequest } from '@deepseek-ai/dsh-schedule/client'
+import { validPolicy } from './AdvancedSettings.tsx'
+import type { TaskPolicy, ScheduleCatalogEntry, SchedulePatch, ScheduleTargetRequest } from '@deepseek-ai/dsh-schedule/client'
 import { Cron, RRule } from '@deepseek-ai/dsh-util-time'
 import clsx from 'clsx'
 import { DEFAULT_WORKSPACE_DIRECTORY, workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
@@ -23,6 +24,7 @@ import css from './TaskManagerPage.module.css'
 
 /** Local form values; only Save writes a task. */
 export interface TaskEditorDraft extends TimingDraft {
+  readonly policy?: TaskPolicy | undefined
   readonly title: string
   readonly prompt: string
   readonly target: 'session' | 'new_once' | 'new'
@@ -47,13 +49,13 @@ export function projectChoices(workspaces: WorkspaceSnapshot['items'], defaultNa
 
 /** Initialize a new task without creating or activating a Session. */
 export function newTaskDraft(): TaskEditorDraft {
-  return { ...defaultTiming(), title: '', prompt: '', target: 'new_once', sessionId: '', cwd: '' }
+  return { ...defaultTiming(), policy: { retryMinutes: [1, 5, 15] }, title: '', prompt: '', target: 'new_once', sessionId: '', cwd: '' }
 }
 
 /** Seed an edit without normalizing unsupported stored rules. */
 export function taskDraft(task: ScheduleCatalogEntry): TaskEditorDraft {
   return {
-    ...timingFromRecord(task), title: task.title, prompt: task.prompt,
+    ...(task.policy ? { policy: task.policy } : {}), ...timingFromRecord(task), title: task.title, prompt: task.prompt,
     target: task.target.kind, sessionId: task.target.kind === 'session' ? task.target.sessionId : '',
     cwd: task.target.kind === 'session' ? '' : task.target.create.cwd ?? '',
   }
@@ -66,6 +68,7 @@ export function taskDraft(task: ScheduleCatalogEntry): TaskEditorDraft {
  * @returns First correction key, `incomplete` for missing required fields, or undefined when valid.
  */
 export function taskDraftIssue(draft: TaskEditorDraft, changes?: SchedulePatch): TaskManagerKey | 'incomplete' | undefined {
+  if (!validPolicy(draft.policy)) return 'incomplete'
   if (draft.title.trim() === '' || draft.prompt.trim() === '' || draft.target === 'session' && draft.sessionId === '') return 'incomplete'
   if (draft.title.trim().length > 120) return 'rule.invalidTitle'
   if (draft.frequency !== 'once' && draft.frequency !== 'advanced'
@@ -90,6 +93,7 @@ export function taskDraftPatch(draft: TaskEditorDraft, original: ScheduleCatalog
   const timingChanged = JSON.stringify(timingFromDraft(draft)) !== JSON.stringify(timingFromDraft(seeded))
   const targetChanged = draft.target !== seeded.target || draft.sessionId !== seeded.sessionId || draft.cwd !== seeded.cwd
   return {
+    ...(JSON.stringify(draft.policy) === JSON.stringify(seeded.policy) ? {} : { policy: draft.policy }),
     ...(draft.title.trim() === seeded.title.trim() ? {} : { title: draft.title.trim() }),
     ...(draft.prompt.trim() === seeded.prompt.trim() ? {} : { prompt: draft.prompt.trim() }),
     ...(timingChanged ? { timing: timingFromDraft(draft, intervalFromNow) } : {}),
@@ -99,11 +103,12 @@ export function taskDraftPatch(draft: TaskEditorDraft, original: ScheduleCatalog
 
 /** Reapply changed field groups only after the user chooses to review a newer revision. */
 export function reapplyTaskDraft(draft: TaskEditorDraft, latest: ScheduleCatalogEntry, changes: SchedulePatch): TaskEditorDraft {
-  const { title, prompt, target, sessionId, cwd, ...timing } = draft
-  const { title: latestTitle, prompt: latestPrompt, target: latestTarget,
+  const { policy, title, prompt, target, sessionId, cwd, ...timing } = draft
+  const { policy: latestPolicy, title: latestTitle, prompt: latestPrompt, target: latestTarget,
     sessionId: latestSessionId, cwd: latestCwd, ...latestTiming } = taskDraft(latest)
   return {
     ...(changes.timing === undefined ? latestTiming : timing),
+    policy: changes.policy ? policy : latestPolicy,
     title: changes.title === undefined ? latestTitle : title,
     prompt: changes.prompt === undefined ? latestPrompt : prompt,
     ...(changes.target === undefined ? { target: latestTarget, sessionId: latestSessionId, cwd: latestCwd } : { target, sessionId, cwd }),

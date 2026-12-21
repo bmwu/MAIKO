@@ -349,3 +349,58 @@ it('records unavailable AI delivery separately from the successful script and do
   expect(launch).toHaveBeenCalledTimes(1)
   expect(items.get(local)?.history[0]).toMatchObject({ status: 'success', delivery: 'failed' })
 })
+
+it('retries scheduled failures only at selected intervals, deduplicates and reports the first recovery', async () => {
+  const launch = vi.fn<Launch>().mockResolvedValue({ status: 'failed', exitCode: 1 })
+  const notify = vi.fn(async () => {})
+  engine = new ScriptEngine(table, choices, launch, undefined, notify)
+  await engine.start()
+  await engine.command({ id, action: 'create', policy: {
+    retryMinutes: [2], reportChatId: 'oc_report', scriptReports: true,
+    alerts: { chatId: 'oc_alert', events: ['failure', 'recovery'], repeat: false },
+  } })
+  await enable()
+  await tick(1000)
+  expect(launch.mock.calls[0]?.[0].reportChatId).toBe('oc_report')
+  await tick(119999)
+  expect(notify).not.toHaveBeenCalled()
+  await tick(1)
+  expect(task().history[0]?.attempt).toBe(2)
+  expect(notify).toHaveBeenCalledWith('oc_alert', expect.stringContaining('退出码 1'))
+  await runNow()
+  await tick(0)
+  expect(notify).toHaveBeenCalledTimes(1)
+  launch.mockResolvedValue({ status: 'unchanged' })
+  await runNow()
+  await tick(0)
+  expect(notify).toHaveBeenLastCalledWith('oc_alert', expect.stringContaining('执行恢复'))
+  expect(task().incident).toBeUndefined()
+  expect(task().retry).toBeUndefined()
+})
+
+it('treats startup failures separately and records a failed notification without retrying a disabled policy', async () => {
+  const notify = vi.fn(async () => { throw new Error('network') })
+  engine = new ScriptEngine(table, choices, async () => { throw Object.assign(new Error('secret'), { code: 'ENOENT' }) },
+    undefined, notify)
+  await engine.start()
+  await engine.command({ id, action: 'create', policy: {
+    retryMinutes: [], alerts: { chatId: 'oc_alert', events: ['startup'], repeat: false },
+  } })
+  await enable()
+  await tick(1000)
+  expect(task().history[0]).toMatchObject({ status: 'startup', reason: 'missing' })
+  expect(task().retry).toBeUndefined()
+  expect(task().notificationFailed).toBe(true)
+  expect(JSON.stringify(task())).not.toContain('secret')
+  await runNow()
+  await tick(0)
+  expect(notify).toHaveBeenCalledTimes(2)
+})
+
+it('rejects malformed routes and retry schedules before storage', async () => {
+  await setup(async () => ({ status: 'success' }))
+  for (const policy of [{ retryMinutes: [0] }, { retryMinutes: [1441] }, { reportChatId: 'webhook' }]) {
+    expect((await engine.command({ id, action: 'edit', policy })).error).toBe('invalid')
+  }
+  expect(task().policy).toBeUndefined()
+})

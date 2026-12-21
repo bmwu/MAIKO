@@ -2888,8 +2888,9 @@ it('reports the three AI delivery results separately and never reopens a deleted
   }
   removed = true
   await act(async () => { window.dispatchEvent(new Event('focus')) })
-  expect(dialog.getByText(en['detail.missing'])).toBeTruthy()
-  expect(dialog.queryByLabelText(en['script.program'])).toBeNull()
+  const missing = within(screen.getByRole('dialog'))
+  expect(missing.getByText(en['detail.missing'])).toBeTruthy()
+  expect(missing.queryByLabelText(en['script.program'])).toBeNull()
 })
 
 it('keeps a legacy script in its original mode when switching manual creation to script + AI', async () => {
@@ -2918,4 +2919,39 @@ it.each(['all', 'ai', 'script', 'hybrid'] as const)('defaults to manual creation
   fireEvent.click(form.getByRole('button', { name: zh['host.closeCreate'] }))
   expect(filter.getAttribute('aria-pressed')).toBe('true')
   expect(h.props.onCreateTask).not.toHaveBeenCalled()
+})
+
+it('keeps report and alert destinations independent and validates each retry interval before saving', async () => {
+  const scripts = vi.fn<NonNullable<TaskManagerPageProps['scripts']>>(async () => ({
+    snapshot: { state: 'ready', choices: [], tasks: [] },
+  }))
+  mount({}, en, { scripts })
+  await act(async () => {})
+  fireEvent.click(screen.getByRole('button', { name: en['host.createMethod'] }))
+  fireEvent.click(screen.getByRole('menuitem', { name: en['host.manualDefault'] }))
+  const panel = within(screen.getByRole('complementary'))
+  fireEvent.click(panel.getByRole('button', { name: en['script.script'] }))
+  fireEvent.click(panel.getByText(en['policy.title']))
+  const toggle = (label: string) => fireEvent.click(panel.getByLabelText(label))
+  const fill = (label: string, value: string) => fireEvent.change(panel.getByLabelText(label), { target: { value } })
+  toggle(en['policy.retry'])
+  expect(panel.queryByLabelText(en['policy.count'])).toBeNull()
+  toggle(en['policy.retry'])
+  fill(en['policy.count'], '5')
+  fill(en['policy.intervals'] + ' 2', '0')
+  expect(panel.getByRole('alert')).toBeTruthy()
+  fill(en['policy.intervals'] + ' 2', '7')
+  toggle(en['policy.report'])
+  fill(en['policy.reportId'], 'oc_report')
+  toggle(en['policy.scriptReports'])
+  toggle(en['policy.alert'])
+  fill(en['policy.alertId'], 'oc_alert')
+  toggle(en['policy.repeat'])
+  toggle(en['policy.timeout'])
+  toggle(en['policy.timeout'])
+  expect(panel.queryByRole('alert')).toBeNull()
+  toggle(en['policy.alert'])
+  expect(panel.getByLabelText<HTMLInputElement>(en['policy.reportId']).value).toBe('oc_report')
+  toggle(en['policy.report'])
+  expect(panel.queryByLabelText(en['policy.reportId'])).toBeNull()
 })

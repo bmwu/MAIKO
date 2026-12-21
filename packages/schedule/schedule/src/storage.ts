@@ -1,6 +1,7 @@
 /** Durable Host-wide Schedule tasks, independently of Session activation. */
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
+import { taskPolicySchema } from './policy.ts'
 import { z } from 'zod'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -67,6 +68,11 @@ function defaultSessionId(id: ScheduleId): SessionId {
  */
 export const scheduleTaskSchema = z.object({
   record: recordSchema,
+  policy: taskPolicySchema.optional(),
+  retries: z.int().min(0).max(10).optional(),
+  retryAt: z.int().optional(),
+  incident: z.string().optional(),
+  notificationFailed: z.boolean().optional(),
   sessionId: z.unknown().optional(),
   target: targetSchema.optional(),
   involvedSessionIds: z.array(sessionIdSchema).optional(),
