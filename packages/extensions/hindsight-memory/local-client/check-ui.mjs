@@ -117,3 +117,45 @@ export async function verifyAutomaticMemory(page, output) {
   assert.match(await button.innerText(), /已记住/)
   console.log('PASS automatic suggestion, confirmation, receipt')
 }
+
+// A similar preference must show both versions and require an explicit replacement.
+export async function verifyMemoryReplacement(page, output) {
+  const button = page.locator('[data-maiko-memory] > button').last()
+  const panel = page.locator('[data-maiko-recall-panel]:popover-open')
+  await page.getByText('记忆 · 建议更新').waitFor({ timeout: 5000 })
+  await button.click()
+  await panel.getByText('原记录 · 每次周报先给背景').waitFor({ timeout: 3000 })
+  await panel.getByText('新内容 · 每次周报先给结论').waitFor({ timeout: 3000 })
+  await page.screenshot({ path: output + '/update.png' })
+  await panel.getByText('确认替换').click({ timeout: 3000 })
+  await panel.getByText('已纠正工作区偏好').waitFor({ timeout: 3000 })
+  await page.keyboard.press('Escape')
+  assert.match(await button.innerText(), /已纠正/)
+  console.log('PASS memory diff, confirmation and correction receipt')
+}
+
+// A fresh desktop fixture starts with no new notes. Only synthetic files are changed.
+export async function verifyWikiIndex(page, root) {
+  const { mkdir, rm, writeFile } = await import('node:fs/promises')
+  const panel = page.locator('[data-maiko-recall-panel]:popover-open')
+  const click = name => panel.getByRole('button', { name, exact: true }).first().click({ timeout: 3500 })
+  await page.locator('[data-maiko-memory] > button').last().click({ timeout: 3500 })
+  await click('管理')
+  const count = n => panel.getByText('Wiki 本地索引 · ' + String(n) + ' 篇 · 监听中', { exact: true }).waitFor({ timeout: 2500 })
+  await count(0)
+  const folder = root + '/工作/02-wiki'
+  const file = folder + '/临时索引验收.md'
+  await mkdir(folder, { recursive: true })
+  await writeFile(file, '运营周报周五发布', { flag: 'wx' })
+  try {
+    await page.waitForTimeout(1350)
+    await click('刷新')
+    await count(1)
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth))
+    await page.screenshot({ path: root + '/../index.png' })
+  } finally { await rm(file) }
+  await page.waitForTimeout(1350)
+  await click('刷新')
+  await count(0)
+  console.log('PASS desktop Wiki index, refresh, addition and removal')
+}

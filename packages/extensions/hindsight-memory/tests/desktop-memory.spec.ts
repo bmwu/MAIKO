@@ -1,5 +1,5 @@
 /** Authenticated mutation and real pre-step waterfall with synthetic, disposable workspace files. */
-import { link, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -301,3 +301,240 @@ it('accepts only the live suggestion, checks version and permission, and forgets
   expect((await parse(await request())).items).toHaveLength(2)
   expect(http).not.toHaveBeenCalled()
 })
+
+function wiki(source: string, text: string, draft = false) {
+  return { metadata: { relpath: source }, text, tags: ['vault', 'area:工作', ...draft ? ['state:draft'] : []] }
+}
+
+it('rechecks the same Wiki file on a subject-free follow-up, preferring live text over local and indexed claims', async () => {
+  const file = '工作/运营周报.md'
+  await mkdir(join(root, '工作'))
+  await writeFile(join(root, file), '---\nstatus: current\n---\n# 运营周报\n运营周报当前周二发布')
+  const fact = '运营周报固定周一发布'
+  await answer(fact, '好\n' + mark(fact, 'experience'))
+  http.mockResolvedValue(Response.json({ results: [wiki(file, '运营周报周三发布')] }))
+  const first = await send('上次运营周报怎么定的？')
+  expect(first).toContain('周二发布')
+  expect(first).not.toMatch(/周一发布|周三发布/)
+  await writeFile(join(root, file), '运营周报当前周四发布\n运营周报当前周四发布，因为要避免月底冲突')
+  const next = await send('那之前为什么这么定？')
+  expect(next).toContain('避免月底冲突')
+  expect(next).not.toMatch(/周二发布|周三发布/)
+  expect(http).toHaveBeenCalledTimes(1)
+  await rm(join(root, file))
+  expect(await send('后来呢')).not.toContain('周四发布')
+  await send('只看当前原文')
+  expect(await send('那之前为什么这么定？')).toBe('[]')
+  expect(http).toHaveBeenCalledTimes(1)
+})
+
+it('carries a subject into the first history question without leaking a transcript or calling a model', async () => {
+  const file = '工作/水印密度.md'
+  await mkdir(join(root, '工作'))
+  await writeFile(join(root, file), '水印密度因为避免遮挡改为低密度')
+  http.mockResolvedValue(Response.json({ results: [wiki(file, '旧数据')] }))
+  await send('聊聊水印密度')
+  expect(http).not.toHaveBeenCalled()
+  expect(await send('那之前为什么这么定？')).toContain('低密度')
+  expect(http.mock.calls[0]?.[1]?.body).not.toContain('聊聊')
+  expect(await send('那后来呢？')).toContain(file)
+  expect(await send('依据是什么？')).toContain(file)
+  expect(await send('那后来呢？')).toBe('[]')
+  await send('上次水印密度怎么定的？')
+  await send('密码：保密')
+  expect(await send('那之前为什么这么定？')).toBe('[]')
+  expect(http).toHaveBeenCalledTimes(2)
+})
+
+it('uses the last unambiguous memory, keeps the rest of the sentence and allows undo without extraction', async () => {
+  const text = '运营周报固定周四14点发布'
+  await answer(text, '好\n' + mark(text, 'experience'))
+  expect(await send('之前说错了，改成周五下午三点')).toContain('运营周报固定周五下午三点发布')
+  expect(await send('改成16点')).toContain('运营周报固定周五16点发布')
+  expect(await send('不是16点，是17点')).toContain('运营周报固定周五17点发布')
+  expect(await send('撤销上次记忆')).toContain('已撤销')
+  expect(await send('运营周报几点发布？')).toContain('周五16点')
+  expect(await send('以前的运营周报时间改成周一')).not.toContain('已纠正')
+  expect(await send('以后运营周报时间改成周三')).toContain('周三16点')
+  expect(await send('这次改成上午九点')).not.toContain('已纠正')
+  expect(await send('之前说错了，改成周五')).toContain('唯一')
+  expect(http).not.toHaveBeenCalled()
+})
+
+it('requires an explicit versioned choice before replacing a similar preference in the same stream', async () => {
+  const initial = '以后写方案先给结论'
+  const updated = '以后写方案先给风险'
+  await answer(initial, '好\n' + mark(initial))
+  const notice = (await answer(updated, '可以\n' + mark(updated))).notice!
+  expect(notice).toMatchObject({ target: initial, text: updated })
+  expect((await readFile(path, 'utf8'))).not.toContain(updated)
+  const result = await request({ autoId: notice.id, choice: 'accept' })
+  expect(await result.json()).toMatchObject({ notice: { receipt: '已纠正工作区偏好' } })
+  expect((await readFile(path, 'utf8'))).not.toContain(initial)
+  expect(await send('之前说错了，改成先给结论')).toContain('已纠正')
+  await send('记住偏好：以后写方案先列前提')
+  expect((await answer(updated, '好\n' + mark(updated))).notice?.error).toContain('多条')
+  expect(http).not.toHaveBeenCalled()
+})
+
+it('asks before forgetting an allusive preference and will not reuse an unrelated or removed item', async () => {
+  const text = '以后写邮件先列风险'
+  await answer(text, '好\n' + mark(text))
+  const { notice } = await answer('以后不要再这么做了', '等你确认')
+  expect(notice).toMatchObject({ text, forget: true })
+  expect(await readFile(path, 'utf8')).toContain(text)
+  expect(await (await request({ autoId: notice!.id, choice: 'accept' })).json())
+    .toMatchObject({ notice: { receipt: '已忘记工作区偏好' } })
+  expect(await readFile(path, 'utf8')).not.toContain(text)
+  expect(await send('以后不要再这么做了')).toContain('未确定')
+  expect(await send('撤销上次记忆')).toContain('已撤销')
+  expect(http).not.toHaveBeenCalled()
+})
+
+it('limits implicit changes to a single active and unambiguous field, with no new model call', async () => {
+  expect(await send('改成周一')).toBe('[]')
+  await send('记住偏好：运营周报每周四 14:00 发布')
+  expect(await send('之前说错了，改成周五下午三点')).toContain('运营周报每周五下午三点 发布')
+  expect(await send('改成25:90')).toContain('唯一')
+  await send('记住偏好：以后报告采用短句')
+  expect(await send('之前记错了，改成先写结论')).toContain('唯一')
+  await send('记住偏好：以后摘要先写风险')
+  expect(await send('把风险改为收益')).toContain('以后摘要先写收益')
+  await send('记住偏好：以后报告报告用短句')
+  expect(await send('把报告改成摘要')).toContain('唯一')
+  expect(await send('之前说错了，改成不确定')).toContain('唯一')
+  for (const [text, change] of [
+    ['周末提醒原样发送', '改成不确定'],
+    ['周报周五14点和18点发送', '之前说错了，改成16点'],
+    ['内部周报每周三14点发布', '改成星期四13点'],
+    ['每周一写日报', '之前说错了，改成周一'],
+    ['每周二和周二', '不是周二，是周五'],
+    ['周一。周二', '改成周四'],
+    ['会议周一', '以后会议改为周三，改完通知大家'],
+    ['蓝色主题', '把报告改成计划'],
+  ] as const) {
+    await send('记住偏好：' + text)
+    expect(await send(change)).toContain('唯一')
+    expect(await readFile(path, 'utf8')).toContain(text)
+  }
+  expect(http).not.toHaveBeenCalled()
+})
+
+it('rejects missing, retired, oversized and redirected Wiki evidence, skips fenced secrets and prefers current published material', async () => {
+  const file = '工作/水印密度.md'
+  const draft = '工作/水印密度草稿.md'
+  await mkdir(join(root, '工作'))
+  await writeFile(join(root, draft), '---\nstatus: draft\n---\n水印密度初稿')
+  http.mockImplementation(async () => Response.json({ results: [wiki(file, '水印密度旧摘要'), wiki(draft, '初稿')] }))
+  await writeFile(join(root, file), '---\nstatus: archived\n---\n水印密度历史版本')
+  expect(await send('上次水印密度怎么定的')).toContain('初稿')
+  for (const value of ['---\n水印密度', '# 水印密度已废弃', '水印密度'.repeat(160000)]) {
+    await writeFile(join(root, file), value)
+    expect(await send('那之前为什么这么定')).toContain('初稿')
+  }
+  await writeFile(join(root, file), '无关话题\n水印密度质量门\n~~~\n水印密度机密\n~~~\n水印密度 token=private\n水印密度当前值 20')
+  const verified = await send('上次水印密度怎么定的')
+  expect(verified).toContain('当前值 20')
+  expect(verified).not.toMatch(/初稿|private|机密/)
+  await rm(join(root, file))
+  await symlink(join(root, draft), join(root, file))
+  expect(await send('当时原因呢')).not.toContain('当前值 20')
+})
+
+it('keeps unrelated works separate, expires an idle subject and refuses to reuse private topics after an opt-out', async () => {
+  const { threads } = await import('../local-client/thread.ts')
+  const store = threads()
+  const other = { header: session.header, id: 'session-other' } as Agent['session']
+  const time = vi.spyOn(Date, 'now').mockReturnValue(2000)
+  store.start(session, '我的持仓理财', 'one')
+  store.start(other, '周报发布', 'two')
+  expect(store.start(session, '当时怎么定的', 'three').current?.topic).toContain('生活区')
+  expect(store.start(other, '之前为什么这么定', 'four').current?.topic).not.toContain('生活区')
+  store.start(session, '不查历史', 'five')
+  expect(store.start(session, '当时怎么定的', 'six').current).toBeUndefined()
+  time.mockReturnValue(602001)
+  expect(store.start(other, '当时怎么定的', 'seven').current).toBeUndefined()
+  expect(store.start(other, '谢谢', 'eight').current?.topic).toBe('')
+})
+
+it('keeps corrected text eligible in live Wiki excerpts and enforces the output cap on duplicate and escaped lines', async () => {
+  const { wikiResult } = await import('../local-client/current.ts')
+  const row = { source: '工作/水印密度.md', excerpt: '密度当前 20', draft: false }
+  const result = wikiResult('sample', [row, row, { ...row, excerpt: '"'.repeat(800) }])
+  expect(result.split('\n')).toHaveLength(2)
+  await mkdir(join(root, '工作'))
+  await writeFile(join(root, row.source), '水印密度当前 20')
+  await send('记住偏好：水印密度当前 10')
+  await send('纠正偏好：10改为20')
+  http.mockResolvedValueOnce(Response.json({ results: [wiki(row.source, '旧摘要')] }))
+  expect(await send('上次水印密度怎么定的')).toContain('当前 20')
+  const dir = join(root, '.claudian/sessions')
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'old.meta.json'), JSON.stringify({ title: '水印密度当前 10', id: 'old', providerId: 'claude' }))
+  expect(await send('列出 Claudian 会话')).toBe('[]')
+})
+
+it('ranks explicit experience-only queries without treating Hindsight responses as current Wiki text', async () => {
+  for (const text of ['运营周报固定周一发布', '产品周报固定周二发布']) await answer(text, '好\n' + mark(text, 'experience'))
+  http.mockResolvedValue(Response.json({ results: [] }))
+  expect(await send('上次周报项目经验怎么定的')).toContain('周一发布')
+  expect(await send('上次日报项目经验怎么定的')).toBe('[]')
+  expect(await send('查看周报项目经验')).toContain('周二发布')
+  expect(http).toHaveBeenCalledTimes(1)
+})
+
+it('retains the specific subject when a causal sentence covers only one part of a two-part question', async () => {
+  const file = '工作/会话组与扩展隔离.md'
+  await mkdir(join(root, '工作'))
+  await writeFile(join(root, file), [
+    '会话隔离仅影响当前会话分组', '扩展需要显式登记', '扩展因为权限限制需要单独确认',
+  ].join('\n'))
+  http.mockResolvedValueOnce(Response.json({ results: [wiki(file, '旧摘要')] }))
+  const ask = async (question: string) => {
+    const response = JSON.parse(await send(question)) as Array<{ content: Array<{ text: string }> }>
+    const item = JSON.parse(response[0]!.content[0]!.text.split('\n')[1]!) as { source: string; excerpt: string }
+    return item.excerpt
+  }
+  const initial = await ask('上次会话组隔离与扩展隔离是怎么定的？')
+  const follow = await ask('那之前为什么这么定？')
+  expect([initial, follow]).toMatchInlineSnapshot(`
+    [
+      "会话隔离仅影响当前会话分组
+    扩展需要显式登记",
+      "会话隔离仅影响当前会话分组
+    扩展因为权限限制需要单独确认",
+    ]
+  `)
+  expect(http).toHaveBeenCalledTimes(1)
+})
+
+it('finds a new Wiki note in both providers without a retention request and rechecks exclusions, edits and deletion', async () => {
+  http.mockImplementation(async () => Response.json({ results: [] }))
+  const status = async () => (await (await request()).json() as { wiki: { count: number; state: string } }).wiki
+  await vi.waitFor(async () => { expect(await status()).toEqual({ state: 'ready', count: 0 }) })
+  const dir = join(root, '工作/02-wiki')
+  await mkdir(dir, { recursive: true })
+  const source = '工作/02-wiki/运营周报.md'
+  await writeFile(join(root, source), '每周三发布，由产品组负责。')
+  await vi.waitFor(async () => { expect(await status()).toEqual({ state: 'ready', count: 1 }) }, { timeout: 4000 })
+  for (const provider of ['maiko-claude', 'maiko-codex']) {
+    const hit = await send('上次运营周报怎么定的？', provider)
+    expect(hit).toContain(source)
+    expect(hit).toContain('周三发布')
+  }
+  await writeFile(join(dir, '.temp'), '运营周报当前周五发布，因为要避免月底冲突')
+  await rename(join(dir, '.temp'), join(root, source))
+  expect(await send('当时为什么这么定？')).toContain('周五发布')
+  expect(http).not.toHaveBeenCalled()
+  await writeFile(join(root, source), '---\nstatus: draft\n---\n运营周报周五发布')
+  http.mockImplementation(async () => Response.json({ results: [wiki(source, '运营周报上周发布')] }))
+  expect(await send('上次运营周报怎么定的？')).toContain('draft')
+  expect(http).toHaveBeenCalledTimes(1)
+  http.mockClear()
+  const list = await parse(await request())
+  expect((await request({ action: { op: 'exclude', target: source }, revision: list.revision })).status).toBe(200)
+  expect(await send('上次运营周报怎么定的？')).toBe('[]')
+  expect(http).toHaveBeenCalledTimes(1)
+  await rm(dir, { recursive: true })
+  await vi.waitFor(async () => { expect(await status()).toEqual({ state: 'ready', count: 0 }) }, { timeout: 4000 })
+}, 12000)

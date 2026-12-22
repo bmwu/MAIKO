@@ -54,7 +54,8 @@ async function sync(binding: LocalRecall, item: Experience, signal: AbortSignal)
     if (!result.ok) throw new MemoryError('HTTP ' + result.status)
     return await result.json() as Reply
   }
-  if (!item.submitted) {
+  // A superseded operation with a lost acknowledgement may be polled, never resubmitted.
+  if (!item.submitted && item.active) {
     const ack = await request('/memories', { async: true, operation_id: item.operation, items: [{
       content: item.text, document_id: doc, update_mode: 'replace', tags: [tag, workspace],
       metadata: { origin: tag, revision: item.id },
@@ -118,9 +119,11 @@ export class Journal {
     this.chain = task.catch(() => undefined)
     return task
   }
-  dispose() {
+  async dispose() {
     this.stop.abort()
     clearTimeout(this.timer)
+    // An atomic rename may already be in flight while the profile is closing.
+    await this.chain
   }
   wake(delay = 0) {
     if (this.running || this.stop.signal.aborted) return
@@ -135,7 +138,7 @@ export class Journal {
     try {
       const jobs = (await this.read()).entries.filter(x => x.status === 'queued' || x.status === 'pending').sort((a, b) => a.next - b.next)
       const job = jobs[0]
-      if (!job) return
+      if (!job || this.stop.signal.aborted) return
       if (job.next > Date.now()) { delay = job.next - Date.now(); return }
       if (!job.attempted && !job.submitted) {
         const allowed = await this.update(async (state) => {

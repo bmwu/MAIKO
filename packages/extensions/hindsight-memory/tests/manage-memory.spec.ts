@@ -35,7 +35,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', http.mockReset())
 })
 afterEach(async () => {
-  journal.dispose()
+  await journal.dispose()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   await rm(home, { recursive: true, force: true })
@@ -153,7 +153,7 @@ it('verifies successful extraction, resumes after restart, and invalidates only 
   await next.drain()
   expect(http.mock.calls.at(-1)?.[1]?.method).toBe('PATCH')
   expect((await next.read()).entries[0]?.status).toBe('retired')
-  next.dispose()
+  await next.dispose()
   next.wake()
   await next.drain()
 })
@@ -235,7 +235,7 @@ it('refuses a linked ledger, schedules recovery and keeps unrelated storage inta
   try {
     other.wake()
     await vi.waitFor(() => { expect(wake).toHaveBeenCalledWith(30000) })
-  } finally { other.dispose() }
+  } finally { await other.dispose() }
 })
 
 it('rejects ambiguous fragments, validates undo targets and ranks only the strongest matches', async () => {
@@ -267,7 +267,7 @@ it('does not publish a late success after shutdown and retries the same operatio
   const entry = experience('关机恢复测试')
   await journal.update(async (s) => { s.entries.push(entry) })
   http.mockImplementationOnce(async () => {
-    journal.dispose()
+    await journal.dispose()
     return Response.json({ success: true, operation_id: entry.operation })
   })
   await journal.drain()
@@ -278,5 +278,30 @@ it('does not publish a late success after shutdown and retries the same operatio
     await next.drain()
     expect((await next.read()).entries[0]?.status).toBe('pending')
     expect(http.mock.calls.at(-1)?.[1]?.body).toContain(entry.operation)
-  } finally { next.dispose() }
+  } finally { await next.dispose() }
+})
+
+it('does not resubmit an uncertain old extraction on a local correction or enqueue the replacement', async () => {
+  const item = { ...experience('周报周一发布'), attempted: true }
+  await journal.update(async (state) => { state.entries.push(item) })
+  await manager.act(notes, sid, { op: 'edit', target: item.text, text: '周报周二发布' }, undefined, 'correction', true)
+  http.mockResolvedValueOnce(Response.json({ status: 'processing' }))
+  await journal.drain()
+  expect(http).toHaveBeenCalledOnce()
+  expect(http.mock.calls[0]![0]).toContain('/operations/' + item.operation)
+  expect(http.mock.calls[0]![1]?.method).toBe('GET')
+  expect((await journal.read()).entries[1]).toMatchObject({ status: 'local', active: true })
+})
+
+it('finishes queued local writes but never begins another upload during profile disposal', async () => {
+  const entry = experience('关闭时保存')
+  const write = journal.update(async (state) => { state.entries.push(entry) })
+  await journal.dispose()
+  expect((await journal.read()).entries[0]?.text).toBe(entry.text)
+  await write
+  const next = new Journal({ workspace: root, bank: 'isolated' }, home)
+  const drain = next.drain()
+  await next.dispose()
+  await drain
+  expect(http).not.toHaveBeenCalled()
 })

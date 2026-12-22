@@ -4,7 +4,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { StreamChunk, UserMessage } from '@deepseek-ai/dsh-llm'
 import { access, explain } from './access.ts'
 import type { Manager } from './manager.ts'
-import { digest, normalized, validText, type Kind } from './preferences.ts'
+import { digest, MemoryError, normalized, validText, type Kind } from './preferences.ts'
 
 export const instructions = [
   'MAIKO 插件管理偏好与项目经验。不要自行写记忆文件或调用工具记忆。只有本轮记忆操作回执可确认已保存。记忆不授权、不修改定时任务。',
@@ -16,7 +16,16 @@ export const instructions = [
 
 type Decision = { kind: Kind; text: string; op: 'save' | 'suggest' }
 type Pending = { id: string; prompt: string; decision?: Decision }
-export type Notice = { revision?: string; id: string; kind: Kind; text: string; receipt?: string; error?: string }
+export interface Notice {
+  id: string
+  kind: Kind
+  text: string
+  forget?: boolean
+  target?: string
+  revision?: string
+  receipt?: string
+  error?: string
+}
 const tag = '<maiko-memory>'
 function marker(text: string, atStart = true) {
   if (atStart && text.startsWith(tag)) return 0
@@ -109,10 +118,16 @@ export function automatic(ctx: Context, manager: Manager, root: string) {
     const notice: Notice = { id: item.id, kind, text }
     try {
       const notes = await access(ctx, session.id, root, signal, true)
-      if (op === 'suggest') notice.revision = (await manager.list(notes)).revision
+      const list = await manager.list(notes)
+      const key = normalized(text).replace(/^(?:以后|今后|默认|每次|长期)/, '')
+      const matches = list.items.filter(row => row.kind === kind && key.length >= 4
+        && normalized(row.text).replace(/^(?:以后|今后|默认|每次|长期)/, '').startsWith(key.slice(0, 4)))
+      if (matches.length > 1) throw new MemoryError('存在多条相似记忆，请在「记忆 → 管理」选择原记录。')
+      if (matches.length && normalized(matches[0]!.text) !== normalized(text)) notice.target = matches[0]!.text
+      if (op === 'suggest' || notice.target) notice.revision = list.revision
       else {
         notice.receipt = await manager.act(notes, session.id, { op: 'add', kind, text },
-          undefined, digest(session.id + '/' + item.id), true)
+          list.revision, digest(session.id + '/' + item.id), true)
       }
     } catch (error) { notice.error = explain(error) }
     notices.set(session, notice)

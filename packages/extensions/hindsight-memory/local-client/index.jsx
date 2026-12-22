@@ -8,6 +8,8 @@ import css from './memory.css'
 const ns = 'maikoRecall'
 const slot = 'conversation.chat.assistant-actions'
 const zh = {
+  review: '待确认忘记', forget: '确认忘记', forgotten: '已忘记',
+  modify: '建议更新', replace: '确认替换', updated: '已纠正', before: '原记录', after: '新内容',
   suggest: '建议记住', saved: '已记住', unchanged: '无变化', dismiss: '忽略', accept: '确认记住', failed: '未保存', preference: '个人偏好',
   manage: '管理', back: '返回', exclude: '不再召回', experience: '项目经验', receipt: '记忆操作',
   memory: '记忆', title: '本轮记忆', none: '本轮没有附加历史记忆。', draft: '草稿',
@@ -16,6 +18,8 @@ const zh = {
   moved: '当前工作目录已改变，无法打开原文。',
 }
 const en = {
+  review: 'Review removal', forget: 'Confirm removal', forgotten: 'Forgotten',
+  modify: 'Review update', replace: 'Replace', updated: 'Corrected', before: 'Before', after: 'After',
   suggest: 'Suggested', saved: 'Remembered', unchanged: 'Unchanged', dismiss: 'Dismiss', accept: 'Remember', failed: 'Not saved', preference: 'Preference',
   manage: 'Manage', back: 'Back', exclude: 'Exclude source', experience: 'Experience', receipt: 'Memory action',
   memory: 'Memory', title: 'Turn memory', none: 'No memories were attached to this turn.', draft: 'Draft',
@@ -88,7 +92,10 @@ function Memory({ messageId, useMemories, useLatest, openSource, manage, t }) {
   const count = result ? [result.items.length, t('count')].filter(Boolean).join(' ') : ''
   const elapsed = result?.elapsedMs === undefined ? '' : result.elapsedMs + ' ms'
   const receipt = result?.items.find(item => item.receipt)?.excerpt
-  const status = current?.error ? 'failed' : !current?.receipt ? 'suggest'
+  const review = current?.forget ? 'review' : current?.target ? 'modify' : 'suggest'
+  const status = current?.error ? 'failed' : !current?.receipt ? review
+    : current.receipt.startsWith('已忘记') ? 'forgotten'
+    : current.receipt.startsWith('已纠正') ? 'updated'
     : current.receipt.startsWith('已记住') ? 'saved' : 'unchanged'
   const label = current ? t('memory') + ' · ' + t(status)
     : receipt ? t('memory') + ' · ' + (receipt.match(/^已(?:记住|纠正|忘记|撤销)/)?.[0] || t('receipt'))
@@ -139,11 +146,13 @@ function Memory({ messageId, useMemories, useLatest, openSource, manage, t }) {
           <button type="button" aria-label={t('close')} popoverTarget={id} popoverTargetAction="hide">×</button>
         </span>
         {!controls && current && <span className="mr-entry">
-          <strong>{t(current.kind)}</strong><span>{current.text}</span>
+          <strong>{t(current.kind)}</strong>
+          {current.target && <span>{t('before')} · {current.target}</span>}
+          <span>{current.target && t('after') + ' · '}{current.text}</span>
           {current.error ? <span role="alert">{current.error}</span> : current.receipt
             ? <span role="status">{current.receipt}</span>
             : <span className="mr-tools">
-              <button type="button" disabled={saving} onClick={() => choose('accept')}>{t('accept')}</button>
+              <button type="button" disabled={saving} onClick={() => choose('accept')}>{t(current.forget ? 'forget' : current.target ? 'replace' : 'accept')}</button>
               <button type="button" disabled={saving} onClick={() => choose('dismiss')}>{t('dismiss')}</button>
             </span>}
         </span>}

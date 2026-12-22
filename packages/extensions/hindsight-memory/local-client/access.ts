@@ -1,3 +1,4 @@
+import type { WikiIndex } from './wiki-index.ts'
 /** Authenticated desktop actions, restricted to the bound root and its current write policy. */
 import type { Notice } from './automatic.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -55,7 +56,7 @@ export async function access(ctx: Context, sessionId: SessionId, root: string, s
   }
 }
 
-export function register(ctx: Context, manager: Manager, root: string, notices: WeakMap<Agent['session'], Notice>) {
+export function register(ctx: Context, manager: Manager, root: string, notices: WeakMap<Agent['session'], Notice>, index: WikiIndex) {
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/maiko/recall', methods: ['POST'], requestBody: 'buffered',
     async fetch(request) {
@@ -80,14 +81,16 @@ export function register(ctx: Context, manager: Manager, root: string, notices: 
               notices.delete(session)
               return Response.json({ notice: null }, { headers })
             }
-            const { kind, text } = notice
-            notice.receipt = await manager.act(notes, sessionId, { op: 'add', kind, text }, notice.revision,
-              digest(sessionId + '/' + autoId), true)
+            const { target, kind, text } = notice
+            const change: Action = notice.forget ? { op: 'forget', target: text, kind }
+              : target ? { op: 'edit', target, kind, text } : { op: 'add', kind, text }
+            notice.receipt = await manager.act(notes, sessionId, change, notice.revision,
+              digest(sessionId + '/' + autoId), !notice.forget)
           }
           return Response.json({ notice }, { headers })
         }
         const receipt = action ? await manager.act(notes, sessionId, action, revision) : ''
-        return Response.json({ ...await manager.list(notes), receipt }, { headers })
+        return Response.json({ ...await manager.list(notes), receipt, wiki: index.status() }, { headers })
       } catch (e) {
         return Response.json({ error: explain(e) }, { status: 400, headers })
       }

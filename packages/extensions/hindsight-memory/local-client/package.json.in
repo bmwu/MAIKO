@@ -1,6 +1,6 @@
 {
   "name": "@local/maiko-recall",
-  "version": "0.5.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "MAIKO 工作区历史记忆，工作区偏好、项目经验与会话接手，由当前对话识别长期要求。",

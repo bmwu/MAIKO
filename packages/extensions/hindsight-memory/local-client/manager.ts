@@ -111,7 +111,7 @@ export class Manager {
           old.attempts = 0
           old.status = change.localOnly || (old.status === 'queued' && !old.attempted && !old.submitted) ? 'retired' : 'pending'
         }
-        if (op === 'add' && localOnly) change.localOnly = true
+        if (localOnly) change.localOnly = true
         if (after) state.entries.push(experience(after, change.localOnly))
       }
       if (before && kind !== 'source' && !state.superseded.includes(before)) state.superseded.push(before)
@@ -123,7 +123,7 @@ export class Manager {
       if (change.localOnly) return verb + '项目经验（仅本机）'
       return verb + (kind === 'experience' ? '项目经验（本地已生效，Hindsight 同步中）' : '工作区偏好')
     })
-    if (!localOnly) this.journal.wake()
+    if (!localOnly || action.op === 'edit') this.journal.wake()
     return receipt
   }
 }
@@ -150,11 +150,13 @@ export function relevant(state: State, prompt: string) {
     .sort((a, b) => b.hits.length - a.hits.length).slice(0, 3).map(({ e }) => e)
 }
 
-export function blocked(state: State, source: string, text: string) {
+export function blocked(state: State, source: string, text: string, live = false) {
   if (state.excluded.includes(source)) return true
   const content = normalized(text)
   return state.superseded.some((before) => {
     if (content.includes(normalized(before))) return true
+    // Shared topic words alone must not suppress the user's corrected value.
+    if (live) return false
     const terms = tokens(before)
     return terms.length >= 2 && terms.filter(t => content.includes(t)).length >= Math.max(2, Math.ceil(terms.length * 0.65))
   })

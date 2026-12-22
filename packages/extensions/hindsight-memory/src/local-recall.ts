@@ -34,7 +34,7 @@ const obsolete = [
 ]
 const invalid = /已被取代|已废弃|已失效|\b(?:archived|retired|relocated|superseded|deleted|obsolete|expired|constitution|rules|sensitive|private)\b/i
 
-// Send only the topic, never a transcript. Vague follow-ups stay in the current conversation.
+// Send only the topic, never a transcript.
 function topicOf(prompt: string): string {
   return prompt.replace(/^(?:请|帮我|查一下|查下|查找|检索|回忆|还记得|按照|按|上次|之前|以前|上回|那次|当时|我们|我|的|\s)+/i, '')
     .replace(/(?:是?怎么|为什么|是?如何|是否|有没有|是不是|还记得)(?:定的|排查的|做的|决定的|处理的)?/g, ' ')
@@ -67,12 +67,17 @@ async function usable(root: string, area: string, fact: Fact, meta: NonNullable<
   }
 }
 
-async function lookup(binding: LocalRecall, prompt: string, signal: AbortSignal): Promise<string> {
+export function wikiQuery(prompt: string) {
   const query = topicOf(prompt)
   const terms = termsOf(query)
+  const area = /生活目录|生活[/区]|个人生活|我的投资|我的持仓|家庭理财/.test(prompt) ? '生活' : '工作'
+  return { query, terms, area }
+}
+
+export async function lookup(binding: LocalRecall, prompt: string, signal: AbortSignal): Promise<string> {
+  const { query, terms, area } = wikiQuery(prompt)
   const first = terms[0]
   if (!first) return ''
-  const area = /生活目录|生活[/区]|个人生活|我的投资|我的持仓|家庭理财/.test(prompt) ? '生活' : '工作'
   const response = await fetch('http://127.0.0.1:8888/v1/default/banks/' + binding.bank + '/memories/recall', {
     method: 'POST', redirect: 'error', signal,
     headers: { 'Content-Type': 'application/json' },
@@ -120,9 +125,11 @@ type HistoryLookup = (ctx: Context, root: string, session: import('@deepseek-ai/
  * Append bounded, source-labelled background to accepted human input only.
  * @param ctx Host lifecycle scope.
  * @param binding Trusted profile configuration. Invalid bindings disable retrieval.
- * @param history Optional local desktop conversation reader, invoked only for explicit requests.
+ * @param history Optional desktop memory handler.
+ * @param reset Discard a subject on inputs that cannot participate in recall.
  */
-export function installLocalRecall(ctx: Context, binding: LocalRecall | undefined, history?: HistoryLookup): void {
+export function installLocalRecall(ctx: Context, binding: LocalRecall | undefined, history?: HistoryLookup,
+  reset?: (session: Parameters<HistoryLookup>[2]) => void): void {
   if (!binding || typeof binding.workspace !== 'string' || !isAbsolute(binding.workspace)
     || typeof binding.bank !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(binding.bank) || binding.bank === 'maiko-rules'
     || /^(true|yes|1)$/i.test(process.env.HINDSIGHT_DISABLED ?? '')) return
@@ -133,7 +140,10 @@ export function installLocalRecall(ctx: Context, binding: LocalRecall | undefine
     const human = decision.messages.findLast(message => message.source.kind === 'user')
     if (!human || decision.messages.some(message => message.source.kind === 'plugin:hindsight')) return decision
     const prompt = human.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim()
-    if (prompt.length > 500 || sensitive.test(prompt)) return decision
+    if (prompt.length > 500 || sensitive.test(prompt)) {
+      reset?.(agent.session)
+      return decision
+    }
     const wiki = !skip.some(rule => rule.test(prompt)) && historyCue.some(rule => rule.test(prompt))
       ? (s: AbortSignal) => lookup(binding, prompt, s) : undefined
     const reader = history?.(ctx, binding.workspace, agent.session, prompt, human, wiki) ?? wiki
