@@ -33,6 +33,10 @@ Local-daemon mode needs `uvx`, a current Rust toolchain on macOS, and an extract
 
 One DSH Web process can serve sessions from several directories. The upstream adapter resolves a separate memory bank per session workspace, skips subagents, recalls only for new human input, marks injected context as DSH `recall` content, and writes the completed exchange at the turn-stopping boundary. A fork retains only turns added after the fork. Its page tools let the Agent search, list, and read Hindsight's maintained knowledge pages.
 
+For local read-only history, set `localRecall: { workspace: "/absolute/wiki", bank: "existing-bank" }` in trusted plugin configuration. Replace the example with the exact workspace root and an existing bank. This mode owns the plugin instance and serves top-level sessions at that root only. Invalid bindings and `HINDSIGHT_DISABLED=true` disable lookup. Omit `localRecall` for the native mode described above.
+
+Read-only mode queries only `127.0.0.1:8888` for history questions with a specific topic. It searches work documents unless the request explicitly concerns personal life. Vague follow-ups stay in the conversation. The deadline is two seconds, with up to four results and 1,500 characters in total. Results require matching local Markdown titles and exclude relocated, obsolete and legacy policy records. Results enter the normal session log and model context. This mode mounts no native retention, reflection, seeding or page tools.
+
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
@@ -61,7 +65,7 @@ The published Hindsight 0.9.1 package omits a TypeScript declaration mapping for
 
 #### What the model sees
 
-Before a new human turn, relevant recalled material can appear as a sourced `recall` message. Completed top-level exchanges are retained after the turn stops; subagent fragments are not retained separately.
+Before a new human turn, relevant recalled material can appear as a sourced `recall` message. In native mode, completed top-level exchanges are retained after the turn stops; subagent fragments are not retained separately.
 
 #### Token effect
 

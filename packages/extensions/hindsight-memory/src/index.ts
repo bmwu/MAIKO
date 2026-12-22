@@ -5,6 +5,7 @@
  * @module @deepseek-ai/dsh-hindsight-memory
  */
 
+import { installLocalRecall, type LocalRecall } from './local-recall.ts'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -69,10 +70,15 @@ export function configureHindsightBootstrap(
 }
 
 /**
- * Mount the upstream native DSH lifecycle after resolving MAIKO's safe default.
+ * Select one lifecycle. Local recall never starts the upstream daemon or writer.
  * @param ctx Cordis context that owns the Hindsight lifecycle and tools.
+ * @param config Optional explicit read-only binding for one local workspace.
  */
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, config: { localRecall?: LocalRecall } = {}): void {
+  if ('localRecall' in config) {
+    installLocalRecall(ctx, config.localRecall)
+    return
+  }
   const bootstrap = configureHindsightBootstrap()
   if (bootstrap.defaultedToLocalDaemon) {
     ctx.logger.info('Hindsight memory will use the local daemon because no endpoint is configured')
