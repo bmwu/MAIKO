@@ -29,7 +29,7 @@ cat > "$dir/cordis.patch.yml" <<PATCH
         bank: "$3"
 PATCH
 cd "$src/../../../.."
-# Bundle only the read-only entry, never the upstream lifecycle.
+# Bundle only the desktop entry, never the upstream lifecycle.
 node_modules/.bin/esbuild packages/extensions/hindsight-memory/local-client/host.ts --bundle \
   --alias:@deepseek-ai/dsh-llm=./packages/llm/llm/src/message.ts --format=esm --platform=node --target=node24 --outfile="$dir/index.js"
 # Inline pure client helpers. React is supplied by the desktop module registry.

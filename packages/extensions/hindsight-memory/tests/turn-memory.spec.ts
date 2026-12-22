@@ -77,3 +77,11 @@ it('keeps the selected session handover text alongside its provenance instead of
   const view = feed([begin(1), recalled(10, '接手 库 session-history\n' + JSON.stringify(match)), answer(1, 'read')]).source.getSnapshot()
   expect(view.get('read')?.items[0]?.excerpt).toBe(match.excerpt)
 })
+
+it('distinguishes persisted receipts from project facts and never presents either as a Wiki link', () => {
+  const rows = '操作 库 maiko-memory\n{"receipt":"已纠正"}\n{"experience":"周五发布"}'
+  const { source } = feed([begin(1), recalled(15, rows), answer(1, 'final'), end(1)])
+  expect(source.getSnapshot().get('final')?.items).toMatchObject([
+    { receipt: true, excerpt: '已纠正', source: '' }, { experience: true, excerpt: '周五发布', source: '' },
+  ])
+})

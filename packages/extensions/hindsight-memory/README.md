@@ -37,6 +37,10 @@ For local read-only history, set `localRecall: { workspace: "/absolute/wiki", ba
 
 Read-only mode queries only `127.0.0.1:8888` for history questions with a specific topic. It searches work documents unless the request explicitly concerns personal life. Vague follow-ups stay in the conversation. The deadline is two seconds, with up to four results and 1,500 characters in total. Results require matching local Markdown titles and exclude relocated, obsolete and legacy policy records. Results enter the normal session log and model context. This mode mounts no native retention, reflection, seeding or page tools.
 
+The separate desktop profile plugin in `local-client/` supports explicit workspace changes. Send one request such as `记住偏好：先给结论` or `记住项目经验：样例项目每周五发布`, or open **Memory → Manage** on a reply. Edit or forget one item, undo the latest change under **Changes**, or exclude and restore a Wiki source. When a request matches several entries, choose one in the panel. Only an active top-level session with workspace write access can change memory.
+
+Preferences use versioned edits to `_memory/_preferences.md` (8,192 bytes maximum). The local journal under `~/.maiko/recall/` separates workspace and bank, tracks revisions, and resumes pending sync. Project experience takes effect locally before Hindsight finishes extracting facts. Corrections retire older plugin-owned facts. Forgetting excludes an item from future plugin recall and keeps reversible history, including earlier session content. It does not rewrite source documents or clear context already sent to a model. Search uses local topic matching and can rank multiple eligible revisions with Hindsight on history requests. Only matching excerpts enter the prompt. No full-vault synchronization or whole-turn retention runs here. Hindsight extraction may consume model tokens.
+
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 

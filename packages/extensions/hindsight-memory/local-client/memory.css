@@ -110,3 +110,24 @@
 }
 [data-maiko-recall-panel] .mr-history-info { justify-content: space-between; flex-wrap: wrap }
 [data-maiko-recall-panel] .mr-excerpt { white-space: pre-line }
+[data-maiko-recall-panel] .mr-heading .mr-manage {
+  margin-left: auto;
+  padding: 0 6px;
+  width: auto;
+  font-size: 13px;
+  color: var(--dsw-alias-link, #407af5);
+}
+[data-maiko-recall-panel] .mr-manage + button { margin-left: 0 }
+[data-maiko-recall-panel] .mr-controls { display: grid; gap: 8px; min-width: 0 }
+[data-maiko-recall-panel] :is(.mr-tools,.mr-tabs) { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+[data-maiko-recall-panel] .mr-tabs { border-bottom: 1px solid var(--dsw-alias-border-l2,#8882); gap: 12px }
+[data-maiko-recall-panel] .mr-tabs button { font-size: 13px; padding: 4px 0; border-bottom: 2px solid transparent }
+[data-maiko-recall-panel] .mr-tabs [aria-pressed=true] { border-color: currentColor; color: var(--dsw-alias-link,#407af5) }
+[data-maiko-recall-panel] .mr-tools button { font-size: 12px; color: var(--dsw-alias-link,#407af5) }
+[data-maiko-recall-panel] .mr-controls button:disabled { opacity: .5 }
+[data-maiko-recall-panel] .mr-controls textarea {
+  width: 100%; resize: vertical; min-height: 68px; font: inherit; color: inherit; background: transparent;
+  border: 1px solid var(--dsw-alias-border-l1,#8886); border-radius: 8px; padding: 8px; box-sizing: border-box;
+}
+[data-maiko-recall-panel] .mr-controls [role=alert] { color: #d85b39 }
+[data-maiko-recall-panel] .mr-controls [role=status] { color: var(--dsw-alias-link,#407af5) }

@@ -11,7 +11,7 @@ interface Conversation {
 }
 interface Recall {
   bank: string
-  items: Array<{ source: string; excerpt: string; draft: boolean; conversation?: Conversation }>
+  items: Array<{ source: string; excerpt: string; draft: boolean; receipt?: boolean; experience?: boolean; conversation?: Conversation }>
   elapsedMs: number | undefined
   chars: number
 }
@@ -27,7 +27,16 @@ function decode(data: UserMessage): Recall | undefined {
   const items: Recall['items'] = []
   for (const line of lines) {
     try {
-      const { source, excerpt, draft, title, code, time, missing, personal } = JSON.parse(line) as Record<string, unknown>
+      const row = JSON.parse(line) as Record<string, unknown>
+      const { source, excerpt, draft, receipt, experience, title, code, time, missing, personal } = row
+      if (bank === 'maiko-memory' && typeof receipt === 'string') {
+        items.push({ source: '', receipt: true, excerpt: receipt, draft: false })
+        continue
+      }
+      if (bank === 'maiko-memory' && typeof experience === 'string') {
+        items.push({ source: '', experience: true, excerpt: experience, draft: false })
+        continue
+      }
       if (bank === 'session-history' && typeof code === 'string' && /^(?:MK|CX|CL|CC)-[0-9A-F]{10}$/.test(code)
         && typeof source === 'string' && typeof title === 'string' && typeof time === 'string' && Number.isFinite(Date.parse(time))) {
         items.push({ source, draft: false, excerpt: typeof excerpt === 'string' ? excerpt : '',

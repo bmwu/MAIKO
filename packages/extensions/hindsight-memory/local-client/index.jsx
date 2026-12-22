@@ -2,17 +2,20 @@ import * as React from 'react'
 import { fileAddressFor } from '../../../util/workspace-path/src/index.ts'
 import { sessionDirectory } from '../../../api/session-controller/src/client/sessions/directories.ts'
 import { turnMemories } from './turns.ts'
+import { Controls, requestMemory } from './controls.jsx'
 import css from './memory.css'
 
 const ns = 'maikoRecall'
 const slot = 'conversation.chat.assistant-actions'
 const zh = {
+  manage: '管理', back: '返回', exclude: '不再召回', experience: '项目经验', receipt: '记忆操作',
   memory: '记忆', title: '本轮记忆', none: '本轮没有附加历史记忆。', draft: '草稿',
   context: '上下文', unit: '字符', close: '关闭', count: '条', open: '打开原文',
   sessions: '历史会话', unavailable: '未取得正文', copy: '复制接手指令', copied: '已复制', noSession: '当前范围未找到匹配的会话。',
   moved: '当前工作目录已改变，无法打开原文。',
 }
 const en = {
+  manage: 'Manage', back: 'Back', exclude: 'Exclude source', experience: 'Experience', receipt: 'Memory action',
   memory: 'Memory', title: 'Turn memory', none: 'No memories were attached to this turn.', draft: 'Draft',
   context: 'Context', unit: 'characters', close: 'Close', count: '', open: 'Open source',
   sessions: 'Conversation history', unavailable: 'Transcript unavailable', copy: 'Copy handover command', copied: 'Copied',
@@ -52,16 +55,19 @@ function Conversation({ item: { source, conversation, excerpt }, t }) {
 
 // Native popover keeps focus, Escape and outside dismissal consistent with the
 // desktop browser. Position in the top layer, even inside a clipped chat column.
-function Memory({ messageId, useMemories, openSource, t }) {
+function Memory({ messageId, useMemories, openSource, manage, t }) {
   const result = useMemories(records => records.get(messageId))
   const [open, setOpen] = React.useState(false)
+  const [controls, setControls] = React.useState(null)
   const [moved, setMoved] = React.useState(false)
   const button = React.useRef(null)
   const panel = React.useRef(null)
   const id = React.useId()
   const count = result ? [result.items.length, t('count')].filter(Boolean).join(' ') : ''
   const elapsed = result?.elapsedMs === undefined ? '' : result.elapsedMs + ' ms'
-  const label = [t('memory'), count].filter(Boolean).join(' ')
+  const receipt = result?.items.find(item => item.receipt)?.excerpt
+  const label = receipt ? t('memory') + ' · ' + (receipt.match(/^已(?:记住|纠正|忘记|撤销)/)?.[0] || t('receipt'))
+    : [t('memory'), count].filter(Boolean).join(' ')
 
   React.useLayoutEffect(() => {
     if (!open) return
@@ -79,9 +85,12 @@ function Memory({ messageId, useMemories, openSource, t }) {
     }
     const scrolled = event => { if (!dialog.contains(event.target)) dialog.hidePopover() }
     place()
+    const observer = new ResizeObserver(place)
+    observer.observe(dialog)
     window.addEventListener('resize', place)
     document.addEventListener('scroll', scrolled, true)
     return () => {
+      observer.disconnect()
       window.removeEventListener('resize', place)
       document.removeEventListener('scroll', scrolled, true)
     }
@@ -96,18 +105,22 @@ function Memory({ messageId, useMemories, openSource, t }) {
       onToggle={e => {
         setOpen(e.newState === 'open')
         setMoved(false)
+        setControls(null)
       }}>
       {open && <>
-        <span className="mr-heading"><strong>{t('title')}</strong>
-          <span>{[count, elapsed].filter(Boolean).join(' · ')}</span>
+        <span className="mr-heading"><strong>{controls ? t('memory') : t('title')}</strong>
+          <span>{!controls && [count, elapsed].filter(Boolean).join(' · ')}</span>
+          <button className="mr-manage" type="button" onClick={() => setControls(controls ? null : {})}>{controls ? t('back') : t('manage')}</button>
           <button type="button" aria-label={t('close')} popoverTarget={id} popoverTargetAction="hide">×</button>
         </span>
-        {!result ? <span>{t('none')}</span> : <>
+        {controls ? <Controls manage={manage} initial={controls} t={t}/> : !result ? <span>{t('none')}</span> : <>
           {!result.items.length && <span>{t('noSession')}</span>}
-          {result.items.map(({ source, excerpt, draft, conversation }, index) => conversation
+          {result.items.map(({ source, excerpt, draft, conversation, receipt, experience }, index) => conversation
             ? <Conversation key={conversation.code} item={{ source, conversation, excerpt }} t={t}/>
-            :
-            <span className="mr-entry" key={index}>
+            : receipt || experience ? <span className="mr-entry" key={index}>
+              <strong>{t(receipt ? 'receipt' : 'experience')}</strong><span>{excerpt}</span>
+              <button type="button" onClick={() => setControls({ page: experience ? 1 : 2 })}>{t('manage')}</button>
+            </span> : <span className="mr-entry" key={index}>
               <button type="button" title={source} aria-label={t('open') + ' ' + source}
                 onClick={() => {
                   if (openSource(source)) panel.current.hidePopover()
@@ -116,6 +129,7 @@ function Memory({ messageId, useMemories, openSource, t }) {
                 <Book/><span>{source.split('/').pop()}</span>{draft && <small>{t('draft')}</small>}
               </button>
               <span>{excerpt}</span>
+              <button type="button" onClick={() => setControls({ page: 3, source })}>{t('exclude')}…</button>
             </span>)}
           {moved && <span role="alert">{t('moved')}</span>}
           <span className="mr-meta"><span>{result.bank === 'session-history' ? t('sessions') : result.bank}</span><span>{t('context')} {result.chars} {t('unit')}</span></span>
@@ -144,6 +158,10 @@ export function apply(ctx) {
       if (!views.has(binding)) views.set(binding, turnMemories(binding.eventSource))
       return {
         hooks: { memories: views.get(binding) },
+        manage(action, revision) {
+          if (directory() !== MAIKO_RECALL_ROOT) throw new Error('Workspace changed')
+          return requestMemory(sessionId, action, revision)
+        },
         openSource(path) {
           const cwd = directory()
           if (cwd !== MAIKO_RECALL_ROOT) return false
