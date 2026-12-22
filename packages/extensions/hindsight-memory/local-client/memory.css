@@ -1,0 +1,110 @@
+/* The slot precedes Branch in the DOM. Place just this action after Branch, before endInfo. */
+[data-turn-tail] [data-clock="end"]:has([data-maiko-memory]) {
+  container: mr-actions / inline-size;
+}
+[data-turn-tail] [data-clock="end"]:has([data-maiko-memory]) > span:last-child {
+  order: 2;
+  margin-left: -6px;
+}
+[data-maiko-memory] {
+  order: 1;
+  min-width: 28px;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+[data-maiko-memory] button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  border: none;
+  cursor: pointer;
+  color: inherit;
+  background: transparent;
+  padding: 0;
+  line-height: inherit;
+  font-size: inherit;
+}
+[data-maiko-memory] svg { flex: none }
+[data-maiko-memory] > button {
+  height: calc(28px + var(--dsh-content-font-delta, 0px));
+  padding: 0 6px;
+  border-radius: var(--dsw-radius-sm,6px);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+[data-maiko-memory] > button:is(:hover,[aria-expanded=true]), [data-maiko-recall-panel] .mr-heading button:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+@container mr-actions (width < 454px) {
+  [data-maiko-memory] > button > span + span { display: none }
+}
+@container mr-actions (width < 400px) {
+  [data-maiko-memory] > button span { display: none }
+}
+@container mr-actions (width < 342px) {
+  [data-maiko-memory] { margin-left: -4px }
+}
+[data-maiko-recall-panel]:empty { visibility: hidden }
+[data-maiko-recall-panel] {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  margin: 0;
+  width: min(380px, calc(100vw - 24px));
+  padding: 14px 16px;
+  border: none;
+  border-radius: var(--dsw-radius-lg,12px);
+  background: var(--dsw-specific-menu, Canvas);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  box-shadow: var(--dsw-elevation-prominent, 0 4px 24px #0002);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--dsw-alias-label-secondary);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  user-select: text;
+}
+[data-maiko-recall-panel] :is(.mr-heading,.mr-meta) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+[data-maiko-recall-panel] .mr-heading { margin-bottom: 8px }
+[data-maiko-recall-panel] strong { color: var(--dsw-alias-label-primary); font-size: 14px; font-weight: 600 }
+[data-maiko-recall-panel] .mr-heading button {
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  justify-content: center;
+  font-size: 18px;
+  border-radius: 6px;
+}
+[data-maiko-recall-panel] .mr-entry {
+  display: grid;
+  gap: 5px;
+  padding: 11px 0;
+  border-top: 1px solid var(--dsw-alias-border-l2, #8882);
+}
+[data-maiko-recall-panel] .mr-entry button {
+  justify-self: start;
+  max-width: 100%;
+  color: var(--dsw-alias-link, #407af5);
+  text-align: left;
+  gap: 6px;
+}
+[data-maiko-recall-panel] .mr-entry button:hover span { text-decoration: underline }
+[data-maiko-recall-panel] small { color: var(--dsw-alias-label-tertiary); flex: none }
+[data-maiko-recall-panel] .mr-meta {
+  border-top: 1px solid var(--dsw-alias-border-l2, #8882);
+  padding-top: 10px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}

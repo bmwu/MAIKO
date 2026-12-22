@@ -1,0 +1,23 @@
+{
+  "name": "@local/maiko-recall",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "MAIKO 工作区历史记忆，只读 Hindsight，按主题查询，无索引和写回。",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

@@ -1,0 +1,128 @@
+import * as React from 'react'
+import { fileAddressFor } from '../../../util/workspace-path/src/index.ts'
+import { sessionDirectory } from '../../../api/session-controller/src/client/sessions/directories.ts'
+import { turnMemories } from './turns.ts'
+import css from './memory.css'
+
+const ns = 'maikoRecall'
+const slot = 'conversation.chat.assistant-actions'
+const zh = {
+  memory: '记忆', title: '本轮记忆', none: '本轮没有附加历史记忆。', draft: '草稿',
+  context: '上下文', unit: '字符', close: '关闭', count: '条', open: '打开原文',
+  moved: '当前工作目录已改变，无法打开原文。',
+}
+const en = {
+  memory: 'Memory', title: 'Turn memory', none: 'No memories were attached to this turn.', draft: 'Draft',
+  context: 'Context', unit: 'characters', close: 'Close', count: '', open: 'Open source',
+  moved: 'The working directory changed. Cannot open the source.',
+}
+
+function Book() {
+  return <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor"
+    strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+    <path d="M10 5c-2-1.6-4.8-2-8-1v12c3.2-1 6-.6 8 1 2-1.6 4.8-2 8-1V4c-3.2-1-6-.6-8 1Zm0 0v12"/>
+  </svg>
+}
+
+// Native popover keeps focus, Escape and outside dismissal consistent with the
+// desktop browser. Position in the top layer, even inside a clipped chat column.
+function Memory({ messageId, useMemories, openSource, t }) {
+  const result = useMemories(records => records.get(messageId))
+  const [open, setOpen] = React.useState(false)
+  const [moved, setMoved] = React.useState(false)
+  const button = React.useRef(null)
+  const panel = React.useRef(null)
+  const id = React.useId()
+  const count = result ? [result.items.length, t('count')].filter(Boolean).join(' ') : ''
+  const elapsed = result?.elapsedMs === undefined ? '' : result.elapsedMs + ' ms'
+  const label = [t('memory'), count].filter(Boolean).join(' ')
+
+  React.useLayoutEffect(() => {
+    if (!open) return
+    const target = button.current
+    const dialog = panel.current
+    const place = () => {
+      const r = target.getBoundingClientRect()
+      const top = Math.max(12, parseFloat(getComputedStyle(dialog).getPropertyValue('--dsh-frame-overlay-top')) || 0)
+      const above = r.top - top - 8
+      const below = innerHeight - r.bottom - 20
+      const up = above >= Math.min(440, dialog.scrollHeight) || above >= below
+      dialog.style.maxHeight = Math.min(440, Math.max(80, up ? above : below)) + 'px'
+      dialog.style.left = Math.max(12, Math.min(r.left, innerWidth - dialog.offsetWidth - 12)) + 'px'
+      dialog.style.top = Math.max(top, up ? r.top - dialog.offsetHeight - 8 : r.bottom + 8) + 'px'
+    }
+    const scrolled = event => { if (!dialog.contains(event.target)) dialog.hidePopover() }
+    place()
+    window.addEventListener('resize', place)
+    document.addEventListener('scroll', scrolled, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      document.removeEventListener('scroll', scrolled, true)
+    }
+  }, [open, result])
+
+  return <span data-maiko-memory={result ? "hit" : "empty"} data-action-ongoing={open || undefined}>
+    <button type="button" ref={button} popoverTarget={id} aria-haspopup="dialog" aria-expanded={open}
+      aria-label={label} title={[label, elapsed].filter(Boolean).join(' · ')}>
+      <Book/><span>{label}</span>{elapsed && <span>· {elapsed}</span>}
+    </button>
+    <span id={id} ref={panel} role="dialog" aria-label={t('title')} popover="auto" data-maiko-recall-panel=""
+      onToggle={e => {
+        setOpen(e.newState === 'open')
+        setMoved(false)
+      }}>
+      {open && <>
+        <span className="mr-heading"><strong>{t('title')}</strong>
+          <span>{[count, elapsed].filter(Boolean).join(' · ')}</span>
+          <button type="button" aria-label={t('close')} popoverTarget={id} popoverTargetAction="hide">×</button>
+        </span>
+        {!result ? <span>{t('none')}</span> : <>
+          {result.items.map(({ source, excerpt, draft }, index) =>
+            <span className="mr-entry" key={index}>
+              <button type="button" title={source} aria-label={t('open') + ' ' + source}
+                onClick={() => {
+                  if (openSource(source)) panel.current.hidePopover()
+                  else setMoved(true)
+                }}>
+                <Book/><span>{source.split('/').pop()}</span>{draft && <small>{t('draft')}</small>}
+              </button>
+              <span>{excerpt}</span>
+            </span>)}
+          {moved && <span role="alert">{t('moved')}</span>}
+          <span className="mr-meta"><span>{result.bank}</span><span>{t('context')} {result.chars} {t('unit')}</span></span>
+        </>}
+      </>}
+    </span>
+  </span>
+}
+
+export const inject = ['slots', 'locale', 'sessions', 'sidebarRight']
+export function apply(ctx) {
+  const views = new WeakMap()
+  ctx.effect(() => ctx.locale.register(ns, { zh, en }), 'maiko-recall: text')
+  ctx.effect(() => {
+    const style = document.createElement('style')
+    style.textContent = css
+    document.head.append(style)
+    return () => style.remove()
+  }, 'maiko-recall: styles')
+  ctx.effect(() => ctx.slots.inject(slot, () => ctx.slots.register({
+    name: slot, id: 'maiko-recall', order: 100, locale: ns,
+    inject(sessionId) {
+      const binding = ctx.sessions.binding(sessionId)
+      const directory = () => sessionDirectory(ctx.sessions, sessionId)
+      if (!binding || directory() !== MAIKO_RECALL_ROOT) return { hooks: { memories: empty }, openSource: null }
+      if (!views.has(binding)) views.set(binding, turnMemories(binding.eventSource))
+      return {
+        hooks: { memories: views.get(binding) },
+        openSource(path) {
+          const cwd = directory()
+          if (cwd !== MAIKO_RECALL_ROOT) return false
+          ctx.sidebarRight.openResource(fileAddressFor(sessionId, cwd, path))
+          return true
+        },
+      }
+    },
+  }, props => props.openSource && <Memory {...props} key={props.messageId}/>)), 'maiko-recall: action')
+}
+const empty = { getSnapshot: () => null, subscribe: () => () => {} }
