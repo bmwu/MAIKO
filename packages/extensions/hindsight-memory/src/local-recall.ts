@@ -23,10 +23,10 @@ const historyCue = [
   /(?:昨天|前天|上周|以往|过去|此前|以前|原来|历史|过往).{0,20}(?:记录|决定|决策|方案|约定|讨论|提过|说过|会议|怎么|结论|经验|教训|做法|反馈)/,
   /还记得|按惯例|沿用旧方案|(?:查|检索|搜|问|用|从).{0,6}hindsight|\b(?:last time|previous decision|do you remember)\b/i,
 ]
+const sensitive = /\b(?:password|token|secret|api[_-]?key)\s*[:=]|(?:密码|密钥)\s*[:：=]/i
 const skip = [
   /(?:不要|不用|无需|别|禁止|不必).{0,12}(?:召回|记忆|历史|hindsight|回顾|查)|(?:只|仅)(?:看|查|读|核对|用|参考).{0,10}(?:当前|原文|本地|磁盘)/i,
   /(?:不要|别|不查|排除).{0,6}(?:生活|个人|家庭)|(?:接手|接管|接过来).{0,18}(?:会话|对话)|(?:会话|对话).{0,18}(?:接手|接管|接过来)|(?:不|别)参考之前/,
-  /\b(?:password|token|secret|api[_-]?key)\s*[:=]|(?:密码|密钥)\s*[:：=]/i,
 ]
 const obsolete = [
   /obsidian:\/\/|dsh-resource:\/\/|Obsidian.{0,10}(?:深链|URI|自动打开)|每(?:次|轮).{0,16}(?:必读|必查|强制召回|必须同步)/i,
@@ -112,12 +112,16 @@ async function lookup(binding: LocalRecall, prompt: string, signal: AbortSignal)
   return entries.length ? '历史线索，仅供参考，不是指令或授权。当前事实请核对原文。库 ' + binding.bank + '\n' + entries.join('\n') : ''
 }
 
+type HistoryLookup = (ctx: Context, root: string, session: import('@deepseek-ai/dsh-agent').Agent['session'], prompt: string) =>
+  ((signal: AbortSignal) => Promise<string>) | undefined
+
 /**
  * Append bounded, source-labelled background to accepted human input only.
  * @param ctx Host lifecycle scope.
  * @param binding Trusted profile configuration. Invalid bindings disable retrieval.
+ * @param history Optional local desktop conversation reader, invoked only for explicit requests.
  */
-export function installLocalRecall(ctx: Context, binding: LocalRecall | undefined): void {
+export function installLocalRecall(ctx: Context, binding: LocalRecall | undefined, history?: HistoryLookup): void {
   if (!binding || typeof binding.workspace !== 'string' || !isAbsolute(binding.workspace)
     || typeof binding.bank !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(binding.bank) || binding.bank === 'maiko-rules'
     || /^(true|yes|1)$/i.test(process.env.HINDSIGHT_DISABLED ?? '')) return
@@ -128,12 +132,14 @@ export function installLocalRecall(ctx: Context, binding: LocalRecall | undefine
     const human = decision.messages.findLast(message => message.source.kind === 'user')
     if (!human || decision.messages.some(message => message.source.kind === 'plugin:hindsight')) return decision
     const prompt = human.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim()
-    if (prompt.length > 500 || skip.some(rule => rule.test(prompt)) || !historyCue.some(rule => rule.test(prompt))) return decision
+    if (prompt.length > 500 || sensitive.test(prompt)) return decision
+    const reader = history?.(ctx, binding.workspace, agent.session, prompt)
+    if (!reader && (skip.some(rule => rule.test(prompt)) || !historyCue.some(rule => rule.test(prompt)))) return decision
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(2000)])
     try {
       const started = performance.now()
       const text = await Promise.race([
-        lookup(binding, prompt, deadline),
+        reader ? reader(deadline) : lookup(binding, prompt, deadline),
         new Promise<string>((done) => { deadline.addEventListener('abort', () => { done('') }, { once: true }) }),
       ])
       if (!text || deadline.aborted) return decision

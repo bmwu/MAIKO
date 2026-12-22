@@ -2,9 +2,16 @@ import type { SessionEventSource } from '../../../api/session-controller/src/cli
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import type {} from '../src/local-recall.ts'
 
+interface Conversation {
+  code: string
+  title: string
+  time: string
+  missing: boolean
+  personal: boolean
+}
 interface Recall {
   bank: string
-  items: Array<{ source: string; excerpt: string; draft: boolean }>
+  items: Array<{ source: string; excerpt: string; draft: boolean; conversation?: Conversation }>
   elapsedMs: number | undefined
   chars: number
 }
@@ -17,16 +24,22 @@ function decode(data: UserMessage): Recall | undefined {
   const [heading = '', ...lines] = text.split('\n')
   const bank = heading.match(/库 ([\w-]{1,64})$/)?.[1]
   if (!bank) return
-  const items = []
+  const items: Recall['items'] = []
   for (const line of lines) {
     try {
-      const { source, excerpt, draft } = JSON.parse(line) as Record<string, unknown>
+      const { source, excerpt, draft, title, code, time, missing, personal } = JSON.parse(line) as Record<string, unknown>
+      if (bank === 'session-history' && typeof code === 'string' && /^(?:MK|CX|CL|CC)-[0-9A-F]{10}$/.test(code)
+        && typeof source === 'string' && typeof title === 'string' && typeof time === 'string' && Number.isFinite(Date.parse(time))) {
+        items.push({ source, draft: false, excerpt: typeof excerpt === 'string' ? excerpt : '',
+          conversation: { title, code, time, missing: missing === true, personal: personal === true } })
+        continue
+      }
       if (typeof source !== 'string' || !/^(工作|生活)\/.+\.md$/.test(source)
         || /[\\\r\n\0]|\/\.|\/\//.test(source) || typeof excerpt !== 'string' || !excerpt.trim()) continue
       items.push({ source, excerpt, draft: draft === true })
     } catch { /* Skip a damaged record without discarding the others. */ }
   }
-  if (!items.length) return
+  if (!items.length && bank !== 'session-history') return
   const ms = data.source.elapsedMs
   const elapsedMs = ms !== undefined && Number.isSafeInteger(ms) && ms >= 0 ? ms : undefined
   return { bank, items, chars: Array.from(text).length, elapsedMs }

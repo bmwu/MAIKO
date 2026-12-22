@@ -30,7 +30,8 @@ cat > "$dir/cordis.patch.yml" <<PATCH
 PATCH
 cd "$src/../../../.."
 # Bundle only the read-only entry, never the upstream lifecycle.
-printf '%s\n' 'export { installLocalRecall as apply } from "./packages/extensions/hindsight-memory/src/local-recall.ts"' 'export const name = "maiko-local-recall", inject = ["agents"]' | node_modules/.bin/esbuild --bundle --alias:@deepseek-ai/dsh-llm=./packages/llm/llm/src/message.ts --format=esm --platform=node --target=node24 --outfile="$dir/index.js"
+node_modules/.bin/esbuild packages/extensions/hindsight-memory/local-client/host.ts --bundle \
+  --alias:@deepseek-ai/dsh-llm=./packages/llm/llm/src/message.ts --format=esm --platform=node --target=node24 --outfile="$dir/index.js"
 # Inline pure client helpers. React is supplied by the desktop module registry.
 node_modules/.bin/esbuild packages/extensions/hindsight-memory/local-client/index.jsx \
   --bundle --format=cjs --platform=browser --target=chrome128 --loader:.css=text \

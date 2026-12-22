@@ -45,3 +45,25 @@ export async function verifyTurnMemory(page, output) {
   assert.equal(await popup.count(), 0)
   console.log('PASS: order, recall, empty, Escape, outside, document, split, viewport, close')
 }
+
+// Packaged Host fixture with an earlier handover and two later search results.
+// Only the first result has a local transcript. Use an isolated clipboard.
+export async function verifySessionHandover(page, output) {
+  const buttons = page.locator('[data-maiko-memory] > button')
+  const popup = page.locator('[data-maiko-recall-panel]:popover-open')
+  assert.equal(await buttons.count(), 2)
+  await buttons.last().click({ timeout: 2500 })
+  const copy = popup.getByText('复制接手指令')
+  await copy.first().waitFor({ timeout: 2000 })
+  assert.equal(await copy.count(), 1)
+  assert.match(await popup.innerText(), /未取得正文/)
+  await page.screenshot({ path: output + '/history.png' })
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await copy.click()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '接手会话 CL-1234567890')
+  await page.keyboard.press('Escape')
+  await buttons.first().click()
+  await popup.getByText('末次要求', { exact: false }).first().waitFor({ timeout: 1500 })
+  assert.match(await popup.innerText(), /末次回复/)
+  console.log('PASS: search results, missing transcript, copy handover, previous turn')
+}

@@ -70,7 +70,7 @@
   white-space: normal;
   user-select: text;
 }
-[data-maiko-recall-panel] :is(.mr-heading,.mr-meta) {
+[data-maiko-recall-panel] :is(.mr-heading,.mr-meta,.mr-history-info) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -108,3 +108,5 @@
   justify-content: space-between;
   flex-wrap: wrap;
 }
+[data-maiko-recall-panel] .mr-history-info { justify-content: space-between; flex-wrap: wrap }
+[data-maiko-recall-panel] .mr-excerpt { white-space: pre-line }

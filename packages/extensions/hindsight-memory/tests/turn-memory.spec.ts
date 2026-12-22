@@ -62,3 +62,18 @@ it('skips incomplete history, unsafe paths and malformed records while retaining
   expect(view.get('two')?.elapsedMs).toBe(9)
   expect(view.get('old')?.elapsedMs).toBeUndefined()
 })
+
+it('renders session candidates separately from Wiki paths and keeps missing transcripts and empty searches explicit', () => {
+  const title = '会话候选 库 session-history'
+  const record = { source: 'Claudian', title: '验收方案', code: 'CL-0123456789', time: '2026-12-20T08:00:00Z', missing: true }
+  const view = feed([begin(1), recalled(123, title + '\n' + JSON.stringify(record)), answer(1, 'found'), end(1),
+    begin(2), recalled(8, title), answer(2, 'none')]).source.getSnapshot()
+  expect(view.get('found')?.items[0]).toMatchObject({ conversation: { code: record.code, title: record.title, missing: true } })
+  expect(view.get('none')?.items).toEqual([])
+})
+
+it('keeps the selected session handover text alongside its provenance instead of interpreting it as a file', () => {
+  const match = { source: 'MAIKO', title: '验收方案', code: 'MK-0123456789', time: '2026-12-20T08:00:00Z', excerpt: '末次回复：已完成' }
+  const view = feed([begin(1), recalled(10, '接手 库 session-history\n' + JSON.stringify(match)), answer(1, 'read')]).source.getSnapshot()
+  expect(view.get('read')?.items[0]?.excerpt).toBe(match.excerpt)
+})

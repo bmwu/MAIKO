@@ -1,9 +1,9 @@
 {
   "name": "@local/maiko-recall",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "MAIKO 工作区历史记忆，只读 Hindsight，按主题查询，无索引和写回。",
+  "description": "MAIKO 工作区历史记忆，只读 Hindsight，按主题查询，按明确要求检索及接手本地会话，无索引和写回。",
   "main": "index.js",
   "exports": {
     ".": "./index.js",

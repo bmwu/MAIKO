@@ -9,11 +9,14 @@ const slot = 'conversation.chat.assistant-actions'
 const zh = {
   memory: '记忆', title: '本轮记忆', none: '本轮没有附加历史记忆。', draft: '草稿',
   context: '上下文', unit: '字符', close: '关闭', count: '条', open: '打开原文',
+  sessions: '历史会话', unavailable: '未取得正文', copy: '复制接手指令', copied: '已复制', noSession: '当前范围未找到匹配的会话。',
   moved: '当前工作目录已改变，无法打开原文。',
 }
 const en = {
   memory: 'Memory', title: 'Turn memory', none: 'No memories were attached to this turn.', draft: 'Draft',
   context: 'Context', unit: 'characters', close: 'Close', count: '', open: 'Open source',
+  sessions: 'Conversation history', unavailable: 'Transcript unavailable', copy: 'Copy handover command', copied: 'Copied',
+  noSession: 'No matching conversations in this scope.',
   moved: 'The working directory changed. Cannot open the source.',
 }
 
@@ -22,6 +25,29 @@ function Book() {
     strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
     <path d="M10 5c-2-1.6-4.8-2-8-1v12c3.2-1 6-.6 8 1 2-1.6 4.8-2 8-1V4c-3.2-1-6-.6-8 1Zm0 0v12"/>
   </svg>
+}
+
+function Conversation({ item: { source, conversation, excerpt }, t }) {
+  const [copied, setCopied] = React.useState(false)
+  const command = (conversation.personal ? '接手生活区会话 ' : '接手会话 ') + conversation.code
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(command)
+      setCopied(true)
+    } catch {
+      setCopied(false)
+    }
+  }
+  return <span className="mr-entry">
+    <span className="mr-history-info">{source} · {new Date(conversation.time).toLocaleString()}</span>
+    <strong>{conversation.title}</strong>
+    {excerpt && <span className="mr-excerpt">{excerpt}</span>}
+    <span className="mr-history-info">
+      <span>{conversation.code}</span>
+      {conversation.missing ? <span>{t('unavailable')}</span>
+        : <button type="button" title={command} onClick={copy}>{copied ? t('copied') : t('copy')}</button>}
+    </span>
+  </span>
 }
 
 // Native popover keeps focus, Escape and outside dismissal consistent with the
@@ -77,7 +103,10 @@ function Memory({ messageId, useMemories, openSource, t }) {
           <button type="button" aria-label={t('close')} popoverTarget={id} popoverTargetAction="hide">×</button>
         </span>
         {!result ? <span>{t('none')}</span> : <>
-          {result.items.map(({ source, excerpt, draft }, index) =>
+          {!result.items.length && <span>{t('noSession')}</span>}
+          {result.items.map(({ source, excerpt, draft, conversation }, index) => conversation
+            ? <Conversation key={conversation.code} item={{ source, conversation, excerpt }} t={t}/>
+            :
             <span className="mr-entry" key={index}>
               <button type="button" title={source} aria-label={t('open') + ' ' + source}
                 onClick={() => {
@@ -89,7 +118,7 @@ function Memory({ messageId, useMemories, openSource, t }) {
               <span>{excerpt}</span>
             </span>)}
           {moved && <span role="alert">{t('moved')}</span>}
-          <span className="mr-meta"><span>{result.bank}</span><span>{t('context')} {result.chars} {t('unit')}</span></span>
+          <span className="mr-meta"><span>{result.bank === 'session-history' ? t('sessions') : result.bank}</span><span>{t('context')} {result.chars} {t('unit')}</span></span>
         </>}
       </>}
     </span>
