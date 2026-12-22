@@ -9,7 +9,7 @@ export interface Experience {
   id: string
   text: string
   active: boolean
-  status: 'queued' | 'pending' | 'saved' | 'failed' | 'retired'
+  status: 'local' | 'queued' | 'pending' | 'saved' | 'failed' | 'retired'
   attempts: number
   next: number
   operation: string
@@ -25,6 +25,7 @@ export interface Change {
   after: string
   at: number
   session: string
+  localOnly?: boolean
   version?: string
 }
 interface State {
@@ -34,8 +35,8 @@ interface State {
   changes: Change[]
   seen: string[]
 }
-export function experience(text: string): Experience {
-  return { text, id: randomUUID(), active: true, status: 'queued', attempts: 0, next: 0, operation: randomUUID(), submitted: false }
+export function experience(text: string, localOnly = false): Experience {
+  return { text, id: randomUUID(), active: true, status: localOnly ? 'local' : 'queued', attempts: 0, next: 0, operation: randomUUID(), submitted: false }
 }
 
 interface Unit { id: string; document_id: string; tags: string[]; fact_type: string; state: string }

@@ -8,6 +8,7 @@ import css from './memory.css'
 const ns = 'maikoRecall'
 const slot = 'conversation.chat.assistant-actions'
 const zh = {
+  suggest: '建议记住', saved: '已记住', unchanged: '无变化', dismiss: '忽略', accept: '确认记住', failed: '未保存', preference: '个人偏好',
   manage: '管理', back: '返回', exclude: '不再召回', experience: '项目经验', receipt: '记忆操作',
   memory: '记忆', title: '本轮记忆', none: '本轮没有附加历史记忆。', draft: '草稿',
   context: '上下文', unit: '字符', close: '关闭', count: '条', open: '打开原文',
@@ -15,6 +16,7 @@ const zh = {
   moved: '当前工作目录已改变，无法打开原文。',
 }
 const en = {
+  suggest: 'Suggested', saved: 'Remembered', unchanged: 'Unchanged', dismiss: 'Dismiss', accept: 'Remember', failed: 'Not saved', preference: 'Preference',
   manage: 'Manage', back: 'Back', exclude: 'Exclude source', experience: 'Experience', receipt: 'Memory action',
   memory: 'Memory', title: 'Turn memory', none: 'No memories were attached to this turn.', draft: 'Draft',
   context: 'Context', unit: 'characters', close: 'Close', count: '', open: 'Open source',
@@ -55,8 +57,28 @@ function Conversation({ item: { source, conversation, excerpt }, t }) {
 
 // Native popover keeps focus, Escape and outside dismissal consistent with the
 // desktop browser. Position in the top layer, even inside a clipped chat column.
-function Memory({ messageId, useMemories, openSource, manage, t }) {
+function Memory({ messageId, useMemories, useLatest, openSource, manage, t }) {
   const result = useMemories(records => records.get(messageId))
+  const human = useLatest(last => last?.answer === messageId ? last.human : null)
+  const [notice, setNotice] = React.useState(null)
+  const [saving, setSaving] = React.useState(false)
+  React.useEffect(() => {
+    if (!human) return
+    let active = true
+    manage(undefined, undefined, human).then(({ notice }) => {
+      if (active) setNotice(notice)
+    }).catch(() => {})
+    return () => { active = false }
+  }, [human])
+  const current = human && notice?.id === human ? notice : null
+  async function choose(choice) {
+    setSaving(true)
+    try {
+      const { notice, error } = await manage(undefined, undefined, human, choice)
+      setNotice(error ? { ...current, error } : notice)
+    } catch { setNotice({ ...current, error: t('failed') }) }
+    finally { setSaving(false) }
+  }
   const [open, setOpen] = React.useState(false)
   const [controls, setControls] = React.useState(null)
   const [moved, setMoved] = React.useState(false)
@@ -66,7 +88,10 @@ function Memory({ messageId, useMemories, openSource, manage, t }) {
   const count = result ? [result.items.length, t('count')].filter(Boolean).join(' ') : ''
   const elapsed = result?.elapsedMs === undefined ? '' : result.elapsedMs + ' ms'
   const receipt = result?.items.find(item => item.receipt)?.excerpt
-  const label = receipt ? t('memory') + ' · ' + (receipt.match(/^已(?:记住|纠正|忘记|撤销)/)?.[0] || t('receipt'))
+  const status = current?.error ? 'failed' : !current?.receipt ? 'suggest'
+    : current.receipt.startsWith('已记住') ? 'saved' : 'unchanged'
+  const label = current ? t('memory') + ' · ' + t(status)
+    : receipt ? t('memory') + ' · ' + (receipt.match(/^已(?:记住|纠正|忘记|撤销)/)?.[0] || t('receipt'))
     : [t('memory'), count].filter(Boolean).join(' ')
 
   React.useLayoutEffect(() => {
@@ -113,7 +138,16 @@ function Memory({ messageId, useMemories, openSource, manage, t }) {
           <button className="mr-manage" type="button" onClick={() => setControls(controls ? null : {})}>{controls ? t('back') : t('manage')}</button>
           <button type="button" aria-label={t('close')} popoverTarget={id} popoverTargetAction="hide">×</button>
         </span>
-        {controls ? <Controls manage={manage} initial={controls} t={t}/> : !result ? <span>{t('none')}</span> : <>
+        {!controls && current && <span className="mr-entry">
+          <strong>{t(current.kind)}</strong><span>{current.text}</span>
+          {current.error ? <span role="alert">{current.error}</span> : current.receipt
+            ? <span role="status">{current.receipt}</span>
+            : <span className="mr-tools">
+              <button type="button" disabled={saving} onClick={() => choose('accept')}>{t('accept')}</button>
+              <button type="button" disabled={saving} onClick={() => choose('dismiss')}>{t('dismiss')}</button>
+            </span>}
+        </span>}
+        {controls ? <Controls manage={manage} initial={controls} t={t}/> : !result ? !current && <span>{t('none')}</span> : <>
           {!result.items.length && <span>{t('noSession')}</span>}
           {result.items.map(({ source, excerpt, draft, conversation, receipt, experience }, index) => conversation
             ? <Conversation key={conversation.code} item={{ source, conversation, excerpt }} t={t}/>
@@ -154,13 +188,13 @@ export function apply(ctx) {
     inject(sessionId) {
       const binding = ctx.sessions.binding(sessionId)
       const directory = () => sessionDirectory(ctx.sessions, sessionId)
-      if (!binding || directory() !== MAIKO_RECALL_ROOT) return { hooks: { memories: empty }, openSource: null }
+      if (!binding || directory() !== MAIKO_RECALL_ROOT) return { hooks: { memories: empty, latest: empty }, openSource: null }
       if (!views.has(binding)) views.set(binding, turnMemories(binding.eventSource))
       return {
-        hooks: { memories: views.get(binding) },
-        manage(action, revision) {
+        hooks: { memories: views.get(binding), latest: views.get(binding).latest },
+        manage(action, revision, autoId, choice) {
           if (directory() !== MAIKO_RECALL_ROOT) throw new Error('Workspace changed')
-          return requestMemory(sessionId, action, revision)
+          return requestMemory(sessionId, action, revision, autoId, choice)
         },
         openSource(path) {
           const cwd = directory()

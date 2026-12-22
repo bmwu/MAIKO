@@ -85,3 +85,13 @@ it('distinguishes persisted receipts from project facts and never presents eithe
     { receipt: true, excerpt: '已纠正', source: '' }, { experience: true, excerpt: '周五发布', source: '' },
   ])
 })
+
+it('targets only the final answer to the latest human after the turn ends, even without recall', () => {
+  const user = event('user/message', { source: { kind: 'user' }, id: 'human', content: [] })
+  const { source, update } = feed([begin(1), user, answer(1, 'tool'), answer(1, 'final')])
+  expect(source.latest.getSnapshot()).toBeUndefined()
+  update({ kind: 'append', entries: [end(1)] })
+  expect(source.latest.getSnapshot()).toEqual({ answer: 'final', human: 'human' })
+  update({ kind: 'append', entries: [begin(2)] })
+  expect(source.latest.getSnapshot()).toBeUndefined()
+})

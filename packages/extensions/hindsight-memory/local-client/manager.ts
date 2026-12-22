@@ -42,7 +42,7 @@ export class Manager {
   async list(notes: Notes) {
     return snapshot(await this.journal.read(), await notes.read())
   }
-  async act(notes: Notes, session: string, action: Action, expected?: string, message?: string) {
+  async act(notes: Notes, session: string, action: Action, expected?: string, message?: string, localOnly = false) {
     if (action.kind !== undefined && !['preference', 'experience'].includes(action.kind)) throw new MemoryError('类型无效')
     const receipt = await this.journal.update(async (state) => {
       if (message && state.seen.includes(message)) return '这条请求已处理，没有重复写入。'
@@ -67,7 +67,7 @@ export class Manager {
           || (message && last.session !== session) || (last.version && last.version !== note.version)) {
           throw new MemoryError('没有可直接撤销的操作，请查看最近变更。')
         }
-        Object.assign(change, { before: last.after, after: last.before, kind: last.kind })
+        Object.assign(change, { before: last.after, after: last.before, kind: last.kind, localOnly: last.localOnly })
       } else if (op === 'exclude' || op === 'restore') {
         if (!/^(工作|生活)\/[^\\\r\n]+\.md$/.test(target) || target.includes('/.') || target.length > 260) throw new MemoryError('无效来源')
         Object.assign(change, { kind: 'source', before: op === 'restore' ? target : '', after: op === 'exclude' ? target : '' })
@@ -104,13 +104,15 @@ export class Manager {
         if (before) {
           const old = state.entries.find(e => e.active && e.text === before)
           if (!old) throw new MemoryError(stale)
+          change.localOnly = old.status === 'local'
           old.active = false
           delete old.started
           old.next = 0
           old.attempts = 0
-          old.status = old.status === 'queued' && !old.attempted && !old.submitted ? 'retired' : 'pending'
+          old.status = change.localOnly || (old.status === 'queued' && !old.attempted && !old.submitted) ? 'retired' : 'pending'
         }
-        if (after) state.entries.push(experience(after))
+        if (op === 'add' && localOnly) change.localOnly = true
+        if (after) state.entries.push(experience(after, change.localOnly))
       }
       if (before && kind !== 'source' && !state.superseded.includes(before)) state.superseded.push(before)
       if (after && kind !== 'source') state.superseded = state.superseded.filter(value => value !== after)
@@ -118,9 +120,10 @@ export class Manager {
       if (message) state.seen = [...state.seen.slice(-511), message]
       if (kind === 'source') return after ? '已停止召回这篇文档，原文保留。' : '已恢复文档召回。'
       const verb = op === 'undo' ? '已撤销' : before ? after ? '已纠正' : '已忘记' : '已记住'
+      if (change.localOnly) return verb + '项目经验（仅本机）'
       return verb + (kind === 'experience' ? '项目经验（本地已生效，Hindsight 同步中）' : '工作区偏好')
     })
-    this.journal.wake()
+    if (!localOnly) this.journal.wake()
     return receipt
   }
 }

@@ -2,6 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { homedir } from 'node:os'
 import { installLocalRecall, type LocalRecall } from '../src/local-recall.ts'
+import { automatic, instructions } from './automatic.ts'
 import { historyLookup } from './history.ts'
 import { access, explain, register } from './access.ts'
 import { Journal, rankHistory } from './experience.ts'
@@ -22,8 +23,9 @@ export function apply(ctx: Context, binding: LocalRecall) {
     || /^(true|yes|1)$/i.test(process.env.HINDSIGHT_DISABLED ?? '')) return
   const journal = new Journal(binding, homedir())
   const manager = new Manager(journal)
-  if (ctx.get('connection')) {
-    register(ctx, manager, binding.workspace)
+  const auto = ctx.get('connection') && automatic(ctx, manager, binding.workspace)
+  if (auto) {
+    register(ctx, manager, binding.workspace, auto.notices)
     ctx.effect(() => {
       journal.wake()
       return () => journal.dispose()
@@ -32,7 +34,7 @@ export function apply(ctx: Context, binding: LocalRecall) {
       const result = await next()
       if (agent?.session.header.cwd === binding.workspace && !agent.session.header.origin) {
         result.sections.push({ name: 'maiko-memory-actions', order: 911, interpolate: false,
-          text: 'In this workspace the MAIKO memory plugin owns changes to personal preferences and project experience. Never write memory files yourself. Report only the current memory receipt. If missing or ambiguous, direct the user to 记忆 → 管理 or a standalone 记住偏好：… / 记住项目经验：… message. A memory change never changes a schedule or grants permission.' })
+          text: instructions })
       }
       return result
     }, { prepend: true })
@@ -41,7 +43,10 @@ export function apply(ctx: Context, binding: LocalRecall) {
     const directory = scope.get('workingDirectory')?.get(session)
     if (directory && directory !== root) return async () => ''
     const history = historyLookup(scope, root, session.id, prompt)
-    const action = parseAction(prompt)
+    const parsed = parseAction(prompt)
+    const action = auto && parsed?.op === 'add' && !/记住(?:我的)?(?:个人偏好|偏好|项目经验|长期经验|项目约定|经验)/.test(prompt)
+      ? undefined : parsed
+    if (!action) auto?.begin(session, message, prompt)
     return async (signal) => {
       if (action) {
         let receipt: string

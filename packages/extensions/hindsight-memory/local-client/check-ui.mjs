@@ -101,3 +101,19 @@ export async function verifyMemoryControls(page, output) {
   assert.equal(await popup.count(), 0)
   console.log('PASS: edit, forget, undo, history and project experience')
 }
+
+// Feed the latest turn a suggestion, then confirm via the actual workspace route.
+export async function verifyAutomaticMemory(page, output) {
+  const button = page.locator('[data-maiko-memory] > button').last()
+  const popup = page.locator('[data-maiko-recall-panel]:popover-open')
+  await page.getByText('记忆 · 建议记住').waitFor({ timeout: 3500 })
+  assert.equal(await page.getByText('记忆 · 建议记住').count(), 1)
+  await button.click()
+  await popup.getByText('每次周报先给结论').waitFor({ timeout: 2000 })
+  await page.screenshot({ path: output + '/suggest.png' })
+  await popup.getByText('确认记住').click({ timeout: 2000 })
+  await popup.getByText('已记住工作区偏好').waitFor({ timeout: 2000 })
+  await page.keyboard.press('Escape')
+  assert.match(await button.innerText(), /已记住/)
+  console.log('PASS automatic suggestion, confirmation, receipt')
+}

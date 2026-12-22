@@ -7,6 +7,7 @@ import { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Notice } from '../local-client/automatic.ts'
 import { apply } from '../local-client/host.ts'
 import { access } from '../local-client/access.ts'
 
@@ -25,6 +26,7 @@ let version: number
 
 beforeEach(async () => {
   ctx = new Context()
+  ctx.provide('llm', {} as never)
   home = await realpath(await mkdtemp(join(tmpdir(), 'desktop-memory-')))
   root = join(home, 'wiki')
   await mkdir(join(root, '_memory'), { recursive: true })
@@ -173,4 +175,129 @@ it('ranks only active local entries and ignores a superseded hit returned while 
   const output = await send('上次水印测试周报怎么定的？')
   expect(output).toContain('周五复盘')
   expect(output).not.toMatch(/周四发布|旧记录/)
+})
+
+const mark = (text: string, kind = 'preference', op = 'save') =>
+  '<maiko-memory>' + JSON.stringify({ op, kind, text }) + '</maiko-memory>'
+async function answer(prompt: string, text: string, flags: {
+  mode?: string
+  extra?: boolean
+  attached?: boolean
+  id?: string
+  chunks?: string[]
+} = {}) {
+  const agent = { session } as Agent
+  const human = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: prompt },
+    ...flags.attached ? [{ type: 'text' as const, text: '' }] : []] })
+  const messages = [human]
+  await agentEvents(ctx, agent).waterfall('agent/pre-step', {
+    turn: 1, step: 1, messages, signal, modelSelection: { provider: 'maiko-codex', model: 'default' },
+  }, async () => ({ kind: 'enter' as const, messages }))
+  const options = { messages, sessionId: sid, model: 'test', provider: 'test' }
+  if (flags.mode === 'aux') Object.assign(options, { purpose: 'title' })
+  if (flags.mode === 'mismatch') messages.push(createUserMessage({ source: { kind: 'user' }, content: [] }))
+  const model = vi.fn(async function* () {
+    yield { type: 'block-start', blockType: 'text', index: 0 }
+    for (const piece of flags.chunks ?? Array.from(text)) yield { type: 'text-delta', index: 0, text: piece }
+    yield { type: 'block-end', index: 0, block: { type: 'text', text } }
+    if (flags.mode === 'tool') yield { type: 'block-end', index: 1, block: { type: 'tool-call' } }
+    if (flags.extra) yield { type: 'block-end', index: 1, block: { type: 'text', text: '尾注' } }
+    yield { type: 'finish', reason: { kind: flags.mode === 'error' ? 'error' : 'stop' } }
+  })
+  let live = '', final = ''
+  for await (const chunk of ctx.waterfall(ctx.llm, 'llm/stream', options, model as never)) {
+    if (chunk.type === 'text-delta') live += chunk.text
+    if (chunk.type === 'block-end' && chunk.block.type === 'text') final += chunk.block.text
+  }
+  expect(model).toHaveBeenCalledOnce()
+  await ctx.serial('agent/turn-stopping', { agent, turn: 1, signal: flags.mode === 'abort' ? AbortSignal.abort() : signal })
+  const { notice } = await (await request({ autoId: flags.id ?? human.id })).json() as { notice: Notice | null }
+  return { live, final, notice }
+}
+
+it('uses one model stream and hides the decision from every live delta and the saved message', async () => {
+  const text = '以后写周报先给结论。'
+  const result = await answer('记住，' + text, '好的。\n' + mark(text))
+  expect(result).toMatchObject({ live: '好的。\n', final: '好的。\n', notice: { text, receipt: '已记住工作区偏好' } })
+  expect(await readFile(path, 'utf8')).toContain(text)
+  const again = await answer(text, '收到\n' + mark(text), { chunks: ['收到\n<maiko-me', mark(text).slice(9)] })
+  expect(again.live).toBe('收到\n')
+  expect(again.notice?.receipt).toContain('已存在')
+  expect((await parse(await request())).items).toHaveLength(1)
+  expect(http).not.toHaveBeenCalled()
+})
+
+it('recalls, corrects, forgets and restores an automatic local project fact without Hindsight extraction', async () => {
+  const text = '蓝莓项目固定周五发布'
+  const result = await answer(text, '收到\n' + mark(text, 'experience'))
+  expect(result.notice?.receipt).toContain('仅本机')
+  expect(await send('蓝莓项目发布时间？')).toContain(text)
+  expect(await send('纠正项目经验：蓝莓项目固定周五发布改为蓝莓项目固定周四发布')).toContain('仅本机')
+  expect(await send('忘记项目经验：蓝莓项目固定周四发布')).toContain('仅本机')
+  expect(await send('撤销上次记忆')).toContain('仅本机')
+  expect((await parse(await request())).items).toMatchObject([{ text: '蓝莓项目固定周四发布', status: 'local' }])
+  await new Promise(resolve => setTimeout(resolve, 25))
+  expect(http).not.toHaveBeenCalled()
+})
+
+it('requires confirmation for indirect, paraphrased and inferred preferences and scopes them to one human message', async () => {
+  const text = '每次先写摘要'
+  for (const [prompt, op] of [['以后都这样做', 'save'], ['我不喜欢长篇铺垫', 'suggest'], ['我喜欢先看摘要', 'save']]) {
+    const { notice } = await answer(prompt!, '收到\n' + mark(text, 'preference', op))
+    expect(notice?.text).toBe(text)
+    expect(notice?.receipt).toBeUndefined()
+  }
+  expect((await answer('以后这样写', '收到\n' + mark(text), { id: 'another' })).notice).toBeNull()
+  expect((await parse(await request())).items).toHaveLength(0)
+})
+
+it('ignores opt-outs, temporary, quoted, sensitive, unrelated and untrusted model output', async () => {
+  const text = '以后先给结论'
+  for (const prompt of ['这次先这样', '不要记住以后先给结论', '示例“以后先给结论”', '以后密码换掉', '以后先给结论吗？']) {
+    expect((await answer(prompt, '收到\n' + mark(text))).notice).toBeNull()
+  }
+  for (const output of ['普通回答', '<maiko-memory>', '<maiko-memory>bad</maiko-memory>', mark('不行', 'source'),
+    mark(text, 'preference', 'forget'), mark('密码'), mark('标记？'), mark(text) + mark(text), '<maiko-memory>' + 'x'.repeat(1025)]) {
+    expect((await answer(text, '收到\n' + output)).notice).toBeNull()
+  }
+  expect((await answer(text, mark(text))).notice).toBeNull()
+  const literal = '先看 <maiko-memory> 和\n<mai'
+  expect((await answer(text, literal)).live).toBe(literal)
+  expect((await answer(text, '收到\n' + mark(text), { mode: 'error', chunks: ['收到\n' + mark(text)] })).final).toBe('收到\n')
+  expect((await parse(await request())).items).toHaveLength(0)
+})
+
+it('skips non-final or interrupted steps, changed prompts, attachments and auxiliary calls, and rechecks write permission', async () => {
+  const text = '以后先给结论'
+  const out = '收到\n' + mark(text)
+  for (const mode of ['tool', 'error', 'abort', 'mismatch', 'aux']) {
+    expect((await answer(text, out, { mode })).notice).toBeNull()
+  }
+  expect((await answer(text, out, { attached: true })).notice).toBeNull()
+  expect((await answer(text, out, { extra: true })).notice).toBeNull()
+  mode = 'read-only'
+  expect((await answer(text, out)).notice?.error).toContain('允许工作区写入')
+  expect((await parse(await request())).items).toHaveLength(0)
+})
+
+it('accepts only the live suggestion, checks version and permission, and forgets dismissed drafts', async () => {
+  const suggest = async () => {
+    const { notice } = await answer('以后这样写', '好\n' + mark('蓝莓项目固定周五发布', 'experience', 'suggest'))
+    return { autoId: notice!.id, choice: 'accept' }
+  }
+  const first = await suggest()
+  expect((await request({ ...first, choice: 'invalid' })).status).toBe(400)
+  await request({ ...first, choice: 'dismiss' })
+  expect(await (await request(first)).json()).toEqual({ notice: null })
+  const stale = await suggest()
+  await request({ action: { op: 'add', text: '输出简洁' }, revision: (await parse(await request())).revision })
+  expect((await request(stale)).status).toBe(400)
+  const next = await suggest()
+  mode = 'read-only'
+  expect((await request(next)).status).toBe(400)
+  mode = 'workspace-write'
+  expect(await (await request(next)).json()).toMatchObject({ notice: { receipt: '已记住项目经验（仅本机）' } })
+  expect((await request(next)).status).toBe(400)
+  expect((await parse(await request())).items).toHaveLength(2)
+  expect(http).not.toHaveBeenCalled()
 })

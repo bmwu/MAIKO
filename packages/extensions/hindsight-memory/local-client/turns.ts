@@ -66,6 +66,9 @@ export function turnMemories(source: SessionEventSource) {
   let records = new Map<string, Recall>()
   let turn: number | undefined
   let memory: Recall | undefined
+  let human: string | undefined
+  let answer: string | undefined
+  let last: { human: string; answer: string } | undefined
   function getSnapshot() {
     const view = source.getSnapshot()
     if (revision === view.revision) return records
@@ -73,6 +76,7 @@ export function turnMemories(source: SessionEventSource) {
     const reset = revision + 1 !== view.revision || change.kind === 'replace' || change.kind === 'prepend'
     if (reset) {
       records = new Map()
+      last = human = answer = undefined
       turn = undefined
       memory = undefined
     }
@@ -80,9 +84,12 @@ export function turnMemories(source: SessionEventSource) {
     let updated = records
     for (const { event: { type, data } } of entries) {
       if (type === 'turn/start' || type === 'turn/end') {
+        last = type === 'turn/end' && human && answer ? { human, answer } : undefined
+        human = answer = undefined
         turn = type === 'turn/start' ? data.turn : undefined
         memory = undefined
       } else if (type === 'user/message' && turn !== undefined) {
+        if (data.source?.kind === 'user') human = data.id
         const next = decode(data)
         if (next) {
           if (memory) {
@@ -93,7 +100,9 @@ export function turnMemories(source: SessionEventSource) {
           }
           memory = next
         }
-      } else if (type === 'assistant/message' && data.turn === turn && memory) {
+      } else if (type === 'assistant/message' && data.turn === turn) {
+        answer = data.message.id
+        if (!memory) continue
         if (records === updated && !reset) updated = new Map(records)
         updated.set(data.message.id, memory)
       }
@@ -102,5 +111,6 @@ export function turnMemories(source: SessionEventSource) {
     records = updated
     return records
   }
-  return { getSnapshot, subscribe: (callback: () => void) => source.subscribe(callback) }
+  const subscribe = (callback: () => void) => source.subscribe(callback)
+  return { getSnapshot, subscribe, latest: { subscribe, getSnapshot() { getSnapshot(); return last } } }
 }

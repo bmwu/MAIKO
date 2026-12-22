@@ -5,10 +5,10 @@ const copy = {
   en: ['Preferences','Experience','Changes','Excluded','Add','Edit','Forget','Undo last change','Save','Cancel','Restore','Retry','No entries','Syncing','Indexed','Sync failed','Enter one short memory','Refresh and try again','Refresh','Confirm forget','Retiring old version','Current workspace','Removed','Saved locally'],
 }
 
-export async function requestMemory(sessionId, action, revision) {
+export async function requestMemory(sessionId, action, revision, autoId, choice) {
   const response = await fetch('/api/maiko/recall', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Maiko-Memory': '1' },
-    body: JSON.stringify({ sessionId, action, revision }),
+    body: JSON.stringify({ sessionId, action, revision, autoId, choice }),
   })
   return response.json()
 }
@@ -51,7 +51,7 @@ export function Controls({ manage, initial, t }) {
       <small role="alert">{failed} · {row.reason}</small>
       <button type="button" disabled={busy} onClick={() => load({ op: 'retry', target: row.id })}>{retry}</button>
     </span>
-    return <small>{row.status === 'saved' ? done : row.status === 'queued' ? local : pending}</small>
+    return <small>{row.status === 'saved' ? done : ['local', 'queued'].includes(row.status) ? local : pending}</small>
   }
   return <span className="mr-controls">
     <span className="mr-tabs">{[pref, exp, changes, excluded].map((name, n) =>
