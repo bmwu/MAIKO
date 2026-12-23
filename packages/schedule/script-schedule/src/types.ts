@@ -72,6 +72,8 @@ export interface ScriptTask extends ScriptChoice {
 /** Scheduler availability, registered choices and configured tasks. */
 export interface ScriptSnapshot {
   state: 'ready' | 'otherHost' | 'invalid' | 'busy' | 'unavailable'
+  /** Tasks interrupted at the preceding shutdown, retained for this desktop startup. */
+  interruptedTitles?: string[] | undefined
   choices: ScriptChoice[]
   tasks: ScriptTask[]
 }

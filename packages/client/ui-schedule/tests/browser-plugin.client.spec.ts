@@ -1002,3 +1002,29 @@ it('passes desktop access only for notification edits and leaves conversation ta
     await close()
   }
 })
+
+it.each(['interrupted', 'olderHost', 'unavailable', 'rejected'])(
+  'checks the desktop scheduler once without opening Tasks and handles %s on startup', async (outcome) => {
+    const list = vi.fn(async () => {
+      if (outcome === 'rejected') throw new Error('disconnected')
+      return { ok: outcome !== 'unavailable', value: outcome === 'olderHost' ? {} : { interruptedTitles: ['T05'] } }
+    })
+    const ctx = await baseContext({ scriptSchedule: { list }, $on: () => () => {} })
+    const owner = ctx.slots.register({
+      name: 'root', children: { 'shell.overlay': { kind: 'list', scope: 'root' } },
+    } as never, Empty)
+    vi.stubGlobal('dshDesktop', { scriptAccess: async () => 'test-access' })
+    try {
+      await ctx.plugin({ inject: [...inject], apply }).await()
+      await vi.waitFor(() => { expect(list).toHaveBeenCalledWith('test-access') })
+      const toast = injectedFace(ctx.slots.entries('shell.overlay')[0]!) as Pick<DeleteToastSource, 'hooks'>
+      expect(toast.hooks.toast.getSnapshot()).toEqual(outcome === 'interrupted'
+        ? { kind: 'interrupted', count: 1, title: 'T05', seq: 1 } : null)
+      expect(list).toHaveBeenCalledOnce()
+    } finally {
+      vi.unstubAllGlobals()
+      owner()
+      await ctx.fiber.dispose()
+    }
+  },
+)

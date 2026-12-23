@@ -171,6 +171,14 @@ export function apply(ctx: ClientContext): void {
       const desktop = (globalThis as { dshDesktop?: { scriptAccess?: () => Promise<string> } }).dshDesktop
       return await desktop?.scriptAccess?.() ?? ''
     }
+    // Desktop-only. Keep the notice available even when the Tasks page is closed.
+    const showInterruptions = async () => {
+      const access = await localAccess()
+      if (!access) return
+      const result = await ctx.remote.scriptSchedule.list(access)
+      if (result.ok) deleteToast.reportInterrupted(result.value.interruptedTitles ?? [])
+    }
+    void showInterruptions().catch(() => {})
     const detail: TaskDetailInjected & ScheduleTaskCatalogInjected = {
       hooks: manager.hooks,
       onDelete: reportedDelete(manager.onDelete),

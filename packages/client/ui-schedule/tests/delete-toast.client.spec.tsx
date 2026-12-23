@@ -101,3 +101,16 @@ describe('ScheduleDeleteToast', () => {
     expect(screen.getByRole('alert').textContent).toBe(zh['toast.clearFailed'])
   })
 })
+
+it('shows one warning for interrupted desktop tasks and stays quiet on an uneventful restart', () => {
+  const source = createDeleteToastSource()
+  source.reportInterrupted([])
+  expect(source.hooks.toast.getSnapshot()).toBeNull()
+  source.reportInterrupted(['T05'])
+  const { view } = mount(source.hooks.toast.getSnapshot(), zh)
+  expect(screen.getByRole('alert').textContent).toContain('「T05」运行中断，未自动重跑')
+  view.unmount()
+  source.reportInterrupted(['T05', 'T01'])
+  mount(source.hooks.toast.getSnapshot(), zh)
+  expect(screen.getByRole('alert').textContent).toContain('「T05」等 2 个任务运行中断')
+})

@@ -89,18 +89,25 @@ it('retries only transient results after 1, 5 and 15 minutes, preserving the ori
   expect(task().history.every(h => h.scheduled === occurrence)).toBe(true)
   expect(task().retry).toBeUndefined()
 })
-it('recovers an unfinished admission as interrupted and paused without replay', async () => {
+it('recovers a crashed scheduled run, drops stale retries and launches only the next occurrence', async () => {
   const launch = vi.fn<Launch>()
   await setup(launch)
   await enable()
   await engine.close()
   task().history.push({ id: 'lost', source: 'scheduled', start: 1, scheduled: 1, attempt: 1, status: 'running' })
   engine = new ScriptEngine(table, choices, launch)
+  task().retry = Date.now()
+  launch.mockResolvedValue({ status: 'success' })
   await engine.start()
-  await tick(2000)
-  expect(task().enabled).toBe(false)
+  await tick(999)
+  expect(task().enabled).toBe(true)
+  expect(task().retry).toBeUndefined()
   expect(task().history[0]?.status).toBe('interrupted')
+  expect(engine.snapshot().interruptedTitles).toEqual([task().title])
   expect(launch).not.toHaveBeenCalled()
+  await tick(1)
+  expect(launch).toHaveBeenCalledOnce()
+  expect(task().history[0]).toMatchObject({ source: 'scheduled', status: 'success', scheduled: Date.now() })
 })
 it('skips stale occurrences on wake and advances to the next day without a backlog', async () => {
   const launch = vi.fn<Launch>()
@@ -220,7 +227,7 @@ it('bounds manual history even when an executable disappeared', async () => {
   expect(task().history).toHaveLength(50)
   expect(task().history[0]?.status).toBe('failed')
 })
-it('shutdown aborts a live child, waits for its completion and pauses the affected task', async () => {
+it('shutdown interrupts an active manual run without disabling the next scheduled occurrence', async () => {
   await setup(
     async (_, signal) => new Promise((resolve) => { signal.addEventListener('abort', () => { resolve({ status: 'failed' }) }) }),
   )
@@ -228,7 +235,8 @@ it('shutdown aborts a live child, waits for its completion and pauses the affect
   await runNow()
   await engine.close()
   expect(task().history[0]?.status).toBe('interrupted')
-  expect(task().enabled).toBe(false)
+  expect(task().enabled).toBe(true)
+  expect(task().pendingInterruption).toBe(true)
 })
 it('keeps the running marker when result persistence fails and disables new launches', async () => {
   const done = Promise.withResolvers<{ status: 'success' }>()
@@ -465,4 +473,140 @@ it('rejects script routes on hybrid tasks and preserves successful delivery thro
   await tick(0)
   expect(items.get(local)?.history[0]?.delivery).toBe('sent')
   expect(launch.mock.calls[0]?.[0].models).toBeUndefined()
+})
+
+const untilShutdown: Launch = async (_, signal) => new Promise((resolve) => {
+  signal.addEventListener('abort', () => { resolve({ status: 'failed' }) })
+})
+const interruptionPolicy = {
+  retryMinutes: [1], alerts: { chatId: 'oc_alert', events: ['failure' as const, 'recovery' as const], repeat: true },
+}
+
+it('restarts a quarter-hour schedule without replay or duplicate interruption alerts and reports recovery', async () => {
+  const notify = vi.fn(async () => {})
+  engine = new ScriptEngine(table, choices, untilShutdown, undefined, notify)
+  await engine.start()
+  await engine.command({ id, action: 'create', cron: '*/15 * * * *', policy: interruptionPolicy })
+  await enable()
+  await tick(task().next - Date.now())
+  const due = task().next
+  await engine.close()
+  expect(task()).toMatchObject({ enabled: true, next: due, pendingInterruption: true })
+  expect(task().retry).toBeUndefined()
+  expect(notify).not.toHaveBeenCalled()
+  const launch = vi.fn<Launch>().mockResolvedValue({ status: 'unchanged' })
+  engine = new ScriptEngine(table, choices, launch, undefined, notify)
+  await engine.start()
+  await tick(0)
+  expect(engine.snapshot().interruptedTitles).toEqual([task().title])
+  expect(notify).toHaveBeenCalledWith('oc_alert', expect.stringContaining('后续按计划执行'))
+  await engine.close()
+  engine = new ScriptEngine(table, choices, launch, undefined, notify)
+  await engine.start()
+  expect(engine.snapshot().interruptedTitles).toEqual([])
+  await tick(899999)
+  expect(notify).toHaveBeenCalledOnce()
+  expect(launch).not.toHaveBeenCalled()
+  await tick(1)
+  expect(launch).toHaveBeenCalledOnce()
+  expect(task().history.map(run => run.status)).toEqual(['unchanged', 'interrupted'])
+  expect(notify).toHaveBeenLastCalledWith('oc_alert', expect.stringContaining('执行恢复'))
+})
+
+it('keeps a paused trial paused and records a failed interruption alert without retrying the script', async () => {
+  await setup(untilShutdown)
+  await engine.command({ id, action: 'edit', policy: interruptionPolicy })
+  await runNow()
+  await engine.close()
+  const launch = vi.fn<Launch>()
+  const notify = vi.fn(async () => { throw new Error('offline') })
+  engine = new ScriptEngine(table, choices, launch, undefined, notify)
+  await engine.start()
+  await tick(2000)
+  expect(notify).toHaveBeenCalledWith('oc_alert', expect.stringContaining('已暂停'))
+  expect(task()).toMatchObject({ enabled: false, notificationFailed: true })
+  expect(launch).not.toHaveBeenCalled()
+})
+
+it('does not resume a changed command after a crash or re-enable a previously paused interrupted record', async () => {
+  await setup(untilShutdown)
+  await enable()
+  await engine.close()
+  task().history.push({ id: 'lost', source: 'retry', attempt: 2, scheduled: 1, start: 2, status: 'running' })
+  engine = new ScriptEngine(table, [], untilShutdown)
+  await engine.start()
+  expect(task().enabled).toBe(false)
+  expect(task().history[0]?.status).toBe('interrupted')
+  await engine.close()
+  engine = new ScriptEngine(table, choices, untilShutdown)
+  await engine.start()
+  expect(task().enabled).toBe(false)
+  expect(engine.snapshot().interruptedTitles).toEqual([])
+})
+
+it('ignores an old interruption receipt if another occurrence finishes while Feishu is unavailable', async () => {
+  await setup(untilShutdown)
+  await engine.command({ id, action: 'edit', policy: interruptionPolicy })
+  await enable()
+  await runNow()
+  await engine.close()
+  const slow = Promise.withResolvers<undefined>()
+  engine = new ScriptEngine(table, choices, async () => ({ status: 'success' }), undefined, () => slow.promise)
+  await engine.start()
+  await tick(1000)
+  expect(task().history[0]?.status).toBe('success')
+  slow.reject(new Error('late error'))
+  await tick(0)
+  expect(task().notificationFailed).toBeUndefined()
+})
+
+it('records an interruption during AI handoff without resubmitting the script or pausing its schedule', async () => {
+  const started = Promise.withResolvers<undefined>()
+  engine = new ScriptEngine(table, choices, async () => ({ status: 'success' }),
+    async (_, _text, signal) => new Promise((_, reject) => {
+      started.resolve(undefined)
+      signal.addEventListener('abort', () => { reject(new Error('closing')) })
+    }))
+  const local = 'local-12345678-1234-4321-8321-123456789012'
+  await engine.start()
+  await engine.command({ id: local, action: 'create', title: 'AI', cron: '40 8 * * *', zone: 'Asia/Shanghai',
+    program: { cwd: '/tmp', executable: '/bin/check', timeoutSeconds: 10, args: [], ai: { when: 'success', prompt: 'Report' } } })
+  await engine.command({ id: local, action: 'resume' })
+  await tick(1000)
+  await started.promise
+  await engine.close()
+  expect(items.get(local)?.history[0]).toMatchObject({ status: 'interrupted', delivery: 'skipped' })
+  expect(items.get(local)?.enabled).toBe(true)
+})
+
+it('does not wait for a slow alert or write to closed storage when the desktop exits again', async () => {
+  await setup(untilShutdown)
+  await engine.command({ id, action: 'edit', policy: interruptionPolicy })
+  await runNow()
+  await engine.close()
+  const slow = Promise.withResolvers<undefined>()
+  engine = new ScriptEngine(table, choices, untilShutdown, undefined, () => slow.promise)
+  await engine.start()
+  await engine.close()
+  slow.resolve(undefined)
+  await tick(0)
+  expect(task().incident).toBeUndefined()
+})
+
+it('stops scheduling if the interruption receipt cannot be persisted', async () => {
+  await setup(untilShutdown)
+  await engine.command({ id, action: 'edit', policy: interruptionPolicy })
+  await runNow()
+  await engine.close()
+  const receipt = Promise.withResolvers<undefined>()
+  engine = new ScriptEngine(table, choices, untilShutdown, undefined, () => receipt.promise)
+  await engine.start()
+  const write = vi.spyOn(table, 'put').mockRejectedValueOnce(new Error('disk full'))
+  try {
+    receipt.resolve(undefined)
+    await tick(0)
+    expect(engine.snapshot().state).toBe('unavailable')
+  } finally {
+    write.mockRestore()
+  }
 })

@@ -18,6 +18,7 @@ const taskSchema = z.strictObject({
   zone: z.string(),
   timeoutSeconds: z.int().positive(),
   fingerprint: z.string(),
+  pendingInterruption: z.boolean().optional(),
   policy: scriptPolicySchema.optional(),
   incident: z.string().optional(),
   notificationFailed: z.boolean().optional(),

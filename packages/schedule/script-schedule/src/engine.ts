@@ -7,6 +7,7 @@ import type { ScriptCommand, ScriptResponse, ScriptRun, ScriptSnapshot, ScriptTa
 /** Task with the approved command fingerprint and optional conversation reservation. */
 export interface StoredTask extends ScriptTask {
   fingerprint: string
+  pendingInterruption?: boolean | undefined
   reservation?: string | undefined
 }
 /** Persistence operations used by the desktop scheduler. */
@@ -37,6 +38,7 @@ export class ScriptEngine {
   private tail = Promise.resolve()
   private alarm?: ReturnType<typeof setTimeout>
   private stopped = false
+  private readonly interruptedTitles: string[] = []
   private failed = false
   private readonly running = new Map<string, { controller: AbortController; finished: Promise<void> }>()
   private readonly registry: Map<string, Definition>
@@ -68,20 +70,50 @@ export class ScriptEngine {
     return task.program ? inlineDefinition(task, task.program) : this.registry.get(task.id)
   }
 
-  /** A crash can leave an external effect unconfirmed. Require manual review before resuming. */
+  /** Recover admitted runs without replaying them. Only an approved command can stay enabled. */
   async start(): Promise<void> {
+    const alerts: StoredTask[] = []
     await this.serial(async () => {
       for (const [id, task] of [...this.store.entries()]) {
         if (id !== task.id) throw new Error('mismatched script id')
         const latest = task.history[0]
         const changed = this.definition(task)?.fingerprint !== task.fingerprint
-        if (latest?.status === 'running' || (changed && task.enabled)) {
-          const history =
-            latest?.status === 'running'
-              ? [{ ...latest, status: 'interrupted' as const, end: Date.now() }, ...task.history.slice(1)]
-              : task.history
-          await this.store.put(id, { ...task, enabled: false, retry: undefined, history })
+        const crashed = latest?.status === 'running'
+        const interrupted = crashed || task.pendingInterruption
+        if (!interrupted && !(changed && task.enabled)) continue
+        const recovered: StoredTask = {
+          ...task,
+          enabled: task.enabled && !changed,
+          retry: undefined,
+          pendingInterruption: undefined,
+          history: crashed
+            ? [{ ...latest, status: 'interrupted', end: Date.now() }, ...task.history.slice(1)]
+            : task.history,
         }
+        // Admission already advanced next. Claim the notice before any external send.
+        await this.store.put(id, recovered)
+        if (interrupted) {
+          this.interruptedTitles.push(task.title)
+          if (task.policy?.alerts?.events.includes('failure')) alerts.push(recovered)
+        }
+      }
+    })
+    // Network I/O must not delay startup, the next occurrence or desktop shutdown.
+    for (const task of alerts) void this.reportInterruption(task).catch(() => {})
+  }
+
+  private async reportInterruption(task: StoredTask): Promise<void> {
+    const notification = await notifyOutcome(task, {
+      title: task.title,
+      problem: 'failure',
+      detail: task.enabled ? '客户端退出，本次运行中断，不重跑，后续按计划执行' : '客户端退出，本次运行中断，任务已暂停',
+    }, this.notify)
+    if (this.stopped) return
+    await this.serial(async () => {
+      const current = this.store.get(task.id)
+      if (current && current.history[0]?.id === task.history[0]?.id
+        && JSON.stringify(current.policy?.alerts) === JSON.stringify(task.policy?.alerts)) {
+        await this.store.put(task.id, { ...current, ...notification })
       }
     })
   }
@@ -93,8 +125,10 @@ export class ScriptEngine {
   snapshot(): ScriptSnapshot {
     return {
       state: this.failed || this.stopped ? 'unavailable' : 'ready',
+      interruptedTitles: [...this.interruptedTitles],
       choices: [...this.registry.values()].map(def => def.choice),
-      tasks: [...this.store.entries()].map(([, { fingerprint: _hash, reservation: _reservation, ...task }]) => task),
+      tasks: [...this.store.entries()]
+        .map(([, { fingerprint: _hash, reservation: _reservation, pendingInterruption: _pending, ...task }]) => task),
     }
   }
 
@@ -269,7 +303,7 @@ export class ScriptEngine {
     } finally {
       clearTimeout(timer)
     }
-    const status = controller.signal.aborted
+    let status = controller.signal.aborted
       ? (controller.signal.reason as 'timeout' | 'cancelled' | 'interrupted')
       : result.status
     const intervals = row.policy?.retryMinutes
@@ -295,7 +329,12 @@ export class ScriptEngine {
           await this.deliver(row, text, controller.signal)
           delivery = 'sent'
         } catch {
-          delivery = 'failed'
+          const reason: unknown = controller.signal.reason
+          if (reason === 'interrupted' || reason === 'cancelled') {
+            status = reason
+          } else {
+            delivery = 'failed'
+          }
         }
       }
     }
@@ -322,7 +361,8 @@ export class ScriptEngine {
         ...notification,
         retry,
         next: Number.isFinite(next) ? next : row.next,
-        enabled: row.enabled && status !== 'interrupted' && Number.isFinite(next),
+        enabled: row.enabled && Number.isFinite(next),
+        pendingInterruption: status === 'interrupted' || undefined,
         history: [finished, ...row.history.slice(1)],
       })
     }).catch(() => {

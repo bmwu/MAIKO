@@ -1,5 +1,5 @@
 /**
- * Transient outcome notice for schedule deletions.
+ * Shared schedule notices for deletions and interrupted scripts.
  *
  * Every deletion — the Tasks page detail, the session task tab, the
  * Session-header popover, and the Tasks page's removal of every ended task —
@@ -18,6 +18,7 @@ import type { ClearEndedOutcome } from './clear-ended.ts'
 
 /** One reported outcome; `seq` keys the banner so a re-show restarts it. */
 export type DeleteToastState =
+  | { readonly kind: 'interrupted'; readonly title: string; readonly count: number; readonly seq: number }
   | { readonly kind: 'deleted' | 'deleteFailed'; readonly seq: number }
   | { readonly kind: 'cleared'; readonly count: number; readonly seq: number }
   | { readonly kind: 'clearFailed'; readonly seq: number }
@@ -37,6 +38,10 @@ export interface DeleteToastSource {
    * @param outcome - resolution of the management page's bulk removal callback.
    */
   readonly reportClear: (outcome: ClearEndedOutcome) => void
+  /** Report interrupted script runs once on desktop startup.
+   * @param titles - Task names supplied by the authorized scheduler.
+   */
+  readonly reportInterrupted: (titles: string[]) => void
   /** Clear the shown notice. */
   readonly dismiss: () => void
 }
@@ -72,6 +77,10 @@ export function createDeleteToastSource(): DeleteToastSource {
         ? { kind: 'cleared', count: outcome.count, seq: ++seq }
         : { kind: 'clearFailed', seq: ++seq })
     },
+    reportInterrupted(titles) {
+      const title = titles[0]
+      if (title) publish({ kind: 'interrupted', title, count: titles.length, seq: ++seq })
+    },
     dismiss: () => { publish(null) },
   }
 }
@@ -79,7 +88,7 @@ export function createDeleteToastSource(): DeleteToastSource {
 /** Props of the `shell.overlay` entry: the notice store and localized copy. */
 export type ScheduleDeleteToastProps = PropsRuntime<'shell.overlay'>
   & PropsLocale<'schedule.manager'>
-  & InjectFace<Omit<DeleteToastSource, 'report' | 'reportClear'>>
+  & InjectFace<Omit<DeleteToastSource, 'report' | 'reportClear' | 'reportInterrupted'>>
 
 /**
  * Render the current deletion notice: a success banner for a confirmed deletion
@@ -93,6 +102,10 @@ export function ScheduleDeleteToast({ useToast, dismiss, t }: ScheduleDeleteToas
   if (toast === null) return null
   const key = `schedule-delete-${String(toast.seq)}`
   switch (toast.kind) {
+    case 'interrupted':
+      return <Toast key={key}
+        text={t(toast.count === 1 ? 'script.interruptedOne' : 'script.interruptedMany', { title: toast.title, count: toast.count })}
+        icon={<IconWarningOutlineRegular />} onDone={dismiss} />
     case 'deleted':
       return <Toast key={key} text={t('toast.deleted')} tone="success" onDone={dismiss} />
     case 'deleteFailed':
