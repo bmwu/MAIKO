@@ -71,13 +71,20 @@ class RuleWidget extends EditableWidget {
   }
 }
 
+const languages = [
+  '', 'python', 'javascript', 'typescript', 'json', 'bash', 'shell', 'sql', 'html', 'css', 'yaml', 'xml', 'markdown', 'mermaid',
+  'java', 'go', 'rust', 'c', 'cpp', 'csharp', 'kotlin', 'swift', 'ruby', 'php', 'r', 'lua', 'powershell', 'toml', 'diff', 'math',
+]
+
 /** Only the fence is replaced. The body remains native editable text. */
 class CodeHeader extends WidgetType {
-  constructor(private readonly language: string, private readonly body: string,
+  constructor(private readonly from: number, private readonly info: string, private readonly body: string,
+    private readonly label: string, private readonly plain: string,
     private readonly copy: string, private readonly copied: string, private readonly diagram?: DiagramToggle) { super() }
 
   override eq(other: CodeHeader): boolean {
-    return this.language === other.language && this.body === other.body && this.copy === other.copy
+    return this.from === other.from && this.info === other.info && this.body === other.body
+      && this.label === other.label && this.plain === other.plain && this.copy === other.copy
       && this.diagram?.from === other.diagram?.from && this.diagram?.label === other.diagram?.label
   }
 
@@ -85,7 +92,24 @@ class CodeHeader extends WidgetType {
     const header = document.createElement('span')
     header.dataset.markdownLiveWidget = 'code'
     header.className = 'maiko-lp-codeblock'
-    header.textContent = this.language
+    const language = this.info.match(/^\S+/)?.[0] ?? ''
+    const picker = document.createElement('select')
+    picker.setAttribute('aria-label', this.label)
+    picker.title = language || this.plain
+    picker.className = 'maiko-lp-code-language'
+    for (const value of new Set([...languages, language])) {
+      picker.add(new Option(value || this.plain, value))
+    }
+    picker.value = language
+    picker.onchange = () => {
+      // Keep indentation, opening marker, attributes and the entire body intact.
+      // A bare attribute after the marker would become the new language.
+      const insert = picker.value || (this.info.slice(language.length).trim() ? 'text' : '')
+      if (insert === language || view.state.readOnly) return
+      view.dispatch({ changes: { from: this.from, to: this.from + language.length, insert }, userEvent: 'input' })
+      view.focus()
+    }
+    header.append(picker)
     const button = document.createElement('button')
     button.type = 'button'
     button.textContent = this.copy
@@ -139,13 +163,27 @@ function unescapeMarkdownUrl(raw: string): string {
   return out
 }
 
+/** Keep the label editable while exposing the same external link as reading mode. */
+function markLink(from: number, to: number, raw: string | undefined, title: string, output: Range<Decoration>[]) {
+  if (from >= to) return
+  const href = raw && unescapeMarkdownUrl(raw.replace(/^<(.*)>$/, '$1'))
+  if (!href || !/^https?:\/\//i.test(href) || !URL.canParse(href)) {
+    mark(from, to, 'maiko-lp-link', output)
+    return
+  }
+  output.push(Decoration.mark({
+    tagName: 'a', class: 'maiko-lp-link',
+    attributes: { href, title: title || href, rel: 'noopener noreferrer', target: '_blank', 'data-live-href': '' },
+  }).range(from, to))
+}
+
 function normalizeRefLabel(label: string): string {
   return label.trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
 /** Use the existing GFM tree to skip fenced and inline code, and resolve
  * references after the image as well as before it. First definition wins. */
-function imageReferences(state: EditorState) {
+function linkReferences(state: EditorState) {
   const refs = new Map<string, string>()
   syntaxTree(state).iterate({ enter(node) {
     if (node.name !== 'LinkReference') return
@@ -396,14 +434,23 @@ export function markdownLivePreview(options: MarkdownLivePreviewOptions): Extens
             // A parsed inline Link always starts with '[' and closes its label with ']'.
             const open = syntax[0] as SyntaxNode
             const closeLabel = syntax[1] as SyntaxNode
-            mark(open.to, closeLabel.from, 'maiko-lp-link', output)
+            const url = node.node.getChild('URL')
+            const title = node.node.getChild('LinkTitle')
+            const label = node.node.getChild('LinkLabel')
+            const ref = label ? state.sliceDoc(label.from + 1, label.to - 1) : ''
+            const raw = url ? state.sliceDoc(url.from, url.to)
+              : (references ??= linkReferences(state)).get(normalizeRefLabel(ref || state.sliceDoc(open.to, closeLabel.from)))
+            markLink(open.to, closeLabel.from, raw, title ? state.sliceDoc(title.from + 1, title.to - 1) : '', output)
             const selection = state.selection.main
             if (selection.from <= closeLabel.from || selection.to > node.to) {
               hide(open.from, open.to, output)
               hide(closeLabel.from, node.to, output)
             }
           } else if (node.name === 'URL') {
-            mark(node.from, node.to, 'maiko-lp-link', output)
+            const parent = node.node.parent?.name
+            if (parent === 'Autolink' || parent === 'Paragraph' || parent === 'Document') {
+              markLink(node.from, node.to, state.sliceDoc(node.from, node.to), '', output)
+            } else mark(node.from, node.to, 'maiko-lp-link', output)
           } else if (node.name === 'ListMark') {
             const line = state.doc.lineAt(node.from)
             const extra = node.to < line.to && state.sliceDoc(node.to, node.to + 1) === ' ' ? 1 : 0
@@ -433,7 +480,8 @@ export function markdownLivePreview(options: MarkdownLivePreviewOptions): Extens
             const body = state.sliceDoc(Math.min(opening.to + 1, node.to),
               closing ? Math.max(opening.to + 1, last.from - 1) : node.to)
             const diagram = state.field(diagrams).toggles.get(node.from)
-            output.push(Decoration.replace({ widget: new CodeHeader(language, body,
+            output.push(Decoration.replace({ widget: new CodeHeader(info?.from ?? opening.to, language, body,
+              options.t('code.language'), options.t('code.plain'),
               options.t('code.copy'), options.t('code.copied'), diagram) }).range(node.from, opening.to))
             for (let number = opening.number; number <= (diagram && !diagram.expanded ? opening.number : last.number); number++) {
               const line = state.doc.line(number)
@@ -453,7 +501,7 @@ export function markdownLivePreview(options: MarkdownLivePreviewOptions): Extens
               const label = node.node.getChild('LinkLabel')
               const ref = label ? state.sliceDoc(label.from + 1, label.to - 1) : ''
               const raw = url ? state.sliceDoc(url.from, url.to)
-                : (references ??= imageReferences(state)).get(normalizeRefLabel(ref || alt))
+                : (references ??= linkReferences(state)).get(normalizeRefLabel(ref || alt))
               if (raw !== undefined) {
                 const authoredSrc = unescapeMarkdownUrl(raw.replace(/^<(.*)>$/, '$1'))
                 const src = options.resolveImageSrc(authoredSrc)
@@ -521,6 +569,8 @@ const livePreviewTheme = EditorView.theme({
     border: '0.5px solid var(--dsw-alias-border-l1)', borderRadius: 'var(--dsw-radius-sm)',
     background: 'var(--dsw-alias-markdown-inline-code)',
   },
+  'a.maiko-lp-link': { cursor: 'pointer', textDecoration: 'none' },
+  'a.maiko-lp-link:hover': { textDecoration: 'underline' },
   '.maiko-lp-link': { color: 'var(--dsw-alias-link)', fontWeight: '500' },
   '.maiko-lp-quote': { paddingLeft: '14px', borderLeft: '2px solid var(--dsw-alias-label-caption)' },
   '.maiko-lp-list': { paddingLeft: '18px', textIndent: '-18px' },
@@ -547,6 +597,11 @@ const livePreviewTheme = EditorView.theme({
     justifyContent: 'space-between', alignItems: 'center',
     fontSize: '11px', color: 'var(--dsw-alias-label-secondary)',
   },
+  '.maiko-lp-code-language': {
+    background: 'transparent', color: 'inherit', border: 'none', borderRadius: '4px', padding: '2px 4px',
+    font: 'inherit', cursor: 'pointer', fieldSizing: 'content', maxWidth: '50%',
+  },
+  '.maiko-lp-code-language:hover': { background: 'var(--dsw-alias-interactive-bg-hover)' },
   '.maiko-lp-code-source:has(.maiko-lp-codeblock) + .maiko-lp-code-source': { paddingTop: '6px' },
   '.maiko-lp-code-source[data-code-line]:not(:has(+ .maiko-lp-code-source))': {
     paddingBottom: '20px', borderRadius: '0 0 var(--dsw-radius-lg) var(--dsw-radius-lg)',

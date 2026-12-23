@@ -2,6 +2,7 @@
 /** Markdown preview uses one accumulated document across page arrivals and EOF. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { undo } from '@codemirror/commands'
 import { forceParsing } from '@codemirror/language'
 import { EditorView } from '@codemirror/view'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -376,6 +377,48 @@ describe('MarkdownBody', () => {
     expect(editor.update).not.toHaveBeenCalled()
   })
 
+  it('opens normal, titled, reference and automatic HTTP links from the editable text without changing the document', () => {
+    const text = [
+      '[官网](https://example.org/project)', '[**仓库**](https://example.org/project "Project home")',
+      '<https://example.org/other>', '[文档][doc]', '', '[doc]: https://example.org/docs',
+      '', '[危险](javascript:alert(1))', '`[示例](https://example.org/example)`',
+    ].join('\n')
+    const { view, editor } = weekly(text)
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const anchor = view.getByRole('link', { name: '仓库' })
+    expect(anchor.getAttribute('title')).toBe('Project home')
+    expect(view.getByRole('link', { name: '文档' }).getAttribute('href')).toBe('https://example.org/docs')
+    expect(view.getAllByRole('link')).toHaveLength(4)
+    for (const target of [view.getByRole('link', { name: '官网' }), view.getByText('仓库')]) {
+      fireEvent.click(target)
+    }
+    expect(open).toHaveBeenCalledTimes(2)
+    expect(open).toHaveBeenCalledWith('https://example.org/project', '_blank', 'noopener,noreferrer')
+    expect(editor.update).not.toHaveBeenCalled()
+  })
+
+  it('changes only the language token of the chosen fence, preserving CRLF, metadata, code and undo', () => {
+    const text = '~~~~  python title="demo"\r\nprint(1)\r\n~~~~\r\n\r\n```python\r\nprint(2)\r\n```'
+    const { view, editor, cm } = weekly(text)
+    const selectors = view.getAllByRole('combobox', { name: '代码块语言' })
+    fireEvent.change(selectors[0]!, { target: { value: 'javascript' } })
+    expect(editor.update).toHaveBeenCalledExactlyOnceWith(text.replace('python', 'javascript'))
+    act(() => { undo(cm) })
+    expect(editor.update).toHaveBeenLastCalledWith(text)
+    fireEvent.change(view.getAllByLabelText('代码块语言')[1]!, { target: { value: '' } })
+    expect(editor.update).toHaveBeenLastCalledWith(text.replace('```python', '```'))
+  })
+
+  it('switches an untyped code block into and out of a live Mermaid diagram', () => {
+    const { view, cm } = weekly('标题\n\n~~~\nflowchart TD\nA --> B\n~~~')
+    const change = (value: string) => fireEvent.change(view.getByLabelText('代码块语言'), { target: { value } })
+    change('mermaid')
+    expect(view.container.querySelector('[data-mermaid]')).not.toBeNull()
+    change('python')
+    expect(view.container.querySelector('[data-mermaid]')).toBeNull()
+    expect(cm.state.doc.toString()).toBe('标题\n\n~~~python\nflowchart TD\nA --> B\n~~~')
+  })
+
   it('keeps link destinations editable and redirects clicks beyond the code line to its last glyph', () => {
     const { view, cm } = weekly('文档\n\n~~~ts\nlet x = 0\n~~~')
     act(() => { cm.dispatch({ selection: { anchor: 0, head: 2 } }) })
@@ -741,7 +784,7 @@ describe('MarkdownBody', () => {
     expect(view.container.querySelector('.maiko-lp-h1')).not.toBeNull()
     expect(view.container.querySelector('.maiko-lp-quote')).not.toBeNull()
     expect(view.container.querySelector('.maiko-lp-list')).not.toBeNull()
-    expect(view.container.querySelector('[data-markdown-live-widget="code"] .maiko-lp-code-language')).toBeNull()
+    expect(view.getByLabelText('Code block language').getAttribute('title')).toBe('Plain text')
     expect(Array.from(view.container.querySelectorAll('.maiko-lp-code-source'), line => line.textContent).slice(1, 4)).toEqual(['first', '', 'last'])
     const closing = text.lastIndexOf('```')
     act(() => { codeMirror.dispatch({ selection: { anchor: closing + 3 } }) })

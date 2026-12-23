@@ -1,6 +1,6 @@
 /** One retained Markdown renderer over the document owner's accumulated text. */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { FenceCodeBlock, FenceMathBlock, ImageLightbox, MarkdownDelegateProvider, MarkdownText, type FileDragActions, type MarkdownLabels, useMarkdownDelegate } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DocumentPreviewProps } from '../document/contract.ts'
@@ -100,13 +100,22 @@ export function MarkdownBody({
   }, [absolutePath, resourceAddress, tab.actions])
   const navigation = { ...delegate, openFile: delegate.openFile ?? openFile, fileImages }
   const links = useWiki(wiki, tab, resourceAddress, text, ready, editing, t)
+  const openLiveLink = (event: MouseEvent) => {
+    const link = (event.target as Element).closest<HTMLAnchorElement>('a[data-live-href]')
+    if (!link || event.button !== 0) return
+    event.preventDefault()
+    if (event.altKey || event.shiftKey || !window.getSelection()?.isCollapsed) return
+    if (delegate.openExternalLink && !event.metaKey && !event.ctrlKey) delegate.openExternalLink(link.href)
+    else window.open(link.href, '_blank', 'noopener,noreferrer')
+  }
   const readingText = useMemo(() => editing ? '' : separateReadingTables(split?.body ?? text), [editing, split, text])
   if (content.kind !== 'text') return null
   return (
     <>
       {links.overlay}
       {ready && (
-        <div {...links.handlers} className={css.editor} data-document-markdown-editor data-markdown-layout={layout} hidden={!editing}>
+        <div {...links.handlers} onClick={openLiveLink} className={css.editor}
+          data-document-markdown-editor data-markdown-layout={layout} hidden={!editing}>
           <MarkdownDelegateProvider {...navigation}>
             <TableCellPreviews cells={cells} labels={labels} pathImages={pathImages} />
           </MarkdownDelegateProvider>
