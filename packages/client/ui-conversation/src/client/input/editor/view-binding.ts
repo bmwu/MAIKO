@@ -28,6 +28,7 @@ export function installDraftKeyboardDismissal(editor: LexicalEditor, destination
 }
 
 interface DraftViewGate {
+  handleSuggestion?: (key: 'tab' | 'escape') => boolean
   locked: boolean
   machineBusy: boolean
   canSteerQueue: boolean
@@ -132,6 +133,7 @@ export function installDraftKeymap(
 ): () => void {
   return registerComposerKeymap(editor, {
     arbitrate: (key, composing) => keyboard.arbitrate(key, composing),
+    suggestion: key => gate.current.handleSuggestion?.(key) ?? false,
     space: () => {
       if (gate.current.machineBusy || gate.current.locked) return false
       return keyboard.space()

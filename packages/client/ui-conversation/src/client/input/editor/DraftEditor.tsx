@@ -18,6 +18,7 @@ export interface DraftEditorProps {
   readonly editable: boolean
   readonly editorDisabled: boolean
   readonly phase: InputState['phase'] | 'inert'
+  readonly suggestion?: string | null
   readonly placeholderText: string
   /** Session eligible for plugin guidance while the empty editor accepts input. */
   readonly placeholderSessionId: SessionId | undefined
@@ -37,7 +38,7 @@ export interface DraftEditorProps {
  */
 export function DraftEditor({
   classNames: css, editor, scrollRef, editable, editorDisabled, phase, placeholderText, ariaLabel,
-  workspaceTrigger, workspacePickerOpen, onWorkspaceKeyDown, hint, showPlaceholder, placeholderSessionId, renderSlotChain,
+  workspaceTrigger, workspacePickerOpen, onWorkspaceKeyDown, hint, showPlaceholder, placeholderSessionId, renderSlotChain, suggestion,
 }: DraftEditorProps): ReactNode {
   const placeholderId = useId()
   return (
@@ -59,8 +60,8 @@ export function DraftEditor({
           style={hint === null ? undefined : { '--dsh-composer-hint': JSON.stringify(hint) } as CSSProperties}
         />
         {showPlaceholder && (
-          <div id={placeholderId} aria-hidden className={css.placeholder} data-composer-placeholder>
-            {placeholderSessionId === undefined
+          <div id={placeholderId} aria-hidden className={css.placeholder} data-composer-placeholder data-next-message={suggestion ? '' : undefined}>
+            {suggestion ? <><span>{suggestion}</span><kbd>Tab</kbd></> : placeholderSessionId === undefined
               ? placeholderText
               : renderSlotChain('conversation.input.placeholder', { sessionId: placeholderSessionId }, { fallback: placeholderText })}
           </div>

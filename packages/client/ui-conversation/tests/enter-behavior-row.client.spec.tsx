@@ -50,6 +50,8 @@ function mount() {
     ...allowAllAccess,
     useContextMenu: contextMenuHook(),
     ...responsiveHooks(), ...themeHooks(),
+    useNextMessage: bindSnapshotSelector(policy.nextMessage),
+    setNextMessage: (enabled) => { policy.setNextMessage(enabled) },
     useBusyEnter: bindSnapshotSelector(policy.busyEnter),
     setBusyEnter,
     t: makeTranslate(en),
@@ -81,4 +83,12 @@ describe('EnterBehaviorRow', () => {
     fireEvent.pointerDown(document.body)
     expect(screen.queryByRole('menuitem', { name: 'Steer' })).toBeNull()
   })
+})
+
+it('enables message suggestions by default and toggles them independently of busy Enter', () => {
+  const { policy } = mount()
+  expect(policy.nextMessage.getSnapshot()).toBe(true)
+  fireEvent.click(screen.getByRole('switch', { name: 'Next message suggestions' }))
+  expect(policy.nextMessage.getSnapshot()).toBe(false)
+  expect(policy.busyEnter.getSnapshot()).toBe('queue')
 })

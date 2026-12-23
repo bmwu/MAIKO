@@ -13,7 +13,7 @@
  * trigger instead of a parallel tree.
  */
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react'
 import clsx from 'clsx'
 import {
@@ -45,8 +45,11 @@ import css from './InputBar.module.css'
 
 export type InputBarProps = ComposerBarProps<keyof typeof inputBarChildren>
 
+const noHint = () => null
+const noSubscribe = () => () => {}
+
 export const InputBar = memo(function InputBar({
-  useSession, useInput, inputActions, keyboard, addFiles, removeAttachment, resolveDraftAttachments,
+  useSession, useInput, inputActions, keyboard, suggestions, addFiles, removeAttachment, resolveDraftAttachments,
   retryFileUpload, registerFileIntake,
   toggleCommandMenu, stop, retry, t,
   renderSlot, renderSlotChain, useBusyEnter, useFileUploads, useNotices, useLexicon, useMenuLauncher, useStopShortcut,
@@ -69,7 +72,9 @@ export const InputBar = memo(function InputBar({
   const uploadDenied = useAccess('fileUploads/upload') === false
   const stopAction = cancelDenied ? undefined : stop
   void useLexicon // hook seat stays bound by the inject compartment; text-ref decoration rides the shell's editor transforms
-  const commandMenuOpen = useMenuLauncher(source => source === 'command')
+  const menu = useMenuLauncher(source => source)
+  const commandMenuOpen = menu === 'command'
+  const suggestion = useSyncExternalStore(suggestions?.subscribe ?? noSubscribe, suggestions?.getSnapshot ?? noHint)
   const [activity, setActivity] = useState(false)
   useEffect(() => { setActivity(false) }, [sessionId])
   const promptError = useSession(s => s.promptError) ?? null
@@ -288,15 +293,28 @@ export const InputBar = memo(function InputBar({
     if (picked.length > 0) intakeFiles(picked)
   }
 
+  const hintText = editable && !mobile && !promptDenied && !running && !submissionPending && !pendingHumanInput
+    && !promptError && subagent === null && !retryableFailure && !menu && !placeholder && !activity
+    && input.phase === 'plain' && draft === '' && input.occurrences.length === 0 && input.attachmentIds.length === 0
+    && input.queue.length === 0 ? suggestion : null
+  const handleSuggestion = (key: 'tab' | 'escape') => {
+    if (!hintText || !suggestions || suggestions.getSnapshot() !== hintText || !input || !inputActions) return false
+    if (key === 'escape') {
+      suggestions.dismiss()
+      return true
+    }
+    return inputActions.insertText(hintText, { start: 0, end: 0, draftRev: input.draftRev })
+  }
+
   // The keymap handlers read live bar state through this ref so the editor
   // registration survives re-renders without re-arming per keystroke.
   const gate = useRef({
     locked, machineBusy, canSteerQueue, running, steeringAvailable, busyEnter,
-    intakeFiles, uploadsPending, uploadsHeldText, showToast, canAcceptDrop,
+    intakeFiles, uploadsPending, uploadsHeldText, showToast, canAcceptDrop, handleSuggestion,
   })
   gate.current = {
     locked, machineBusy, canSteerQueue, running, steeringAvailable, busyEnter,
-    intakeFiles, uploadsPending, uploadsHeldText, showToast, canAcceptDrop,
+    intakeFiles, uploadsPending, uploadsHeldText, showToast, canAcceptDrop, handleSuggestion,
   }
 
   useEffect(() => {
@@ -496,6 +514,7 @@ export const InputBar = memo(function InputBar({
           editable={editable}
           editorDisabled={editorDisabled}
           phase={input?.phase ?? 'inert'}
+          suggestion={hintText}
           placeholderText={placeholderText}
           placeholderSessionId={editable && !canSteerQueue ? sessionId : undefined}
           renderSlotChain={renderSlotChain}

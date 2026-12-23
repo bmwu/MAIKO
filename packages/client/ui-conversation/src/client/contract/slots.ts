@@ -620,6 +620,8 @@ export type ComposerFileIntake = (target: ComposerFileIntakeTarget) => () => voi
 
 /** Package-private operations injected into the resident composer bar. */
 export interface ComposerBarInjected {
+  /** Optional next user message for the current turn. */
+  suggestions?: import('../input/suggestions.ts').SuggestionStore
   /** Document paste routing across mounted composers. */
   registerFileIntake: ComposerFileIntake
   keyboard: ComposerKeyboard | undefined

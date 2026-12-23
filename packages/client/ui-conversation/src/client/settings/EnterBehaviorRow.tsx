@@ -2,14 +2,16 @@
 import { useState } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconChevronDownOutlineRegular, Menu, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { BusyEnterBehavior } from '../contract/composer-submission.ts'
 import type { ConversationKey } from '../locales.ts'
 import css from './EnterBehaviorRow.module.css'
 
 /** Registration-side preference face. */
 export interface EnterBehaviorRowInjected {
+  setNextMessage: (enabled: boolean) => void
   hooks: {
+    nextMessage: SnapshotStore<boolean>
     /** Persisted busy-state preference bound as useBusyEnter. */
     busyEnter: SnapshotStore<BusyEnterBehavior>
   }
@@ -36,12 +38,13 @@ const OPTIONS: readonly {
  * @param props - composed Settings slot props.
  * @returns the preference row.
  */
-export function EnterBehaviorRow({ useBusyEnter, setBusyEnter, t }: EnterBehaviorRowProps) {
+export function EnterBehaviorRow({ useBusyEnter, setBusyEnter, useNextMessage, setNextMessage, t }: EnterBehaviorRowProps) {
+  const nextMessage = useNextMessage(value => value)
   const behavior = useBusyEnter(value => value)
   const [open, setOpen] = useState(false)
   const selectedLabel = behavior === 'queue' ? 'settings.enter.queue' : 'settings.enter.steer'
 
-  return (
+  return <>
     <div className={css.row}>
       <div className={css.rowText}>
         <div className={css.title}>{t('settings.enter.title')}</div>
@@ -72,5 +75,12 @@ export function EnterBehaviorRow({ useBusyEnter, setBusyEnter, t }: EnterBehavio
         )}
       />
     </div>
-  )
+    <div className={css.row}>
+      <div className={css.rowText}>
+        <div className={css.title}>{t('settings.next.title')}</div>
+        <div className={css.desc}>{t('settings.next.description')}</div>
+      </div>
+      <Switch checked={nextMessage} label={t('settings.next.title')} onChange={setNextMessage} />
+    </div>
+  </>
 }

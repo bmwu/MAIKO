@@ -461,3 +461,41 @@
 .activity { display: flex; align-items: center; flex: none; }
 .activity:empty { display: none; }
 .activityExpanded { flex: 1; min-width: 0; }
+
+/* Share one grid cell so only a wrapped suggestion adds a second line. */
+.grow:has(> [data-next-message]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.grow:has(> [data-next-message]) > .input {
+  grid-area: 1 / 1;
+}
+
+.placeholder[data-next-message] {
+  position: static;
+  grid-area: 1 / 1;
+  padding: 4px 8px 0 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  white-space: normal;
+}
+
+.placeholder[data-next-message] span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.placeholder[data-next-message] kbd {
+  flex: none;
+  margin-top: 2px;
+  padding: 0 5px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 4px;
+  font: 11px/16px var(--dsw-font-family);
+}

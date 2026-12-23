@@ -19,10 +19,10 @@ describe('ui-conversation host', () => {
     const configuration = await liveConfig(ctx, HostPlugin)
     const { fiber } = configuration
     expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
-      busyEnter: DEFAULT_BUSY_ENTER_BEHAVIOR, maxConcurrentFileUploads: 2,
+      busyEnter: DEFAULT_BUSY_ENTER_BEHAVIOR, nextMessage: true, maxConcurrentFileUploads: 2,
     })
-    await configuration.update({ busyEnter: 'steer' })
-    expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({ busyEnter: 'steer', maxConcurrentFileUploads: 2 })
+    await configuration.update({ busyEnter: 'steer', nextMessage: false })
+    expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({ busyEnter: 'steer', nextMessage: false, maxConcurrentFileUploads: 2 })
     await expect(configuration.update({ busyEnter: 'invalid' })).rejects.toThrow()
     await fiber.dispose()
   })

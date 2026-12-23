@@ -71,3 +71,14 @@ describe('composer statistics row styles', () => {
     expect(trigger).toMatch(/padding:\s*1px 8px;/)
   })
 })
+
+it('keeps a single-line Tab suggestion at the draft height and lets a wrapped hint size the same row', () => {
+  const container = '.grow:has(> [data-next-message])'
+  expect(rule(inputBarCss, container)).toContain('display: grid')
+  expect(rule(inputBarCss, container + ' > .input')).toContain('grid-area: 1 / 1')
+  expect(rule(inputBarCss, container + ' > .input')).not.toContain('min-height')
+  const hint = rule(inputBarCss, '.placeholder[data-next-message]')
+  expect(hint).toContain('position: static')
+  expect(hint).toContain('grid-area: 1 / 1')
+  expect(rule(inputBarCss, '.placeholder[data-next-message] span')).toContain('line-clamp: 2')
+})

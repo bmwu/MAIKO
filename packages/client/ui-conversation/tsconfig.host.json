@@ -8,9 +8,15 @@
   "files": [
     "src/submission-settings.ts",
     "src/types.ts",
+    "src/host/suggestions.ts",
+    "src/suggestions.ts",
     "src/index.ts"
   ],
   "references": [
+    { "path": "../connection/tsconfig.host.json" },
+    { "path": "../../core/agent" },
+    { "path": "../../core/session" },
+    { "path": "../../llm/llm" },
     {
       "path": "../../../vendor/cordis"
     },

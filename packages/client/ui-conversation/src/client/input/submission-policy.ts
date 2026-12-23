@@ -45,6 +45,7 @@ export function resolveSubmitMode(
  */
 export class ComposerSubmissionPolicy {
   /** Reactive preference source for the composer bar and the Settings row. */
+  readonly nextMessage = createSnapshotStore(true)
   readonly busyEnter: SnapshotStore<BusyEnterBehavior> = createSnapshotStore(DEFAULT_BUSY_ENTER_BEHAVIOR)
   private readonly unsubscribe: (() => void) | undefined
   private readonly host: ConfigForm<ConversationSettings> | undefined
@@ -58,6 +59,12 @@ export class ComposerSubmissionPolicy {
       this.unsubscribe = host.subscribe(() => { this.adopt(host) })
       this.adopt(host)
     }
+  }
+
+  /** Toggle optional next-message hints without submitting a draft. */
+  setNextMessage(enabled: boolean): void {
+    this.nextMessage.set(enabled)
+    void this.host?.set('nextMessage', enabled)
   }
 
   /** Release the preference subscription. */
@@ -80,6 +87,7 @@ export class ComposerSubmissionPolicy {
    */
   private adopt(host: ConfigForm<ConversationSettings>): void {
     const section = host.getSnapshot().value
+    this.nextMessage.set(section?.nextMessage ?? true)
     if (section === undefined || this.busyEnter.getSnapshot() === section.busyEnter) return
     this.busyEnter.set(section.busyEnter)
   }

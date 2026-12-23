@@ -46,6 +46,7 @@ import { ConversationContent } from './skeleton/ConversationContent.tsx'
 import { ConversationPanel } from './skeleton/ConversationPanel.tsx'
 import { ConversationHeader } from './skeleton/ConversationHeader.tsx'
 import { ConversationSession, ConversationSessionHeader } from './skeleton/ConversationSession.tsx'
+import { sessionSuggestions } from './input/suggestions.ts'
 import { InputBar } from './skeleton/InputBar.tsx'
 import { todoDockEntry } from './skeleton/TodoPanel.tsx'
 import { installStopShortcut } from './stop-shortcut.ts'
@@ -201,7 +202,8 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     order: 0,
     locale: NS,
     inject: (): EnterBehaviorRowInjected => ({
-      hooks: { busyEnter: submissionPolicy.busyEnter },
+      hooks: { busyEnter: submissionPolicy.busyEnter, nextMessage: submissionPolicy.nextMessage },
+      setNextMessage: (enabled) => { submissionPolicy.setNextMessage(enabled) },
       setBusyEnter: (behavior) => { submissionPolicy.setBusyEnter(behavior) },
     }),
   }, EnterBehaviorRow))
@@ -502,11 +504,13 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
       }
       const conversation = concreteConversation(ctx)
       const shell = inputHub.shell(sessionId)
+      const events = sessions.binding(sessionId)?.eventSource
       const inputTriggers = inputHub.inputTriggers(sessionId)
       const bridge = hostPathBridge()
       return {
         registerFileIntake: fileIntake,
         keyboard: shell,
+        ...events ? { suggestions: sessionSuggestions(sessionId, events, submissionPolicy.nextMessage) } : {},
         addFiles: (files, directories = new Set()) => {
           if (sessions.binding(sessionId) === undefined) return t('file.sessionUnavailable')
           const { phase } = shell.snapshot

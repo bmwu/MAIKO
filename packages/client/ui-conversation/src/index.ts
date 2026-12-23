@@ -2,6 +2,7 @@
 import type {} from '@deepseek-ai/dsh-settings'
 
 import type { Context } from '@deepseek-ai/cordis'
+import { registerSuggestions } from './host/suggestions.ts'
 import z from '@deepseek-ai/schemastery'
 import type { ConversationConfig } from './types.ts'
 import { BUSY_ENTER_FIELD } from './submission-settings.ts'
@@ -19,12 +20,14 @@ export type Config = ConversationConfig
 /** Live preferences projected to the browser. */
 export const Config = z.object({
   [BUSY_ENTER_FIELD]: ConversationSettingsFields[BUSY_ENTER_FIELD].volatile(),
+  nextMessage: ConversationSettingsFields.nextMessage.volatile(),
   maxConcurrentFileUploads: z.natural().min(1).default(2).volatile(),
 })
 
 /** Register browser conversation preferences.
  * @param ctx Plugin context used for optional settings presentation.
  */
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, config: Config): void {
+  ctx.inject(['connection', 'sessions'], (child) => { registerSuggestions(child, () => config.nextMessage.get()) })
   ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
 }

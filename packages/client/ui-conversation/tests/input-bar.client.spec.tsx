@@ -63,6 +63,7 @@ function snapshotOf(overrides: Partial<SessionSnapshot> = {}): SessionSnapshot {
 }
 
 interface BenchOptions {
+  suggestions?: InputBarProps['suggestions']
   planEntry?: React.ReactNode
   /** The `plan` projection value the standard-kit useProjection serves. */
   plan?: { active: boolean; pending: boolean }
@@ -217,6 +218,7 @@ function bench(over?: BenchOptions) {
                 : key === 'contextPressure' ? over?.contextPressure : undefined)),
     useInput: bindSnapshotSelector(shell.state),
     inputActions: shell.actions,
+    ...over?.suggestions ? { suggestions: over.suggestions } : {},
     keyboard: shell,
     addFiles: over?.addFiles ?? (() => null),
     useFileUploads: bindSnapshotSelector(createSnapshotStore<DraftFileUploads>(over?.fileUploads ?? {})),
@@ -2331,4 +2333,54 @@ it('places context usage below the composer and hides it until the activity clos
   fireEvent.click(view.getByRole('button', { name: '上下文已用 25%' }))
   expect(view.getByRole('dialog', { name: '上下文已用' })).toBeTruthy()
   expect(view.getByRole('button', { name: '发送消息' })).toBeTruthy()
+})
+
+describe('next message suggestions', () => {
+  const text = '把第一版方案整理成一份周报，保留原始数据链接。'
+  function hint() {
+    const store = createSnapshotStore<string | null>(text)
+    return { subscribe: store.subscribe.bind(store), getSnapshot: () => store.getSnapshot(), dismiss: () => { store.set(null) } }
+  }
+
+  it('restores the same suggestion after typing, clearing, accepting Tab and clearing again, until Esc', async () => {
+    const b = bench({ suggestions: hint() })
+    const visible = () => b.view.container.querySelector('[data-next-message]')?.textContent
+    expect(visible()).toBe(text + 'Tab')
+    writeDraft(b.shell, '自己写')
+    expect(visible()).toBeUndefined()
+    writeDraft(b.shell, '')
+    expect(visible()).toBe(text + 'Tab')
+    await act(async () => { fireEvent.keyDown(b.textarea, { key: 'Tab', keyCode: 9 }) })
+    expect(b.shell.snapshot.draft).toBe(text)
+    expect(b.shell.actions.captureInsertion()).toMatchObject({ start: text.length, end: text.length })
+    expect(b.sink).not.toHaveBeenCalled()
+    expect(visible()).toBeUndefined()
+    writeDraft(b.shell, '')
+    expect(visible()).toBe(text + 'Tab')
+    fireEvent.keyDown(b.textarea, { key: 'Escape', keyCode: 27 })
+    expect(visible()).toBeUndefined()
+    writeDraft(b.shell, '新问题')
+    writeDraft(b.shell, '')
+    expect(visible()).toBeUndefined()
+  })
+
+  it('does not accept a hint on Enter, Shift-Tab or IME confirmation', () => {
+    const b = bench({ suggestions: hint() })
+    fireEvent.keyDown(b.textarea, { key: 'Enter', keyCode: 13 })
+    fireEvent.keyDown(b.textarea, { key: 'Tab', keyCode: 9, shiftKey: true })
+    fireEvent.compositionStart(b.textarea)
+    fireEvent.keyDown(b.textarea, { key: 'Tab', keyCode: 229 })
+    fireEvent.compositionEnd(b.textarea)
+    expect(b.shell.snapshot.draft).toBe('')
+    expect(b.sink).not.toHaveBeenCalled()
+  })
+
+  it.each([{ running: true }, { commandMenuOpen: true }, { draft: '已有草稿' }, { mobile: true }])(
+    'leaves the original composer in control with %o', (options) => {
+      const b = bench({ ...options, suggestions: hint() })
+      expect(b.view.container.querySelector('[data-next-message]')).toBeNull()
+      fireEvent.keyDown(b.textarea, { key: 'Tab', keyCode: 9 })
+      expect(b.shell.snapshot.draft).toBe('draft' in options ? options.draft : '')
+    },
+  )
 })
