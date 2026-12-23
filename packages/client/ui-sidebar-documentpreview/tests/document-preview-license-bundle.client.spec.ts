@@ -1,4 +1,4 @@
-/** Published PDF and spreadsheet chunks retain their bundled license notices. */
+/** Published Mermaid, PDF and spreadsheet chunks retain their bundled license notices. */
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -58,16 +58,37 @@ describe('published document preview licenses', () => {
 
       const client = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.js'], packageRoot, task.timeout)
       const pdf = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.pdf.js'], packageRoot, task.timeout)
-      expect([...client.matchAll(/require\.async\((["'`])(\.\/client[^"'`/]*\.js)\1\)/gu)].map(match => match[2]))
-        .toEqual(['./client.frontmatter-fields.js', './client.pdf.js', './client.excel.js'])
-      expect(client).not.toMatch(/\brequire\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
+      const archive = resolve(packageRoot, packed.filename)
+      const mermaid = run('tar', ['-xOf', archive, 'package/lib/client.mermaid.core.js'], packageRoot, task.timeout)
+      const notice = run('tar', ['-xOf', archive, 'package/LICENSE.Mermaid'], packageRoot, task.timeout)
+      expect(notice).toBe(readFileSync(join(dirname(require.resolve('mermaid/package.json')), 'LICENSE'), 'utf8'))
+      // Async requests may include a second argument listing transitive prefetch dependencies.
+      const dynamic = /require\.async\((["'`])(\.\/client[^"'`/]*\.js)\1/gu
+      const local = /\brequire\((["'`])(\.\/client[^"'`/]*\.js)\1\)/gu
+      expect([...client.matchAll(dynamic)].map(match => match[2]).sort()).toEqual([
+        './client.excel.js', './client.frontmatter-fields.js', './client.mermaid.core.js', './client.pdf.js',
+      ])
+      // DOMPurify is shared with the entry and registered in the same file.
+      expect([...client.matchAll(local)].map(match => match[2])).toEqual(['./client.purify.es.js'])
+      expect(client).toContain('chunk:`client.purify.es.js`')
+      const chunks = new Set(packed.files.map(file => file.path))
+      const diagrams = [...mermaid.matchAll(dynamic)].map(match => match[2] ?? '')
+      expect(diagrams.some(name => name.includes('flowDiagram'))).toBe(true)
+      for (const name of diagrams) expect(chunks.has('lib/' + name.slice(2))).toBe(true)
       expect([...pdf.matchAll(/require\((["'`])(\.\/client[^"'`/]*\.js)\1\)/gu)].map(match => match[2]))
         .toEqual([])
       expect(client).not.toContain('//! Bundled PDF.js license notices')
       expect(client).not.toContain('/pdfjs-dist/')
       expect(pdf).toContain('//! Bundled PDF.js license notices')
       const excel = run('tar', ['-xOf', resolve(packageRoot, packed.filename), 'package/lib/client.excel.js'], packageRoot, task.timeout)
-      expect(excel).not.toMatch(/\brequire\((["'`])\.\/client[^"'`/]*\.js\1\)/u)
+      // Excel and the lazy diagrams share the bundler runtime. Execute its actual packed factory.
+      expect([...excel.matchAll(local)].map(match => match[2])).toEqual(['./client.rolldown-runtime.js'])
+      const runtime = run('tar', ['-xOf', archive, 'package/lib/client.rolldown-runtime.js'], packageRoot, task.timeout)
+      let helpers: unknown
+      runInNewContext(runtime, { window: { __ModuleLoader__: { load: (registration: { factory: () => unknown }) => {
+        helpers = registration.factory()
+      } } } })
+      expect(helpers).toBeDefined()
       expect(client).not.toContain('FortuneSheet')
       expect(excel).toContain('//! Bundled spreadsheet license notices')
       expect(excel).toContain('Copyright (c) 2022 Suzhou Ruilisi Technology Co., Ltd')
@@ -96,6 +117,7 @@ describe('published document preview licenses', () => {
         factory: (resolve: (specifier: string) => unknown) => { ExcelBody: unknown }
       }) => {
         const loaded = registration.factory((specifier) => {
+          if (specifier === './client.rolldown-runtime.js') return helpers
           if (specifier === '@deepseek-ai/dsh-client-ui-primitives/client') return {}
           if (specifier === 'react' || specifier === 'react/jsx-runtime' || specifier === 'react-dom') return require(specifier)
           throw new Error(`Unexpected browser dependency: ${specifier}`)

@@ -1,7 +1,7 @@
 /** One retained Markdown renderer over the document owner's accumulated text. */
-import { lazy, Suspense, useEffect, useMemo } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { MarkdownDelegateProvider, MarkdownText, type FileDragActions, type MarkdownLabels, useMarkdownDelegate } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { FenceCodeBlock, FenceMathBlock, ImageLightbox, MarkdownDelegateProvider, MarkdownText, type FileDragActions, type MarkdownLabels, useMarkdownDelegate } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DocumentPreviewProps } from '../document/contract.ts'
 import { separateReadingTables } from './live-tables.ts'
@@ -12,8 +12,23 @@ import type {} from './locales.ts'
 import type { MarkdownStore } from './store.ts'
 import { readingLinks, useWiki } from './use-wiki.tsx'
 import type { WikiFiles } from './wiki-files.ts'
+import { mountDiagram } from './mermaid.ts'
 import { MarkdownEditor } from './MarkdownEditor.tsx'
 import css from './MarkdownBody.module.css'
+
+function ReadingDiagram({ code, t }: Pick<MarkdownBodyProps, 't'> & { code: string }) {
+  const host = useRef<HTMLDivElement>(null)
+  const [image, open] = useState<{ src: string; alt: string }>()
+  const close = useCallback(() => { open(undefined) }, [])
+  useEffect(() => {
+    if (host.current) return mountDiagram(host.current, code, t, open)
+    return undefined
+  }, [code, t])
+  return <>
+    <div ref={host} />
+    {image && <ImageLightbox {...image} labels={{ dialog: t('image.dialog'), close: t('image.close') }} onClose={close} />}
+  </>
+}
 
 /** Show the verbatim frontmatter when the field-list chunk cannot load. */
 function FrontmatterFallback({ fallback }: FrontmatterFieldsProps): ReactNode {
@@ -97,7 +112,12 @@ export function MarkdownBody({
       {!editing && (
         <div {...links.handlers} ref={links.reader} className={css.document} data-document-markdown data-markdown-layout={layout}>
           {split === undefined ? null : <FrontmatterBox source={split.source} />}
-          <MarkdownDelegateProvider {...delegate} fileImages={fileImages}>
+          <MarkdownDelegateProvider {...delegate} fileImages={fileImages} renderCode={(fence) => {
+            if (!fence.streaming && fence.lang === 'mermaid') return <ReadingDiagram code={fence.code} t={t} />
+            if (delegate.renderCode) return delegate.renderCode(fence)
+            if (!fence.streaming && fence.lang === 'math') return <FenceMathBlock code={fence.code} />
+            return <FenceCodeBlock {...fence} labels={labels.code} />
+          }}>
             <MarkdownText renderText={readingLinks} text={readingText} streaming={!content.eof} labels={labels} pathImages={pathImages} />
           </MarkdownDelegateProvider>
         </div>

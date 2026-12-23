@@ -185,3 +185,44 @@
 .wikiMenu button > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wikiMenu small, .wikiTitle { color: var(--dsw-alias-label-caption); font-size: 12px; }
 .wikiTitle { display: block; padding: 5px 9px; overflow-wrap: anywhere; }
+
+.diagram {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: safe center;
+  contain: inline-size;
+  overflow-x: auto;
+  align-content: center;
+  min-height: 72px;
+  min-width: 0;
+  padding: 12px 0;
+  white-space: normal;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-markdown-small);
+}
+
+.diagram > button {
+  display: block;
+  width: max-content;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.diagram img {
+  display: block;
+  font-size: var(--dsw-font-markdown-base-font-size, 14px);
+  max-width: none;
+  height: auto;
+}
+
+.diagram pre {
+  justify-self: stretch;
+  min-width: 0;
+  overflow: auto;
+  max-height: 300px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--dsw-font-markdown-code-block);
+}

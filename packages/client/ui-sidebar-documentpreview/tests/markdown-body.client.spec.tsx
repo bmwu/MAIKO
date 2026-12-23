@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
 /** Markdown preview uses one accumulated document across page arrivals and EOF. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { forceParsing } from '@codemirror/language'
 import { EditorView } from '@codemirror/view'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { MarkdownBody, type MarkdownBodyProps } from '../src/client/markdown/MarkdownBody.tsx'
 import { en, zh } from '../src/client/markdown/locales.ts'
 import type { DocumentContent, DocumentEditorOwner } from '../src/client/document/contract.ts'
+
+const drawDiagram = vi.hoisted(() => vi.fn(async (_id: string, code: string) => {
+  if (code === 'invalid') throw new Error('Bad diagram')
+  return { svg: '<svg viewBox="0 0 300 100"><foreignObject><p>start<br>' + code + '</p></foreignObject></svg>' }
+}))
+vi.mock('mermaid', () => ({ default: { initialize: vi.fn(), render: drawDiagram } }))
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -721,6 +727,92 @@ describe('MarkdownBody', () => {
       fireEvent.keyDown(window, { key: 'Escape' })
     }
     expect(editor.update).not.toHaveBeenCalled()
+  })
+
+  it('sizes a tall Mermaid diagram in body font units in both views without writing to the document', async () => {
+    drawDiagram.mockResolvedValueOnce({ svg: '<svg viewBox="0 0 808 1670"><text>Start</text></svg>' })
+    const { view, fixture, editor } = weekly('~~~mermaid\nflowchart TD\nStart --> End\n~~~')
+    const preview = await view.findByRole('button', { name: '放大图表' })
+    // 808 SVG units at 16px per label become 707px wide at a 14px document font.
+    expect(preview.querySelector('img')?.style.width).toBe('50.5em')
+    view.rerender(<MarkdownBody {...fixture} editor={{ ...editor, mode: 'read' }} />)
+    const reader = await view.findByRole('button', { name: '放大图表' })
+    expect(reader.querySelector('img')?.style.width).toBe('50.5em')
+    expect(editor.update).not.toHaveBeenCalled()
+  })
+
+  it('folds a Mermaid fence without saving, renders changes below the source and shares the latest diagram with reading view', async () => {
+    const source = 'flowchart LR\nA --> B'
+    const text = '# Diagram\n\n~~~mermaid\n' + source + '\n~~~\n\nNotes'
+    const { view, cm, editor, fixture } = weekly(text)
+    const preview = await view.findByRole('button', { name: '放大图表' })
+    expect(cm.contentDOM.textContent).not.toContain('A --> B')
+    fireEvent.click(preview)
+    expect(view.getByRole('dialog')).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.click(view.getByRole('button', { name: '展开源码' }))
+    expect(cm.contentDOM.textContent).toContain('A --> B')
+    expect(cm.state.selection.main.head).toBe(cm.state.doc.line(4).from)
+    expect(editor.update).not.toHaveBeenCalled()
+    act(() => { cm.dispatch({ changes: { from: cm.state.doc.line(5).to, insert: ' --> C' } }) })
+    const changed = text.replace('A --> B', 'A --> B --> C')
+    expect(editor.update).toHaveBeenCalledExactlyOnceWith(changed)
+    await waitFor(() => {
+      expect(decodeURIComponent(cm.contentDOM.querySelector<HTMLImageElement>('[data-mermaid] img')!.src)).toContain('B --&gt; C')
+    })
+    fireEvent.click(view.getByRole('button', { name: '收起源码' }))
+    expect(cm.contentDOM.textContent).not.toContain('A --> B')
+    expect(cm.state.doc.toString()).toBe(changed)
+    view.rerender(<MarkdownBody {...fixture} editor={{ ...editor, text: changed, mode: 'read' }} />)
+    const reader = await view.findByRole('button', { name: '放大图表' })
+    fireEvent.click(reader)
+    expect(decodeURIComponent(view.getByRole('dialog').querySelector('img')!.src)).toContain('B --&gt; C')
+    expect(drawDiagram.mock.calls.filter(([, code]) => code === source + ' --> C')).toHaveLength(1)
+    expect(editor.update).toHaveBeenCalledTimes(1)
+    view.rerender(<MarkdownBody {...fixture} editor={{ ...editor, text: changed, mode: 'source' }} />)
+    expect(cm.contentDOM.textContent).toContain('~~~mermaid')
+    expect(cm.contentDOM.querySelector('[data-mermaid]')).toBeNull()
+  })
+
+  it('exposes invalid Mermaid source and keeps code, math and incomplete streamed diagrams on their normal paths', async () => {
+    const bad = '~~~mermaid\ninvalid\n~~~'
+    const text = bad + '\n\n~~~ts\nconst flag = true\n~~~\n\n~~~math\nx^2\n~~~'
+    const view = render(<MarkdownBody {...props(content([text], false))} />)
+    expect(view.container.querySelector('[data-mermaid]')).toBeNull()
+    view.rerender(<MarkdownBody {...props(content([text], true))} />)
+    expect(await view.findByText('Cannot display diagram. Check the Mermaid source.')).toBeTruthy()
+    expect(view.container.querySelector('[data-mermaid] pre')?.textContent).toContain('invalid')
+    expect(view.container.textContent).toContain('const flag = true')
+    expect(view.container.querySelector('.katex')).toBeTruthy()
+  })
+
+  it('reveals source when navigating into a folded diagram and recovers after fixing invalid syntax', async () => {
+    const { cm, view, editor } = weekly('~~~mermaid\ninvalid\n~~~')
+    expect(await view.findByRole('status')).toBeTruthy()
+    act(() => { cm.dispatch({ selection: { anchor: cm.state.doc.line(2).from } }) })
+    expect(view.getByRole('button', { name: '收起源码' })).toBeTruthy()
+    expect(editor.update).not.toHaveBeenCalled()
+    const line = cm.state.doc.line(2)
+    act(() => { cm.dispatch({ changes: { from: line.from, to: line.to, insert: 'flowchart TD\nX --> Y' } }) })
+    const button = await view.findByRole('button', { name: '放大图表' })
+    const svg = decodeURIComponent(button.querySelector('img')!.src.split(',')[1]!)
+    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
+    expect(doc.querySelector('parsererror')).toBeNull()
+    expect(doc.querySelector('br')).not.toBeNull()
+    expect(doc.documentElement.textContent).toContain('X --> Y')
+    expect(view.queryByRole('status')).toBeNull()
+    expect(editor.update).toHaveBeenCalledExactlyOnceWith('~~~mermaid\nflowchart TD\nX --> Y\n~~~')
+  })
+
+  it('keeps folding independent across blocks, maps expansion after edits above it and leaves an unfinished fence editable', () => {
+    const first = '~~~mermaid\nflowchart TD\nA --> B\n~~~\n\n'
+    const { cm, view } = weekly(first + first + '~~~mermaid\nstill typing')
+    expect(view.getAllByRole('button', { name: '展开源码' })).toHaveLength(2)
+    fireEvent.click(view.getAllByRole('button', { name: '展开源码' })[1]!)
+    act(() => { cm.dispatch({ changes: { from: 0, insert: 'Intro\n\n' } }) })
+    expect(cm.contentDOM.textContent?.match(/A --> B/g)).toHaveLength(1)
+    expect(cm.contentDOM.textContent).toContain('still typing')
+    expect(view.getByRole('button', { name: '收起源码' })).toBeTruthy()
   })
 
   it('opens a local image in edit and reading views, restoring the opener and leaving Markdown and the caret intact', () => {

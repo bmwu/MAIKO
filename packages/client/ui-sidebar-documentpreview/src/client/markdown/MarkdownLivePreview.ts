@@ -1,6 +1,7 @@
 /** SoloMD pure editing profile over the workbench Markdown document. */
 import type { MarkdownPreviewKey } from './locales.ts'
 import { wikiButton } from './wiki.ts'
+import { diagramFences, type DiagramToggle } from './diagram-fences.ts'
 import { liveTables } from './live-tables.ts'
 import { syntaxTree } from '@codemirror/language'
 import { EditorState, StateField, type Range, type Extension, type Text } from '@codemirror/state'
@@ -71,13 +72,14 @@ class RuleWidget extends EditableWidget {
 /** Only the fence is replaced. The body remains native editable text. */
 class CodeHeader extends WidgetType {
   constructor(private readonly language: string, private readonly body: string,
-    private readonly copy: string, private readonly copied: string) { super() }
+    private readonly copy: string, private readonly copied: string, private readonly diagram?: DiagramToggle) { super() }
 
   override eq(other: CodeHeader): boolean {
     return this.language === other.language && this.body === other.body && this.copy === other.copy
+      && this.diagram?.from === other.diagram?.from && this.diagram?.label === other.diagram?.label
   }
 
-  override toDOM(): HTMLElement {
+  override toDOM(view: EditorView): HTMLElement {
     const header = document.createElement('span')
     header.dataset.markdownLiveWidget = 'code'
     header.className = 'maiko-lp-codeblock'
@@ -92,7 +94,10 @@ class CodeHeader extends WidgetType {
         setTimeout(() => { button.textContent = this.copy }, 1200)
       } catch { button.textContent = this.copy }
     }
-    header.append(button)
+    const actions = document.createElement('span')
+    if (this.diagram) actions.append(this.diagram.button(view))
+    actions.append(button)
+    header.append(actions)
     return header
   }
 }
@@ -315,6 +320,7 @@ const fenceCaret = EditorState.transactionFilter.of((tr) => {
  * @returns CodeMirror decorations, pointer handling and table navigation.
  */
 export function markdownLivePreview(options: MarkdownLivePreviewOptions): Extension {
+  const diagrams = diagramFences(options)
   const plugin = ViewPlugin.fromClass(class {
     decorations: DecorationSet
     private tree
@@ -326,7 +332,8 @@ export function markdownLivePreview(options: MarkdownLivePreviewOptions): Extens
 
     update(update: ViewUpdate): void {
       const tree = syntaxTree(update.state)
-      const rebuild = [update.docChanged, update.selectionSet, update.viewportChanged, tree !== this.tree].includes(true)
+      const rebuild = update.docChanged || update.selectionSet || update.viewportChanged || tree !== this.tree
+        || update.state.field(diagrams) !== update.startState.field(diagrams)
       if (rebuild) {
         this.tree = tree
         this.decorations = this.build(update.view)
@@ -423,9 +430,10 @@ export function markdownLivePreview(options: MarkdownLivePreviewOptions): Extens
             const language = info ? state.sliceDoc(info.from, info.to) : ''
             const body = state.sliceDoc(Math.min(opening.to + 1, node.to),
               closing ? Math.max(opening.to + 1, last.from - 1) : node.to)
+            const diagram = state.field(diagrams).toggles.get(node.from)
             output.push(Decoration.replace({ widget: new CodeHeader(language, body,
-              options.t('code.copy'), options.t('code.copied')) }).range(node.from, opening.to))
-            for (let number = opening.number; number <= last.number; number++) {
+              options.t('code.copy'), options.t('code.copied'), diagram) }).range(node.from, opening.to))
+            for (let number = opening.number; number <= (diagram && !diagram.expanded ? opening.number : last.number); number++) {
               const line = state.doc.line(number)
               const attributes: Record<string, string> = number === opening.number || (closing && number === last.number)
                 ? {} : { 'data-code-line': String(number) }
@@ -477,7 +485,7 @@ export function markdownLivePreview(options: MarkdownLivePreviewOptions): Extens
       return true
     },
   })
-  return [fenceField, fenceCaret, startBody, codePointer, plugin, livePreviewTheme, liveTables(options.t)]
+  return [diagrams, fenceField, fenceCaret, startBody, codePointer, plugin, livePreviewTheme, liveTables(options.t)]
 }
 
 /** MAIKO shell tokens applied to the rendered-in-place Markdown surface. */
