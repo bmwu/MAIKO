@@ -200,12 +200,139 @@ describe('MarkdownBody', () => {
     expect(other.textContent).toBe('新值')
   })
 
+  it.each(['edit', 'read'] as const)('renders only actual break tags and keeps inline formatting in %s cells', (mode) => {
+    const text = [
+      '| 一<br>二 | 说明 |', '| --- | --- |',
+      '| **重点**<BR/>第二行<br />第三行 | `<br>` 和 \\<br> |',
+      '| <br onclick="bad()"> | 连续<br><br>换行 |',
+    ].join('\n')
+    const { view, fixture, cm, editor } = weekly(text)
+    view.rerender(<MarkdownBody {...fixture} editor={{ ...editor, mode }} />)
+    const [first, literal, unsafe, consecutive] = view.getAllByRole('cell')
+    expect(view.getAllByRole('columnheader')[0]!.querySelectorAll('br')).toHaveLength(1)
+    expect(first!.querySelectorAll('br')).toHaveLength(2)
+    expect(first!.querySelector('strong')?.textContent).toBe('重点')
+    expect(literal!.querySelector('code')?.textContent).toBe('<br>')
+    expect(literal!.querySelector('br')).toBeNull()
+    expect(unsafe!.querySelector('[onclick],br')).toBeNull()
+    expect(consecutive!.querySelectorAll('br')).toHaveLength(2)
+    expect(cm.state.doc.toString()).toBe(text)
+    expect(editor.update).not.toHaveBeenCalled()
+  })
+
+  it.each(['edit', 'read'] as const)('opens table links and images without activating cell editing in %s mode', (mode) => {
+    const text = [
+      '| 项目 | 附件 |', '| --- | --- |',
+      '| [**说明**](https://example.org/guide)<br>[本地](./notes%20one.md) | ![样图](img/a%20b.png) |',
+      '| [参考][guide] | ![附件][pic] |', '', '[guide]: https://example.org/ref', '[pic]: img/ref.png',
+    ].join('\n')
+    const { view, fixture, editor } = weekly(text)
+    const openResource = vi.fn()
+    const useTabInfo = () => {
+      const info = fixture.useTabInfo()
+      return { ...info, tab: { ...info.tab, actions: { ...info.tab.actions, openResource } } }
+    }
+    view.rerender(<MarkdownBody {...fixture} useTabInfo={useTabInfo} editor={{ ...editor, mode }} />)
+    const link = view.getByRole('link', { name: '说明' })
+    expect(link.getAttribute('href')).toBe('https://example.org/guide')
+    expect(link.querySelector('strong')).toBeTruthy()
+    expect(view.getByRole('link', { name: '参考' }).getAttribute('href')).toBe('https://example.org/ref')
+    const local = view.getByRole('button', { name: '本地' })
+    fireEvent.mouseDown(local)
+    fireEvent.click(local)
+    expect(openResource).toHaveBeenCalledWith('dsh-resource://file/session/markdown//work/notes%20one.md',
+      expect.objectContaining({ revealIfOpened: true }))
+    const image = view.getByRole('img', { name: '样图' })
+    expect(new URL(view.getByRole('img', { name: '附件' }).getAttribute('src')!).searchParams.get('path')).toBe('/work/img/ref.png')
+    fireEvent.mouseDown(image)
+    fireEvent.click(image)
+    const modal = view.getByRole('dialog')
+    expect(new URL(modal.querySelector('img')!.src).searchParams.get('path')).toBe('/work/img/a b.png')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(view.queryByRole('dialog')).toBeNull()
+    expect(editor.update).not.toHaveBeenCalled()
+  })
+
+  it('inserts a cell break at the caret, keeps the original CRLF row and shows only the focused source', () => {
+    const text = '| A | B |\r\n|---|---|\r\n| 甲乙 | **旁边**<br>不变 |'
+    const { view, editor } = weekly(text)
+    const [a, b] = view.getAllByRole('cell')
+    act(() => { a!.focus(); document.getSelection()!.collapse(a!.firstChild, 1) })
+    fireEvent.keyDown(a!, { key: 'Enter', altKey: true })
+    expect(editor.update).toHaveBeenCalledExactlyOnceWith(text.replace('甲乙', '甲<br>乙'))
+    expect(a!.textContent).toBe('甲\n乙')
+    expect(b!.querySelector('br')).toBeTruthy()
+    act(() => { b!.focus() })
+    expect(a!.querySelector('br')).toBeTruthy()
+    expect(b!.textContent).toBe('**旁边**\n不变')
+    act(() => { b!.blur() })
+    expect(b!.querySelector('strong')?.textContent).toBe('旁边')
+    expect(editor.update).toHaveBeenCalledOnce()
+  })
+
+  it('shows two breaks at the cell end immediately and keeps typing on the new line in the same Markdown row', () => {
+    const { view, cm } = weekly('| A | B |\n|---|---|\n| 甲 | 乙 |')
+    const cell = view.getByText('甲')
+    act(() => { cell.focus(); document.getSelection()!.collapse(cell.firstChild, 1) })
+    fireEvent.keyDown(cell, { key: 'Enter', altKey: true })
+    fireEvent.keyDown(cell, { key: 'Enter', altKey: true })
+    expect(cell.textContent).toBe('甲\n\n')
+    expect(cell.lastElementChild?.tagName).toBe('BR')
+    fireEvent.paste(cell, { clipboardData: { getData: () => '新行' } })
+    expect(cm.state.doc.toString()).toContain('| 甲<br><br>新行 | 乙 |')
+    act(() => { cell.blur() })
+    expect(cell.querySelectorAll('br')).toHaveLength(2)
+  })
+
+  it('copies the current row at a caret and leaves a native text selection alone', () => {
+    const { view, editor } = weekly('| A | B |\n|---|---|\n| 甲乙 | **内容**<br>第二行 |')
+    const cell = view.getByText('甲乙')
+    const setData = vi.fn()
+    act(() => { cell.focus(); document.getSelection()!.collapse(cell.firstChild, 1) })
+    fireEvent.copy(cell, { clipboardData: { setData } })
+    expect(setData).toHaveBeenCalledExactlyOnceWith('text/plain', '甲乙\t**内容**<br>第二行')
+    document.getSelection()!.selectAllChildren(cell)
+    expect(fireEvent.copy(cell, { clipboardData: { setData } })).toBe(true)
+    expect(setData).toHaveBeenCalledOnce()
+    expect(editor.update).not.toHaveBeenCalled()
+  })
+
+  it('copies a reverse drag as a row, extends with Shift-click, and clears selection on Escape', () => {
+    const { view, editor } = weekly('| A | B | C |\n|---|---|---|\n| 一 | 二 | 三 |\n| 四 | 五 | 六 |')
+    const first = view.getByText('一')
+    const last = view.getByText('三')
+    const frame = view.container.querySelector<HTMLElement>('.maiko-lp-table-frame')!
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    try {
+      fireEvent.mouseDown(last)
+      act(() => { last.focus() })
+      fireEvent.mouseMove(first, { buttons: 1 })
+      fireEvent.mouseUp(first)
+      expect(document.activeElement).toBe(frame)
+      expect(frame.querySelectorAll('[data-selected]')).toHaveLength(3)
+      fireEvent.keyDown(frame, { key: 'c', metaKey: true })
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('一\t二\t三')
+      fireEvent.mouseDown(view.getByText('五'), { shiftKey: true })
+      fireEvent.keyDown(frame, { key: 'c', ctrlKey: true })
+      expect(writeText).toHaveBeenLastCalledWith('二\t三\n五\t六')
+      fireEvent.keyDown(frame, { key: 'Escape' })
+      expect(frame.querySelectorAll('[data-selected]')).toHaveLength(0)
+      expect(document.activeElement).toBe(last)
+      expect(editor.update).not.toHaveBeenCalled()
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original)
+      else Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
   it('pastes plain text into the focused cell, retaining an escaped pipe and restoring the original cell on Escape', () => {
     const { cm, view } = weekly('| A | B |\n| --- | --- |\n| x | y |')
     const x = view.getByText('x')
     act(() => { x.focus(); document.getSelection()?.selectAllChildren(x) })
     fireEvent.paste(x, { clipboardData: { getData: () => 'a|b\nc' } })
-    expect(cm.state.doc.toString()).toContain('a\\|b c')
+    expect(cm.state.doc.toString()).toContain('a\\|b<br>c')
     fireEvent.keyDown(x, { key: 'Escape' })
     expect(cm.state.doc.toString()).toContain('| x | y |')
   })

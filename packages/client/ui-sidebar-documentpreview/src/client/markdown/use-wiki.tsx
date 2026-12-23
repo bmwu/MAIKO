@@ -17,6 +17,8 @@ type Popup = { rows: Option[]; title: string; selected: number; x: number; y: nu
 
 /** This renderer only runs on settled prose nodes. Markdown owns code and normal links. */
 export function readingLinks(text: string): ReactNode {
+  if (text.includes('\u2028')) return text.split('\u2028').flatMap((part, index) =>
+    index === 0 ? [readingLinks(part)] : [<br key={index} />, readingLinks(part)])
   const parts: ReactNode[] = []
   let at = 0
   for (const match of text.matchAll(/(?<!!)\[\[([^\[\]\n]+)\]\]/g)) {

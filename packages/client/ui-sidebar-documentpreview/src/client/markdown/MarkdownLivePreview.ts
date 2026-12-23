@@ -1,4 +1,5 @@
 /** SoloMD pure editing profile over the workbench Markdown document. */
+import type { TableCells } from './TableCellPreviews.tsx'
 import type { MarkdownPreviewKey } from './locales.ts'
 import { wikiButton } from './wiki.ts'
 import { diagramFences, type DiagramToggle } from './diagram-fences.ts'
@@ -11,6 +12,7 @@ import type { SyntaxNode, SyntaxNodeRef } from '@lezer/common'
 
 /** Localization and workspace image callbacks for live Markdown. */
 export interface MarkdownLivePreviewOptions {
+  readonly cells?: TableCells
   readonly t: (key: MarkdownPreviewKey) => string
   /** Preview the original without moving the editor selection. */
   readonly openImage: (image: { src: string; alt: string }) => void
@@ -485,7 +487,7 @@ export function markdownLivePreview(options: MarkdownLivePreviewOptions): Extens
       return true
     },
   })
-  return [diagrams, fenceField, fenceCaret, startBody, codePointer, plugin, livePreviewTheme, liveTables(options.t)]
+  return [diagrams, fenceField, fenceCaret, startBody, codePointer, plugin, livePreviewTheme, liveTables(options.t, options.cells)]
 }
 
 /** MAIKO shell tokens applied to the rendered-in-place Markdown surface. */
@@ -557,6 +559,8 @@ const livePreviewTheme = EditorView.theme({
   '.maiko-lp-table-frame table': { width: '100%', borderCollapse: 'collapse' },
   '.maiko-lp-table-frame table:has(th:nth-child(4))': { width: 'max-content' },
   '.maiko-lp-table-frame :is(td, th)': { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
+  '.maiko-lp-table-frame:focus': { outline: 'none' },
+  '.maiko-lp-table-frame [data-selected]': { backgroundColor: 'color-mix(in srgb, var(--dsw-alias-link) 15%, transparent)' },
   '.maiko-lp-table-frame :focus': { outline: '1px solid var(--dsw-alias-link)', outlineOffset: '-1px' },
   '.maiko-lp-tools': {
     maxWidth: '100%', overflowX: 'auto',

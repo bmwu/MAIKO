@@ -226,3 +226,22 @@
   overflow-wrap: anywhere;
   font: var(--dsw-font-markdown-code-block);
 }
+
+/* Cell previews reuse the reader's inline styles without its paragraph spacing. */
+.editor [data-cell-preview] > div {
+  font: inherit;
+  color: inherit;
+}
+
+.editor [data-cell-preview] p {
+  margin: 0;
+}
+
+.editor [data-cell-preview] img,
+.document[data-document-markdown] :is(td, th) img {
+  display: inline-block;
+  max-width: min(100%, 240px);
+  max-height: 150px;
+  object-fit: contain;
+  vertical-align: middle;
+}

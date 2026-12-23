@@ -4,6 +4,8 @@ import type { ReactNode } from 'react'
 import { FenceCodeBlock, FenceMathBlock, ImageLightbox, MarkdownDelegateProvider, MarkdownText, type FileDragActions, type MarkdownLabels, useMarkdownDelegate } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { DocumentPreviewProps } from '../document/contract.ts'
+import { absoluteFileAddress, fileAddressFor, parseFileAddress, pathPartsOf, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+import { TableCells, TableCellPreviews } from './TableCellPreviews.tsx'
 import { separateReadingTables } from './live-tables.ts'
 import { splitFrontmatter } from './frontmatter.ts'
 import type { FrontmatterFieldsProps } from './frontmatter-fields.tsx'
@@ -58,6 +60,7 @@ export function MarkdownBody({
   useEffect(() => {
     if (content.kind === 'text' && editor?.phase === 'idle') editor.begin()
   }, [content.kind, editor])
+  const [cells] = useState(() => new TableCells())
   const layout = useStore(state => state.layout)
   const absolutePath = useResource<'file'>(resourceAddress).value?.absolutePath
   const pathImages = useMemo(() => ({
@@ -87,6 +90,15 @@ export function MarkdownBody({
   const ready = editor?.phase === 'ready'
   const editing = ready && editor.mode !== 'read'
   const { tab } = useTabInfo()
+  const openFile = useCallback((path: string, location?: { line?: number }) => {
+    const file = parseFileAddress(resourceAddress)
+    if (!file) return
+    const directory = pathPartsOf(absolutePath ?? file.path).directory
+    const address = file.scope === 'session' ? fileAddressFor(file.sessionId, directory, path)
+      : absoluteFileAddress(resolveWorkspacePath(directory, path))
+    tab.actions.openResource(address, { revealIfOpened: true, params: location })
+  }, [absolutePath, resourceAddress, tab.actions])
+  const navigation = { ...delegate, openFile: delegate.openFile ?? openFile, fileImages }
   const links = useWiki(wiki, tab, resourceAddress, text, ready, editing, t)
   const readingText = useMemo(() => editing ? '' : separateReadingTables(split?.body ?? text), [editing, split, text])
   if (content.kind !== 'text') return null
@@ -95,7 +107,11 @@ export function MarkdownBody({
       {links.overlay}
       {ready && (
         <div {...links.handlers} className={css.editor} data-document-markdown-editor data-markdown-layout={layout} hidden={!editing}>
+          <MarkdownDelegateProvider {...navigation}>
+            <TableCellPreviews cells={cells} labels={labels} pathImages={pathImages} />
+          </MarkdownDelegateProvider>
           <MarkdownEditor
+            cells={cells}
             wikiView={links.view}
             wikiUpdate={links.update}
             value={editor.text}
@@ -112,7 +128,7 @@ export function MarkdownBody({
       {!editing && (
         <div {...links.handlers} ref={links.reader} className={css.document} data-document-markdown data-markdown-layout={layout}>
           {split === undefined ? null : <FrontmatterBox source={split.source} />}
-          <MarkdownDelegateProvider {...delegate} fileImages={fileImages} renderCode={(fence) => {
+          <MarkdownDelegateProvider {...navigation} renderCode={(fence) => {
             if (!fence.streaming && fence.lang === 'mermaid') return <ReadingDiagram code={fence.code} t={t} />
             if (delegate.renderCode) return delegate.renderCode(fence)
             if (!fence.streaming && fence.lang === 'math') return <FenceMathBlock code={fence.code} />

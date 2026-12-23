@@ -1,4 +1,5 @@
 /** SoloMD-style Markdown editor backed by one retained CodeMirror state. */
+import type { TableCells } from './TableCellPreviews.tsx'
 import { ImageLightbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode, RefCallback } from 'react'
@@ -44,6 +45,7 @@ const editorTheme = EditorView.theme({
 })
 
 export interface MarkdownEditorProps {
+  readonly cells: TableCells
   readonly wikiView: import('react').RefObject<EditorView | null>
   readonly wikiUpdate: (update: import('@codemirror/view').ViewUpdate) => void
   /** Current full Markdown source. */
@@ -96,7 +98,7 @@ function applySourceChanges(source: string, update: import('@codemirror/view').V
 
 /** Retain the same document, selection, history and scroll position across modes. */
 export function MarkdownEditor({
-  value, label, active, source, t, scrollportRef, onChange, resolveImageSrc, wikiView, wikiUpdate,
+  cells, value, label, active, source, t, scrollportRef, onChange, resolveImageSrc, wikiView, wikiUpdate,
 }: MarkdownEditorProps): ReactNode {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | undefined>(undefined)
@@ -105,7 +107,9 @@ export function MarkdownEditor({
   const sourceMode = useRef(source)
   const [image, openImage] = useState<{ src: string; alt: string }>()
   const closeImage = useCallback(() => { openImage(undefined) }, [])
-  const visual = useMemo(() => [markdownLivePreview({ resolveImageSrc, t, openImage }), editingTools(t)], [resolveImageSrc, t])
+  const visual = useMemo(() => [
+    markdownLivePreview({ cells, resolveImageSrc, t, openImage }), editingTools(t),
+  ], [cells, resolveImageSrc, t])
   const completion = useRef(wikiUpdate)
   completion.current = wikiUpdate
   const changeOwner = useRef(onChange)

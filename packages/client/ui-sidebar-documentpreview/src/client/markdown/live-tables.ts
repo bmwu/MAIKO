@@ -1,4 +1,6 @@
 /** Adapted from SoloMD 55e996f (MIT). See LICENSE.SoloMD. */
+import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { TableCells } from './TableCellPreviews.tsx'
 import { wikiSyntax, wikiButton } from './wiki.ts'
 import type { SyntaxNode } from '@lezer/common'
 import { GFM, parser } from '@lezer/markdown'
@@ -102,27 +104,80 @@ function tableParts(source: string) {
 export function separateReadingTables(markdown: string): string {
   if (!markdown.includes('|')) return markdown
   const text = markdown.replace(/\r\n?/g, '\n')
-  let result = ''
-  let cursor = 0
+  const edits: { from: number; to: number; insert: string }[] = []
   markdownParser.parse(text).iterate({ enter(node) {
+    if (node.name === 'HTMLTag') {
+      if (isBreak(text.slice(node.from, node.to))) {
+        for (let parent = node.node.parent; parent; parent = parent.parent) {
+          if (parent.name !== 'TableCell') continue
+          edits.push({ from: node.from, to: node.to, insert: '\u2028' })
+          break
+        }
+      }
+    }
     if (node.name !== 'Table') return
     const source = text.slice(node.from, node.to)
     for (const part of tableParts(source)) {
       if (part.to === source.length) continue
       const after = node.from + part.to + 1
-      result += text.slice(cursor, after) + '\n'
-      cursor = after
+      edits.push({ from: after, to: after, insert: '\n' })
     }
   } })
+  let result = ''
+  let cursor = 0
+  for (const edit of edits.sort((a, b) => a.from - b.from)) {
+    result += text.slice(cursor, edit.from) + edit.insert
+    cursor = edit.to
+  }
   return result + text.slice(cursor)
 }
+
+function isBreak(token: string): boolean {
+  return /^<br\s*\/?>$/i.test(token)
+}
+
+// As in SoloMD, render links and images through the reading pipeline. Only
+// parser-confirmed breaks are converted. Inline code and escapes stay literal.
+function inlineCell(value: string, references: string, editing = false): string | undefined {
+  if (!/[\[<@]|https?:|www\./i.test(value)) return
+  const source = 'x ' + value
+  const features = { link: false, reference: false }
+  let result = ''
+  let offset = 2
+  markdownParser.parse(source).iterate({ enter(node) {
+    if (node.name === 'Link' || node.name === 'Image') {
+      features.link = true
+      if (references && !node.node.getChild('URL')) features.reference = true
+    } else if (node.name === 'URL' || node.name === 'Autolink') features.link = true
+    if (node.name !== 'HTMLTag' || !isBreak(source.slice(node.from, node.to))) return
+    result += source.slice(offset, node.from) + (editing ? '\n' : '\u2028')
+    offset = node.to
+  } })
+  if (!features.link && !result) return
+  const inline = result + source.slice(offset)
+  if (editing) return inline
+  const prefix = /^(?:#{1,6}\s|[-*+>]\s|\d+[.)]\s|<)/.test(inline) ? '\u200b' : ''
+  return prefix + inline + (features.reference ? '\n\n' + references : '')
+}
+
+// Use real line feeds in the plaintext editing host, never physical newlines in the GFM row.
+function editorText(value: string): string {
+  return value.includes('<') ? inlineCell(value, '', true) ?? value : value
+}
+
 const inlineTags = new Map([
   ['StrongEmphasis', 'strong'], ['Emphasis', 'em'], ['Strikethrough', 's'], ['InlineCode', 'code'],
 ])
 
 /** Like SoloMD, only the focused cell exposes Markdown. Keep raw HTML as text
  * and let Lezer distinguish real emphasis from escapes and code literals. */
-function showCell(cell: HTMLTableCellElement, value: string) {
+function showCell(cell: HTMLTableCellElement, value: string, widget: GridWidget) {
+  const rich = widget.cells && inlineCell(value, widget.references)
+  if (rich) {
+    widget.cells.show(cell, rich)
+    return
+  }
+  widget.cells?.release(cell)
   if (!value.includes('[[') && !/[*_`~]/.test(value)) {
     cell.textContent = value
     return
@@ -169,12 +224,30 @@ class Grid {
   private readonly actions = new Map<HTMLButtonElement, typeof tools[number][0]>()
   private baseline = ''
   private composing = false
+  private anchor: HTMLTableCellElement | undefined
+  private range: { top: number; bottom: number; left: number; right: number } | undefined
+  private drag?: AbortController
 
   constructor(private readonly view: EditorView, private widget: GridWidget) {
     this.frame.className = 'maiko-lp-table-frame'
     this.frame.dataset.markdownLiveWidget = 'table'
     this.frame.dataset.tableFrom = String(widget.from)
     this.frame.contentEditable = 'false'
+    this.frame.tabIndex = -1
+    this.frame.onblur = () => { this.clearRange() }
+    this.frame.onkeydown = (event) => {
+      if (!this.range) return
+      event.stopPropagation()
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        this.anchor?.focus()
+      }
+    }
+    this.frame.addEventListener('keydown', (event) => {
+      if (!event.isComposing && !event.altKey && !event.shiftKey && (event.metaKey || event.ctrlKey)
+        && event.key.toLowerCase() === 'c') this.copy(event)
+    }, true)
+    this.frame.oncopy = (event) => { this.copy(event) }
     this.bar.className = 'maiko-lp-tools'
     // Only the grid scrolls sideways. The floating toolbar never shifts the rows.
     const scroll = document.createElement('div')
@@ -207,11 +280,22 @@ class Grid {
 
   get dom() { return this.frame }
 
+  destroy() {
+    this.drag?.abort()
+    this.anchor = undefined
+    this.clearRange()
+    if (!this.widget.cells) return
+    for (const cell of this.table.querySelectorAll('th, td')) {
+      if (cell instanceof HTMLTableCellElement) this.widget.cells.release(cell)
+    }
+  }
+
   update(next: GridWidget) {
     const old = this.widget
     this.widget = next
     this.frame.dataset.tableFrom = String(next.from)
     if (old.model.rows.length !== next.model.rows.length || old.model.header.length !== next.model.header.length) {
+      this.destroy()
       this.table.replaceChildren()
       this.render()
     } else {
@@ -219,9 +303,9 @@ class Grid {
         for (const cell of Array.from(row.cells)) {
           const value = this.value(row.rowIndex - 1, cell.cellIndex)
           if (document.activeElement === cell) {
-            if (cell.textContent.trim() !== value) cell.textContent = value
-          } else if (value !== this.value(row.rowIndex - 1, cell.cellIndex, old.model)) {
-            showCell(cell, value)
+            if (cell.textContent.replaceAll('\n', '<br>').trim() !== value) cell.textContent = editorText(value)
+          } else if (old.references !== next.references || value !== this.value(row.rowIndex - 1, cell.cellIndex, old.model)) {
+            showCell(cell, value, this.widget)
           }
           cell.style.textAlign = next.model.aligns[cell.cellIndex] ?? 'left'
         }
@@ -275,6 +359,109 @@ class Grid {
     if (caretOnly) selection?.collapseToEnd()
   }
 
+  // SoloMD's rectangular selection takes over only after crossing a cell boundary.
+  // Until then, leave native text selection and copying inside the cell alone.
+  private clearRange() {
+    if (!this.range) return
+    this.range = undefined
+    for (const cell of this.table.querySelectorAll('[data-selected]')) cell.removeAttribute('data-selected')
+  }
+
+  private selectCells(start: HTMLTableCellElement, end: HTMLTableCellElement) {
+    const first = (start.parentElement as HTMLTableRowElement).rowIndex
+    const last = (end.parentElement as HTMLTableRowElement).rowIndex
+    const top = Math.min(first, last), bottom = Math.max(first, last)
+    const left = Math.min(start.cellIndex, end.cellIndex), right = Math.max(start.cellIndex, end.cellIndex)
+    if (this.range?.top === top && this.range.bottom === bottom && this.range.left === left && this.range.right === right) return
+    this.range = { top, bottom, left, right }
+    this.frame.ownerDocument.getSelection()?.removeAllRanges()
+    for (const row of Array.from(this.table.rows)) {
+      for (const cell of Array.from(row.cells)) {
+        cell.toggleAttribute('data-selected', row.rowIndex >= top && row.rowIndex <= bottom
+          && cell.cellIndex >= left && cell.cellIndex <= right)
+      }
+    }
+  }
+
+  private startSelection(event: MouseEvent, cell: HTMLTableCellElement) {
+    if (event.button !== 0) return
+    this.drag?.abort()
+    if (event.shiftKey && this.anchor && this.anchor !== cell
+      && (this.range || document.activeElement === this.anchor)) {
+      event.preventDefault()
+      this.selectCells(this.anchor, cell)
+      this.frame.focus({ preventScroll: true })
+      return
+    }
+    this.clearRange()
+    this.anchor = cell
+    const doc = cell.ownerDocument
+    const caretAt = (point: MouseEvent) => typeof doc.caretPositionFromPoint === 'function'
+      ? doc.caretPositionFromPoint(point.clientX, point.clientY) : null
+    let anchor: CaretPosition | undefined
+    if (cell.childElementCount && document.activeElement !== cell) {
+      event.preventDefault()
+      cell.focus({ preventScroll: true })
+      const caret = caretAt(event)
+      if (caret && cell.contains(caret.offsetNode)) {
+        anchor = caret
+        cell.ownerDocument.getSelection()?.collapse(caret.offsetNode, caret.offset)
+      } else this.focus(this.row, this.col, true)
+    }
+    const drag = new AbortController()
+    this.drag = drag
+    const stop = () => {
+      drag.abort()
+      if (this.range) {
+        this.frame.ownerDocument.getSelection()?.removeAllRanges()
+        this.frame.focus({ preventScroll: true })
+      }
+    }
+    window.addEventListener('mouseup', stop, { signal: drag.signal })
+    window.addEventListener('blur', stop, { signal: drag.signal })
+    window.addEventListener('mousemove', (move) => {
+      if (!(move.buttons & 1)) {
+        stop()
+        return
+      }
+      if (!(move.target instanceof Element)) return
+      const target = move.target.closest('th, td')
+      if (!(target instanceof HTMLTableCellElement) || !this.table.contains(target)) return
+      if (cell === target && !this.range) {
+        if (!anchor) return
+        const end = caretAt(move)
+        if (end && cell.contains(end.offsetNode)) {
+          doc.getSelection()?.setBaseAndExtent(anchor.offsetNode, anchor.offset, end.offsetNode, end.offset)
+        }
+        return
+      }
+      move.preventDefault()
+      this.selectCells(cell, target)
+    }, { signal: drag.signal })
+  }
+
+  private copy(event: ClipboardEvent | KeyboardEvent) {
+    const cell = document.activeElement
+    const focused = cell instanceof HTMLTableCellElement && this.table.contains(cell)
+    if (!focused && !this.range) return
+    event.stopPropagation()
+    // Let the browser copy highlighted text. A bare copy at a caret copies its row.
+    if (this.composing || (!this.range && !document.getSelection()?.isCollapsed)) return
+    const { top, bottom, left, right } = this.range ?? {
+      top: this.row + 1, bottom: this.row + 1, left: 0, right: this.widget.model.header.length - 1,
+    }
+    const lines: string[] = []
+    for (let row = top; row <= bottom; row++) {
+      const values: string[] = []
+      for (let col = left; col <= right; col++) values.push(this.value(row - 1, col))
+      lines.push(values.join('\t'))
+    }
+    const text = lines.join('\n')
+    if ('clipboardData' in event && event.clipboardData) event.clipboardData.setData('text/plain', text)
+    else void writeClipboard(text)
+    event.preventDefault()
+  }
+
   private toggleBold() {
     const cell = document.activeElement
     const selection = document.getSelection()
@@ -294,12 +481,25 @@ class Grid {
     if (cell.firstChild) selection.setBaseAndExtent(cell.firstChild, edit.selFrom, cell.firstChild, edit.selTo)
   }
 
+  private insertText(cell: HTMLTableCellElement, value: string) {
+    const selection = cell.ownerDocument.getSelection()
+    if (!selection?.rangeCount) return
+    const range = selection.getRangeAt(0)
+    if (!cell.contains(range.commonAncestorContainer)) return
+    range.deleteContents()
+    const text = document.createTextNode(value)
+    range.insertNode(text)
+    if (cell.textContent.endsWith('\n') && !cell.querySelector('br')) cell.append(document.createElement('br'))
+    selection.collapse(text, text.length)
+    this.write(cell.textContent)
+  }
+
   private write(value: string) {
     const { from, source } = this.widget
     const doc = this.view.state.doc
     if (doc.sliceString(from, from + source.length) !== source) return
     const line = doc.line(doc.lineAt(from).number + (this.row < 0 ? 0 : this.row + 2))
-    const change = cellChange(line.text, this.col, value)
+    const change = cellChange(line.text, this.col, value.replace(/\r\n?|\n/g, '<br>'))
     if (!change) return
     this.view.dispatch({ changes: { from: line.from + change.from, to: line.from + change.to, insert: change.insert },
       userEvent: 'input.type' })
@@ -314,16 +514,28 @@ class Grid {
         tr.append(cell)
         cell.contentEditable = 'plaintext-only'
         cell.tabIndex = 0
-        showCell(cell, value)
+        showCell(cell, value, this.widget)
         cell.style.textAlign = model.aligns[col] ?? 'left'
         // Keep pointer and keyboard selection inside the nested editing host.
-        cell.onmousedown = (event) => { event.stopPropagation() }
-        cell.onclick = (event) => { event.stopPropagation(); cell.focus() }
+        const interactive = (event: MouseEvent) => event.target instanceof Element && event.target.closest('a, button')
+        cell.onmousedown = (event) => {
+          event.stopPropagation()
+          if (interactive(event) && !event.shiftKey) event.preventDefault()
+          else this.startSelection(event, cell)
+        }
+        cell.onclick = (event) => {
+          event.stopPropagation()
+          if (this.range) event.preventDefault()
+          else if (!interactive(event)) cell.focus()
+        }
         cell.onfocus = () => {
+          this.anchor = cell
           this.row = index - 1
           this.col = col
+          this.widget.cells?.release(cell)
           this.baseline = this.value(this.row, col)
-          if (cell.childElementCount) cell.textContent = this.baseline
+          if (cell.childElementCount) cell.textContent = editorText(this.baseline)
+          if (cell.textContent.endsWith('\n')) cell.append(document.createElement('br'))
           for (const [button, action] of this.actions) {
             button.disabled = !tableActionEnabled(this.widget.model, action, this.row, col)
           }
@@ -333,25 +545,18 @@ class Grid {
         cell.oninput = () => { if (!this.composing) this.write(cell.textContent) }
         cell.onblur = () => {
           this.composing = false
-          showCell(cell, this.value(index - 1, col))
+          showCell(cell, this.value(index - 1, col), this.widget)
         }
         cell.onpaste = (event) => {
           event.stopPropagation()
           const plain = event.clipboardData?.getData('text/plain')
           if (plain === undefined) return
           event.preventDefault()
-          const selection = document.getSelection()
-          if (!selection?.rangeCount || !cell.contains(selection.anchorNode)) return
-          const range = selection.getRangeAt(0)
-          range.deleteContents()
-          const text = document.createTextNode(plain.replace(/[\r\n]+/g, ' '))
-          range.insertNode(text)
-          selection.collapse(text, text.length)
-          this.write(cell.textContent)
+          this.insertText(cell, plain.replace(/\r\n?/g, '\n'))
         }
         cell.onkeydown = (event) => {
           event.stopPropagation()
-          if (event.isComposing || this.composing || event.key === 'Process') return
+          if (event.target !== cell || event.isComposing || this.composing || event.key === 'Process') return
           const { key, shiftKey } = event
           if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === 'a') {
             event.preventDefault()
@@ -361,6 +566,11 @@ class Grid {
           if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === 'b') {
             event.preventDefault()
             this.toggleBold()
+            return
+          }
+          if (key === 'Enter' && event.altKey && !event.metaKey && !event.ctrlKey) {
+            event.preventDefault()
+            this.insertText(cell, '\n')
             return
           }
           const vertical = key === 'ArrowUp' || key === 'ArrowDown'
@@ -395,8 +605,10 @@ class Grid {
 }
 
 class GridWidget extends WidgetType {
-  constructor(readonly from: number, readonly source: string, readonly model: TableModel, readonly t: Label) { super() }
-  override eq(other: GridWidget) { return this.from === other.from && this.source === other.source }
+  constructor(readonly from: number, readonly source: string, readonly model: TableModel, readonly t: Label,
+    readonly cells: TableCells | undefined, readonly references: string) { super() }
+  override destroy(dom: HTMLElement) { controllers.get(dom)?.destroy() }
+  override eq(other: GridWidget) { return this.from === other.from && this.source === other.source && this.references === other.references }
   override toDOM(view: EditorView) { return new Grid(view, this).dom }
   override updateDOM(dom: HTMLElement) {
     // CodeMirror supplies the element created by this widget class's toDOM.
@@ -407,24 +619,32 @@ class GridWidget extends WidgetType {
 /**
  * A direct decoration field allows multiline widgets without folding hidden rows.
  * @param t - Translate editor controls for the current locale.
+ * @param cells - The document-owned hosts for links, images and multiline cells.
  * @returns CodeMirror table widgets and arrow-key bindings.
  */
-export function liveTables(t: Label): Extension {
+export function liveTables(t: Label, cells?: TableCells): Extension {
   function build(state: EditorState) {
     const ranges: Range<Decoration>[] = []
+    const definitions: string[] = []
+    const blocks: SyntaxNode[] = []
     syntaxTree(state).iterate({ enter(node) {
       if (node.name === 'FencedCode') return false
-      if (node.name !== 'Table') return
+      if (node.name === 'LinkReference') definitions.push(state.sliceDoc(node.from, node.to))
+      else if (node.name === 'Table') blocks.push(node.node)
+      else return
+      return false
+    } })
+    const references = definitions.join('\n')
+    for (const node of blocks) {
       const source = state.doc.sliceString(node.from, node.to)
       for (const part of tableParts(source)) {
         const block = source.slice(part.from, part.to)
         const model = editableTable(block)
         const from = node.from + part.from
         if (model) ranges.push(Decoration.replace({ block: true,
-          widget: new GridWidget(from, block, model, t) }).range(from, node.from + part.to))
+          widget: new GridWidget(from, block, model, t, cells, references) }).range(from, node.from + part.to))
       }
-      return false
-    } })
+    }
     return Decoration.set(ranges)
   }
   const tables = StateField.define<DecorationSet>({
