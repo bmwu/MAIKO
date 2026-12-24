@@ -601,7 +601,7 @@ describe('Web session model selection', () => {
       defaultModelSelection: () => ({ provider: 'maiko-claude', model: 'default' }), cwd: '/tmp', workbenchCli: true,
     })
     await vi.waitFor(() => {
-      expect(ctx.llm.listProviders().map(row => row.id)).toEqual(expect.arrayContaining(['maiko-claude', 'maiko-codex']))
+      expect(ctx.llm.listProviders().map(row => row.id)).toEqual(expect.arrayContaining(['maiko-claude', 'maiko-codex', 'maiko-grok']))
     })
   })
 
@@ -630,7 +630,7 @@ describe('Web session model selection', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
-  it.each([['maiko-claude', 'maiko-codex'], ['maiko-codex', 'deepseek-official'], ['deepseek-official', 'maiko-claude']])(
+  it.each([['maiko-claude', 'maiko-codex'], ['maiko-grok', 'maiko-codex'], ['deepseek-official', 'maiko-grok'], ['maiko-codex', 'deepseek-official'], ['deepseek-official', 'maiko-claude']])(
     'keeps the original %s session when a stale picker submits another tool (%s)', async (provider, target) => {
       const { ctx, sessionId } = await harness({ provider, model: 'default' })
       onTestFinished(() => ctx.fiber.dispose())

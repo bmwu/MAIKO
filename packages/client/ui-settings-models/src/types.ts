@@ -9,8 +9,12 @@ export interface ModelsConfig {
   claudeEnabled?: Volatile<boolean>
   /** Make the locally installed Codex CLI available in the workbench. */
   codexEnabled?: Volatile<boolean>
+  /** Enable the local Grok Build CLI. */
+  grokEnabled?: Volatile<boolean>
   /** Extra Claude Code model IDs separated by commas or spaces. */
   claudeModels?: Volatile<string>
   /** Extra Codex model IDs separated by commas or spaces. */
   codexModels?: Volatile<string>
+  /** Additional Grok Build model IDs. */
+  grokModels?: Volatile<string>
 }

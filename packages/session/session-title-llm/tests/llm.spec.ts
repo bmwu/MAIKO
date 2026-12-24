@@ -356,7 +356,7 @@ describe('executeSessionTitleLlm', () => {
     expect(adapter.requests[0]).not.toHaveProperty('reasoningEffort')
   })
 
-  it.each(['maiko-claude', 'maiko-codex', 'deepseek-official', 'deepseek-account'])('keeps an automatic title on %s despite a global DeepSeek override', async (provider) => {
+  it.each(['maiko-claude', 'maiko-codex', 'maiko-grok', 'deepseek-official', 'deepseek-account'])('keeps an automatic title on %s despite a global DeepSeek override', async (provider) => {
     const { ctx, adapter } = await withScript(SCRIPT)
     ctx.llm.registerAdapter([provider], adapter)
     const route = { provider, model: 'chosen' }

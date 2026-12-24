@@ -8,6 +8,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ComponentProps } from 'react'
 import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ModelDirectoryState } from '../src/client/directory.ts'
+import { WorkspaceQuota } from '../src/client/WorkspaceQuota.tsx'
 import { ModelSelect } from '../src/client/ModelSelect.tsx'
 import { en, zh } from '../src/client/locales.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
@@ -146,7 +147,7 @@ describe('ModelSelect label slot', () => {
     expect(screen.getAllByRole('menuitemradio').map(row => row.textContent)).toEqual(['Same model', 'Same model'])
   })
 
-  it.each([['maiko-claude', 'Claude Code'], ['maiko-codex', 'Codex']])('identifies %s when both CLIs offer Auto', (provider, name) => {
+  it.each([['maiko-claude', 'Claude Code'], ['maiko-codex', 'Codex'], ['maiko-grok', 'Grok Build']])('identifies %s when both CLIs offer Auto', (provider, name) => {
     const directory = createSnapshotStore(state({
       current: { provider, model: 'default' },
       groups: [{ id: provider, name, models: [{ id: 'default', name: 'Auto' }] }],
@@ -1188,6 +1189,69 @@ describe('workbench plan usage', () => {
     return { directory, view, ring: () => view.container.querySelector('[data-model-quota]') }
   }
   const advance = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+  it('leaves the workspace footer empty until the shared catalog has loaded', () => {
+    const read = vi.fn()
+    const view = render(<WorkspaceQuota useProjection={() => undefined} readQuota={read} t={t}
+      useCatalog={selector => selector({ status: 'loading', value: null, error: null })} />)
+    expect(view.container.childElementCount).toBe(0)
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('queries only configured workspace tools without a session, hides unsupported accounts and keeps failed lookups distinct from zero', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const read = vi.fn().mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('offline'))
+    const useCatalog: ComponentProps<typeof WorkspaceQuota>['useCatalog'] = selector => selector({
+      status: 'ready', error: null,
+      value: {
+        default: { provider: 'maiko-codex', model: 'selected' },
+        groups: [
+          { id: 'maiko-claude', name: 'Claude Code', models: [{ id: 'M3', name: 'M3' }] },
+          { id: 'maiko-codex', name: 'Codex', models: [{ id: 'first', name: 'First' }, { id: 'selected', name: 'Selected' }] },
+          ...state().groups,
+        ],
+        routableProviders: ['maiko-claude', 'maiko-codex', 'deepseek-official'], failures: [],
+      },
+    })
+    const view = render(<WorkspaceQuota useCatalog={useCatalog} useProjection={() => undefined} readQuota={read} t={t} />)
+    await advance(0)
+    expect(read.mock.calls).toEqual([['maiko-claude', 'M3'], ['maiko-codex', 'selected']])
+    const remaining = screen.getByRole('button')
+    expect(remaining.getAttribute('aria-label')).toContain('Codex\n暂时无法')
+    expect(remaining.getAttribute('data-level')).toBe('idle')
+    expect(remaining.querySelector('[stroke-dasharray]')).toBeNull()
+    read.mockResolvedValueOnce([]).mockResolvedValueOnce([{ minutes: 300, usedPercent: 100, resetsAt: Date.now() + 15 * 60_000 }])
+    await advance(300_000)
+    expect(remaining.getAttribute('aria-label')).toContain('剩余 0% · 10m')
+    expect(remaining.getAttribute('data-level')).toBe('high')
+    view.unmount()
+    await advance(300_000)
+    expect(read).toHaveBeenCalledTimes(4)
+  })
+
+  it('keeps a slow Grok panel loading past ten seconds and still bounds an unresponsive host', async () => {
+    const read = vi.fn().mockReturnValue(new Promise(() => {}))
+    const { ring, directory } = mount(read)
+    act(() => { directory.update((s) => { s.current = { provider: 'maiko-grok', model: 'auto' } }) })
+    await advance(13_000)
+    expect(ring()?.getAttribute('aria-label')).toContain('正在查询')
+    await advance(9_000)
+    expect(ring()?.getAttribute('aria-label')).toContain('暂时无法')
+  })
+
+  it('shows both monthly Grok Build balances without inventing a reset time or a Bot allowance', async () => {
+    const read = vi.fn().mockResolvedValue([
+      { label: 'Other Models', minutes: null, usedPercent: 20, resetsAt: null, resetDay: '2027-01-09' },
+      { label: 'Grok Models', minutes: null, usedPercent: 2, resetsAt: null, resetDay: '2027-01-09' },
+    ])
+    const { ring, directory } = mount(read)
+    act(() => { directory.update((s) => { s.current = { provider: 'maiko-grok', model: 'gpt-5.6-sol-high' } }) })
+    await advance(0)
+    expect(ring()?.getAttribute('aria-label')).toContain('Other Models · 剩余 80% · 2027-01-09')
+    expect(ring()?.getAttribute('aria-label')).toContain('Grok Models · 剩余 98%')
+    expect(ring()?.querySelector('[pathLength]')?.getAttribute('stroke-dasharray')).toBe('80 100')
+  })
 
   it('shows only remaining quota after the trigger, refreshes every five minutes and stops after unmount', async () => {
     const read = vi.fn().mockResolvedValueOnce([

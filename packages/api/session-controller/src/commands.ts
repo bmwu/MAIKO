@@ -168,7 +168,7 @@ export class SessionCommandController {
     return this.agents.serializeImageAdmission(agent, async () => {
       try {
         const previous = agent.session.requestHeader()?.config.provider
-        const tool = (id: string) => id === 'maiko-claude' || id === 'maiko-codex' ? id : 'dsh'
+        const tool = (id: string) => id === 'maiko-claude' || id === 'maiko-codex' || id === 'maiko-grok' ? id : 'dsh'
         if (previous && tool(previous) !== tool(request.provider)) {
           throw new RemoteError('session/model-unavailable', '切换 AI 工具请新建会话。当前会话保留原工具和上下文。', {
             provider: request.provider, model: request.model,

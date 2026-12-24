@@ -155,3 +155,115 @@ it('uses only file metadata to key the Codex home, including the platform defaul
     expect(spawn).toHaveBeenCalledTimes(2)
   } finally { await rm(home, { recursive: true }) }
 })
+
+it('uses one confirmed Grok Build usage command for two monthly pools, putting the active one first', async () => {
+  vi.mocked(locate).mockResolvedValue('/bin/cursor-agent')
+  const output = new PassThrough()
+  const terminate = vi.fn(async () => { output.end() })
+  const writes: string[] = []
+  const write = async (key: string) => {
+    writes.push(key)
+    if (key === 'e') output.write('/usage Show plan and on-demand usage')
+    if (key === '\r') {
+      output.write('Loading usage data')
+      setImmediate(() => { output.write('Pro Resets Jan 9\r\nIncluded 10% used\r\nAuto ▐░░ 2% used\r\nAPI ▐░░ 28% used') })
+    }
+  }
+  const spawnTerminal = vi.fn(async () => {
+    output.write('\x1b[6nPlan, search, build')
+    return { output, terminate, write, done: Promise.resolve() }
+  })
+  const quota = new ModelQuotaReader({ get: () => ({ spawnTerminal }) } as unknown as Context)
+  const [own, other] = await Promise.all([quota.read('maiko-grok', 'composer-2.5'), quota.read('maiko-grok', 'gpt-5.6-sol-high')])
+  expect(own).toMatchObject([{ label: 'Grok Models', usedPercent: 2 },
+    { label: 'Other Models', usedPercent: 28 }])
+  expect(own?.[0]?.resetDay).toMatch(/-01-09$/)
+  expect(other).toEqual([...(own ?? [])].reverse())
+  expect(writes.join('')).toBe('\x1b[1;1R/usage\r')
+  expect(spawnTerminal).toHaveBeenCalledOnce()
+  expect(terminate).toHaveBeenCalledOnce()
+})
+
+it('allows a five-second Grok startup and an eight-second usage query to complete for both consumers', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.mocked(locate).mockResolvedValue('/bin/cursor-agent')
+  const output = new PassThrough()
+  const started = Promise.withResolvers<undefined>()
+  const confirmed = Promise.withResolvers<undefined>()
+  const write = async (key: string) => {
+    if (key === 'e') output.write('/usage Show plan and on-demand usage')
+    if (key === '\r') confirmed.resolve(undefined)
+  }
+  const spawnTerminal = vi.fn(async () => {
+    started.resolve(undefined)
+    return { output, write, terminate: async () => { output.end() }, done: Promise.resolve() }
+  })
+  const quota = reader({ spawnTerminal })
+  const both = Promise.all([quota.read('maiko-grok', 'auto'), quota.read('maiko-grok', 'kimi-k3-high')])
+  await started.promise
+  await vi.advanceTimersByTimeAsync(5000)
+  output.write('Plan, search, build')
+  await confirmed.promise
+  await vi.advanceTimersByTimeAsync(8000)
+  output.end('Pro Resets Jan 9\r\nAuto 2% used\r\nAPI 0% used')
+  const [own, other] = await both
+  expect(own?.[0]?.usedPercent).toBe(2)
+  expect(other?.[0]?.usedPercent).toBe(0)
+  expect(spawnTerminal).toHaveBeenCalledOnce()
+})
+
+it('stops a stalled Grok startup after ten seconds without typing a command', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.mocked(locate).mockResolvedValue('/bin/cursor-agent')
+  const output = new PassThrough()
+  const started = Promise.withResolvers<undefined>()
+  const write = vi.fn()
+  const terminate = vi.fn(async () => { output.end() })
+  const spawnTerminal = async () => {
+    started.resolve(undefined)
+    return { output, write, terminate, done: Promise.resolve() }
+  }
+  const response = reader({ spawnTerminal }).read('maiko-grok', 'auto')
+  await started.promise
+  await vi.advanceTimersByTimeAsync(9999)
+  expect(terminate).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  await expect(response).resolves.toBeNull()
+  expect(terminate).toHaveBeenCalled()
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('never submits text as a model request when the Grok CLI asks for login', async () => {
+  vi.mocked(locate).mockResolvedValue('/bin/cursor-agent')
+  const output = new PassThrough()
+  output.end('Please log in')
+  const write = vi.fn()
+  const spawnTerminal = async () => ({ output, write, terminate: vi.fn(), done: Promise.resolve() })
+  const quota = new ModelQuotaReader({ get: () => ({ spawnTerminal }) } as unknown as Context)
+  await expect(quota.read('maiko-grok', 'auto')).resolves.toBeNull()
+  expect(write).not.toHaveBeenCalled()
+})
+
+it('rejects missing panels, impossible reset days and invalid percentages instead of guessing a quota', async () => {
+  const { grokWindows } = await import('../src/grok-usage.ts')
+  const now = new Date('2026-02-20T04:00:00Z')
+  for (const panel of ['loading', 'Resets Feb 30', 'Resets Dec 31 Auto 199% used', 'Resets Dec 31 Auto 1% used']) {
+    expect(grokWindows(panel, now)).toBeNull()
+  }
+  expect(grokWindows('Resets Mar 1 Auto 5% used API 87% used', now)?.[0]?.resetDay).toBe('2026-03-01')
+  expect(grokWindows('Resets Jan 1 Auto 5% used API 87% used', now)?.[0]?.resetDay).toBe('2027-01-01')
+})
+
+it('stops the Grok usage terminal on cancellation and tolerates a failed terminal transport', async () => {
+  const { readGrokUsage } = await import('../src/grok-usage.ts')
+  const controller = new AbortController()
+  const output = new PassThrough()
+  const terminate = vi.fn(async () => { output.end() }).mockRejectedValueOnce(new Error('closed'))
+  const spawnTerminal = async () => {
+    setImmediate(() => { controller.abort() })
+    output.write('Connecting')
+    return { output, terminate, done: Promise.reject(new Error('gone')) }
+  }
+  await expect(readGrokUsage({ spawnTerminal } as never, '/bin/fixture', controller.signal)).rejects.toThrow()
+  expect(terminate).toHaveBeenCalled()
+})

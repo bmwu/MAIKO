@@ -4,7 +4,7 @@ const chat = {
   defaultEffort: 'Default reasoning effort', useToolDefault: 'Tool default',
   defaults: 'New chats', defaultTool: 'Default AI tool', defaultModel: 'Default model',
   followLast: 'Use the last tool and model I select for new chats', localTools: 'Local tools',
-  cliHint: 'Claude Code follows your user settings, including CC Switch. Codex uses its local sign-in. Auto follows the CLI model.',
+  cliHint: 'Claude Code follows your user settings, including CC Switch. Codex and Grok Build use their local CLI sign-ins. Auto follows the CLI model.',
   extraModels: 'Extra model IDs, separated by commas', available: 'Detected', missing: 'Not detected', disabled: 'Disabled',
   unavailable: 'Unavailable', refreshTools: 'Detect again', invalidModel: 'Check the model IDs.', saved: 'Saved',
 }
@@ -194,7 +194,7 @@ export const zh: { [Key in keyof typeof en]: string } = {
   defaultEffort: '默认推理等级', useToolDefault: '跟随工具默认值',
   defaults: '新会话', defaultTool: '默认 AI 工具', defaultModel: '默认模型',
   followLast: '新会话沿用上次手动选择的工具和模型', localTools: '本机工具',
-  cliHint: 'Claude Code 跟随本机用户配置，可用 CC Switch 切换账号。Codex 使用本机登录。Auto 跟随工具的默认模型。',
+  cliHint: 'Claude Code 跟随本机用户配置，可用 CC Switch 切换账号。Codex 和 Grok Build 使用各自的本机 CLI 登录。Auto 跟随工具的默认模型。',
   extraModels: '补充模型 ID，多个用逗号分隔', available: '已检测到', missing: '未检测到', disabled: '已停用',
   unavailable: '不可用', refreshTools: '重新检测', invalidModel: '请检查模型 ID 格式。', saved: '已保存',
   nav: '模型',

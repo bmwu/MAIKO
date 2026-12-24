@@ -10,7 +10,7 @@ afterEach(cleanup)
 function mount(provider = 'native', writable = true, missing = '') {
   const writeSettings = vi.fn().mockResolvedValue({ kind: 'written' })
   const reload = vi.fn().mockResolvedValue(undefined)
-  const groups = ['native', 'next', 'maiko-claude', 'maiko-codex'].filter(id => id !== missing).map(id => ({
+  const groups = ['native', 'next', 'maiko-claude', 'maiko-codex', 'maiko-grok'].filter(id => id !== missing).map(id => ({
     id, name: id, models: [{ id: 'default', name: 'Auto' }, {
       id: 'm', name: 'MiniMax', reasoning: { efforts: [{ id: 'high', name: 'High' }] },
     }],
@@ -67,6 +67,7 @@ it('rejects invalid custom IDs, persists toggles without secrets, and can rescan
   expect(writeSettings).toHaveBeenCalledWith('ui-settings-models', [
     { op: 'set', path: ['claudeEnabled'], value: false }, { op: 'set', path: ['claudeModels'], value: '' },
     { op: 'set', path: ['codexEnabled'], value: true }, { op: 'set', path: ['codexModels'], value: 'x, y' },
+    { op: 'set', path: ['grokEnabled'], value: true }, { op: 'set', path: ['grokModels'], value: '' },
   ], 12)
   fireEvent.click(screen.getByText(zh.refreshTools))
   expect(reload).toHaveBeenCalledTimes(2)
@@ -94,4 +95,17 @@ it('keeps unsaved selections on version conflicts or a disconnected host', async
   await screen.findByText('conflict')
   fireEvent.click(apply[0]!)
   await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(zh.loadFailed) })
+})
+
+it('persists Grok Build and its selected effort as the default tool without an API key', async () => {
+  const { apply, writeSettings } = mount()
+  fireEvent.change(screen.getByLabelText(zh.defaultTool), { target: { value: 'maiko-grok' } })
+  fireEvent.change(screen.getByLabelText(zh.defaultModel), { target: { value: 'm' } })
+  fireEvent.change(screen.getByLabelText(zh.defaultEffort), { target: { value: 'high' } })
+  fireEvent.click(apply[0]!)
+  await screen.findByText(zh.saved)
+  expect(writeSettings).toHaveBeenCalledWith('agent-default-model', expect.arrayContaining([
+    { op: 'set', path: ['provider'], value: 'maiko-grok' }, { op: 'set', path: ['model'], value: 'm' },
+    { op: 'set', path: ['reasoningEffort'], value: 'high' },
+  ]), 12)
 })

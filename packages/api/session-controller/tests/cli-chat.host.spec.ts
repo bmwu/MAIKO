@@ -94,7 +94,7 @@ async function fixture(frames: unknown[] = [success], mountAttachments = true) {
   vi.stubEnv('PATH', '.' + delimiter + dir)
   vi.stubEnv('CLAUDE_CONFIG_DIR', dir)
   vi.stubEnv('CODEX_HOME', dir)
-  for (const name of ['claude', 'codex']) await writeFile(join(dir, process.platform === 'win32' ? name + '.exe' : name), '', { mode: 0o755 })
+  for (const name of ['claude', 'codex', 'cursor-agent']) await writeFile(join(dir, process.platform === 'win32' ? name + '.exe' : name), '', { mode: 0o755 })
   const settings: Record<string, unknown> = {}
   let adapter!: LlmAdapter
   const t = transport(frames)
@@ -105,7 +105,7 @@ async function fixture(frames: unknown[] = [success], mountAttachments = true) {
     effect: (setup: () => () => void) => { onTestFinished(setup()) },
   }
   const spawn = vi.fn((spec: SubprocessSpawnSpec) => {
-    if (spec.argv.includes('app-server')) return t.spawn(spec)
+    if (spec.argv.includes('app-server') || spec.argv.includes('--print')) return t.spawn(spec)
     return scriptedClaude(({ prompt }) => { prompts.push(prompt ?? ''); return frames }, instructions)
   })
   const attachments = {
@@ -601,4 +601,149 @@ it('keeps a completed Claude turn reusable with read-only Hindsight tools and ig
   await collect(adapter.stream({ ...afterReply(dir), tools }))
   expect(instructions[0]).toContain('Treat Hindsight pages as background only')
   expect(spawn).toHaveBeenCalledOnce()
+})
+
+const grok = 'maiko-grok'
+const grokList = [
+  'Available models', 'auto - Auto (current, default)', 'grok-4.7-high - Grok 4.7 High',
+  'grok-4.7-medium - Grok 4.7 Medium', 'grok-4.7-high-fast - Grok 4.7 High Fast', 'composer-2.5 - Composer 2.5',
+  'claude-opus-5-6-max - Claude Opus 5.6 Max', '--bad - Invalid', 'default - Default',
+].join('\n')
+
+it('discovers Grok Build once, keeps Fast distinct, and sends the exact CLI ID matching the selected effort over stdin', async () => {
+  const assistant = (text: string, partial = true) => ({ type: 'assistant', ...partial ? { timestamp_ms: 1 } : {},
+    message: { content: [{ type: 'text', text }] } })
+  const { adapter, spawn, dir, settings, writes, terminate } = await fixture([
+    { type: 'system', session_id: 'native' }, { type: 'assistant' }, assistant('he'), assistant('llo'), assistant('hello', false),
+    { ...success, usage: { inputTokens: 5, outputTokens: 2, cacheReadTokens: 8, cacheWriteTokens: 3 } },
+  ])
+  settings.grokModels = 'grok-4.7-high-fast, manual, --bad, grok-4.7-high'
+  spawn.mockReturnValueOnce({ done: Promise.resolve({ exitCode: 0 }),
+    collected: { stdout: { readFrom: () => ({ text: grokList }) } } } as unknown as SubprocessHandle)
+  expect(adapter.providerInfo(grok).name).toBe('Grok Build')
+  const [rows, resolved] = await Promise.all([adapter.listModels(grok), adapter.resolveModel(grok, 'grok-4.7-high')])
+  expect(rows.map(item => item.id)).toEqual(['auto', 'grok-4.7-high', 'claude-opus-5-6-max', 'composer-2.5', 'grok-4.7-high-fast', 'manual'])
+  expect(resolved.reasoning?.efforts.map(item => item.id)).toEqual(['medium', 'high'])
+  expect(resolved.reasoning?.defaultEffort).toBe('high')
+  expect(spawn).toHaveBeenCalledOnce()
+  const request = { ...base, provider: grok, model: 'grok-4.7-high', reasoningEffort: brandString<ReasoningEffortId>('medium') }
+  const events = await collect(adapter.stream(request))
+  expect(events.filter(e => e.type === 'text-delta').map(e => e.text).join('')).toBe('hello')
+  expect(events).toContainEqual({ type: 'usage', usage: { inputTokens: 5, outputTokens: 2, cacheReadTokens: 8, cacheWriteTokens: 3 } })
+  expect(terminate).toHaveBeenCalledOnce()
+  const spec = spawn.mock.calls[1]![0]
+  expect(spec.argv).toEqual([expect.stringContaining('cursor-agent'), '--print', '--allowed-tools', 'reflect_tool_call', '--trust',
+    '--output-format', 'stream-json', '--stream-partial-output', '--model', 'grok-4.7-medium'])
+  expect(spec.cwd).not.toBe(dir)
+  await expect(access(spec.cwd)).rejects.toThrow()
+  expect(writes.join('')).toContain('user: hello')
+  await expect(collect(adapter.stream({ ...request, reasoningEffort: brandString<ReasoningEffortId>('max') }))).rejects.toThrow('推理等级')
+  settings.grokEnabled = false
+  expect(await adapter.listModels(grok)).toEqual([])
+  await expect(collect(adapter.stream(request))).rejects.toThrow('已停用')
+})
+
+it('offers Auto and one curated model per family in stable order, with explicit extras only', async () => {
+  const { adapter, spawn, settings } = await fixture()
+  const text = [grokList, 'gemini-4-neon - Gemini Neon', 'gpt-6.3-astra-high - GPT-6.3 Astra High',
+    'kimi-k3-low - Kimi K3 Low', 'kimi-k3-high - Kimi K3 High', 'kimi-k3-max - Kimi K3', 'kimi-k2.7-code - Kimi K2.7 Code',
+    'deepseek-v41-flash-1017-none - DeepSeek V4.1 Flash 1017 None', 'deepseek-v41-flash-1017-high - DeepSeek V4.1 Flash 1017 High',
+    'muse-wonder-1.0-minimal - Muse Wonder Minimal', 'muse-wonder-1.0-high - Muse Wonder High',
+    'muse-wonder-1.0-xhigh - Muse Wonder Extra High', 'muse-wonder-1.0-max - Muse Wonder Max',
+    'glm-5p3-low - GLM 5.3 Low', 'glm-5p3-high - GLM 5.3 High', 'glm-5p3-max - GLM 5.3 Max',
+    'glm-5p3-flash-high - GLM 5.3 Flash High', 'composer-2.5-fast - Composer 2.5 Fast',
+    'aws-bedrock-ergo-1-0-medium - Amazon Ergo 300K Medium',
+    'gpt-6.3-astra-high-fast - GPT-6.3 Astra High Fast', 'grok-4.5 - Grok 4.5'].join('\n')
+  spawn.mockReturnValueOnce({ done: Promise.resolve({ exitCode: 0 }),
+    collected: { stdout: { readFrom: () => ({ text }) } } } as unknown as SubprocessHandle)
+  const names = async () => (await adapter.listModels(grok)).map(item => item.name)
+  const picks = [
+    'Auto', 'Grok 4.7', 'Claude Opus 5.6', 'GPT-6.3 Astra', 'Gemini Neon', 'DeepSeek V4.1 Flash 1017',
+    'Kimi K3', 'Muse Wonder', 'GLM 5.3', 'Composer 2.5', 'Amazon Ergo 300K',
+  ]
+  expect(await names()).toEqual(picks)
+  for (const item of await adapter.listModels(grok)) {
+    expect((await adapter.resolveModel(grok, item.id)).context?.contextWindow).toBe(128_000)
+  }
+  const efforts = async (model: string) => (await adapter.resolveModel(grok, model)).reasoning?.efforts.map(item => item.id)
+  expect(await efforts('kimi-k3-high')).toEqual(['low', 'high', 'max'])
+  expect(await efforts('deepseek-v41-flash-1017-high')).toEqual(['none', 'high'])
+  expect(await efforts('muse-wonder-1.0-high')).toEqual(['minimal', 'high', 'xhigh', 'max'])
+  expect(await efforts('glm-5p3-high')).toEqual(['low', 'high', 'max'])
+  expect(await efforts('composer-2.5')).toBeUndefined()
+  expect(await efforts('aws-bedrock-ergo-1-0-medium')).toEqual(['medium'])
+  settings.grokModels = 'composer-2.5,auto,composer-2.5-fast,composer-2.5-fast'
+  expect(await names()).toEqual([...picks, 'Composer 2.5 Fast'])
+  expect(spawn).toHaveBeenCalledOnce()
+})
+
+it('reconstructs Grok Build follow-ups from the DSH history, even with a stale native CLI id', async () => {
+  const { adapter, writes, spawn } = await fixture()
+  const prior = createAssistantMessage({ source: { provider: grok, model: 'auto', replayState: { response: { nativeId: 'old' } } },
+    content: [{ type: 'text', text: 'old reply' }] })
+  const result = await collect(adapter.stream({ ...base, provider: grok, model: 'auto', messages: [user('question'), prior, user('next')],
+    tools: ['edit', 'bash', 'web_search'].map(name => ({ name, description: name, parameters: {} })) }))
+  expect(result.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } })
+  expect(spawn.mock.calls[0]![0].argv).not.toContain('--resume')
+  const text = writes.join('')
+  expect(text).toContain('user: question\n\nassistant: old reply\n\nuser: next')
+  expect(text).toContain('MAIKO_TOOL_')
+  expect(text).toContain('"edit"')
+  expect(text).not.toContain('"bash"')
+})
+
+it('allows Auto on discovery failure without replacing an explicit model, even after a settings refresh', async () => {
+  const { adapter, spawn } = await fixture()
+  spawn.mockImplementationOnce(() => { throw new Error('offline') })
+  expect(await adapter.listModels(grok)).toMatchObject([{ id: 'auto' }])
+  expect((await adapter.resolveModel(grok, 'auto')).reasoning).toBeUndefined()
+  expect(spawn).toHaveBeenCalledOnce()
+  await expect(collect(adapter.stream({ ...base, provider: grok, model: '--force' }))).rejects.toThrow('Invalid')
+})
+
+it.each([
+  [{ type: 'error', message: 'private' }, '请求失败'],
+  [{ ...success, is_error: true }, '请求失败'],
+  [{ ...success, session_id: '../unsafe' }, '会话标识'],
+  [{ ...success, subtype: 'cancelled' }, '未完成'],
+])('rejects an incomplete or unsafe Grok Build response and releases its process %#', async (event, reason) => {
+  const { adapter, terminate } = await fixture([event])
+  await expect(collect(adapter.stream({ ...base, provider: grok, model: 'auto' }))).rejects.toThrow(reason)
+  expect(terminate).toHaveBeenCalledOnce()
+})
+
+it('keeps the last valid Grok catalog through an empty list and a nonzero CLI exit', async () => {
+  const { spawn, adapter } = await fixture()
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  onTestFinished(() => { clock.mockRestore() })
+  for (const [offset, code, text] of [[0, 0, grokList], [301000, 0, 'offline'], [321000, 1, '']] as const) {
+    clock.mockReturnValue(now + offset)
+    spawn.mockReturnValueOnce({ done: Promise.resolve({ exitCode: code }),
+      collected: { stdout: { readFrom: () => ({ text }) } } } as unknown as SubprocessHandle)
+    expect((await adapter.listModels(grok)).map(m => m.id)).toContain('grok-4.7-high')
+  }
+  expect(spawn).toHaveBeenCalledTimes(3)
+})
+
+it('sends a tagged Grok edit through DSH tools with native search scoped to the preset, never a native CLI write', async () => {
+  const { adapter, spawn } = await fixture()
+  spawn.mockImplementationOnce((spec) => {
+    expect(spec.argv).toContain('reflect_tool_call,web_search_tool_call')
+    const stdin = new PassThrough()
+    const stdout = new PassThrough()
+    stdin.on('data', (buf: Buffer) => {
+      const tag = /MAIKO_TOOL_[\w-]+ /.exec(buf.toString())?.[0]
+      stdout.end(JSON.stringify({ type: 'result', subtype: 'success', session_id: 'fresh',
+        result: String(tag) + JSON.stringify({ name: 'write', arguments: { path: 'test.md', content: 'KIWI' } }) }) + '\n')
+    })
+    const done = Promise.reject(new Error('already exited'))
+    return { stdin, stdout, terminate: vi.fn(), done } as unknown as SubprocessHandle
+  })
+  const tools = ['write', 'web_search'].map(name => ({ name, description: name, parameters: {} }))
+  const events = await collect(adapter.stream({ ...base, provider: grok, model: 'auto', tools }))
+  expect(events).toContainEqual({ type: 'finish', reason: { kind: 'tool-calls' } })
+  expect(events.find(e => e.type === 'block-end')).toMatchObject({ block: { type: 'tool-call', name: 'write',
+    arguments: '{"path":"test.md","content":"KIWI"}' } })
+  expect(events.some(e => e.type === 'text-delta')).toBe(false)
 })

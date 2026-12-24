@@ -180,7 +180,7 @@ export interface SessionTitleLlmResponse {
   readonly model: SessionTitleModelIdentity
 }
 
-const workbenchProviders = new Set(['maiko-claude', 'maiko-codex', 'deepseek-account', 'deepseek-official'])
+const workbenchProviders = new Set(['maiko-claude', 'maiko-codex', 'maiko-grok', 'deepseek-account', 'deepseek-official'])
 
 /** Workbench titles follow the session. Other callers may supply an explicit pair. */
 function resolveRoute(

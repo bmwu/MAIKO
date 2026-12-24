@@ -110,6 +110,11 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
           />
         </div>
         <div
+          data-plugin=""
+          data-slot="sidebar.rail.status"
+          style="display: contents;"
+        />
+        <div
           class="settingsArea"
         >
           <div
@@ -259,6 +264,11 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
             style="display: contents;"
           />
         </div>
+        <div
+          data-plugin=""
+          data-slot="sidebar.rail.status"
+          style="display: contents;"
+        />
         <div
           class="settingsArea"
         >
@@ -434,6 +444,11 @@ exports[`sidebar shell snapshots > renders only the collapsed icon rail after th
           />
         </div>
         <div
+          data-plugin=""
+          data-slot="sidebar.rail.status"
+          style="display: contents;"
+        />
+        <div
           class="settingsArea"
         >
           <div
@@ -602,6 +617,11 @@ exports[`sidebar shell snapshots > renders the expanded icon rail and Workbench 
             style="display: contents;"
           />
         </div>
+        <div
+          data-plugin=""
+          data-slot="sidebar.rail.status"
+          style="display: contents;"
+        />
         <div
           class="settingsArea"
         >
@@ -776,6 +796,11 @@ exports[`sidebar shell snapshots > renders the expanded icon rail and Workbench 
             style="display: contents;"
           />
         </div>
+        <div
+          data-plugin=""
+          data-slot="sidebar.rail.status"
+          style="display: contents;"
+        />
         <div
           class="settingsArea"
         >

@@ -282,7 +282,7 @@ export class ModelsSettingsStore {
       this.failLoad(mirrored.error)
       return
     }
-    const providers = joinProviderDirectory(registered.value.filter(row => row.id !== 'maiko-claude' && row.id !== 'maiko-codex'), declared.value)
+    const providers = joinProviderDirectory(registered.value.filter(row => row.id !== 'maiko-claude' && row.id !== 'maiko-codex' && row.id !== 'maiko-grok'), declared.value)
     const writable = mirrored.view.writable
     const views: readonly SettingsNamespaceView[] = mirrored.view.namespaces
     const namespaces = new Map(views.map(view => [view.ns, view]))

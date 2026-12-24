@@ -1964,7 +1964,7 @@ describe('model-switch pressure', () => {
     expect(session.snapshotEvents().filter(event => event.type === 'compaction/end')).toHaveLength(3)
   })
 
-  it.each(['maiko-claude', 'maiko-codex', 'deepseek-official', 'deepseek-account'])('uses the newly selected %s model for pre-step compression even with a global summary provider', async (provider) => {
+  it.each(['maiko-claude', 'maiko-codex', 'maiko-grok', 'deepseek-official', 'deepseek-account'])('uses the newly selected %s model for pre-step compression even with a global summary provider', async (provider) => {
     const { ctx, adapter } = harness({ summarizationProvider: 'deepseek-official', summarizationModel: 'other' })
     const selected = { provider, model: 'chosen' }
     const cli = new ScriptedAdapter([{ type: 'text', text: 'checkpoint' }])

@@ -443,7 +443,7 @@ export function ModelSelect(
 
   const waiting = currentChoice === undefined && state.status === 'loading'
   const provider = currentChoice?.group.provider
-  const prefix = provider?.id === 'maiko-claude' || provider?.id === 'maiko-codex' ? provider.name + ' · ' : ''
+  const prefix = provider?.id === 'maiko-claude' || provider?.id === 'maiko-codex' || provider?.id === 'maiko-grok' ? provider.name + ' · ' : ''
   const modelLabel = waiting
     ? t('trigger.loading')
     : currentChoice ? prefix + currentChoice.model.name : t('trigger.fallback')
@@ -533,7 +533,7 @@ export function ModelSelect(
           : <IconChevronDownOutlineRegular className={clsx(css.chevron, open && css.chevronOpen)} />}
       </button>
 
-      {readQuota && state.current && (state.current.provider === 'maiko-claude' || state.current.provider === 'maiko-codex') && (
+      {readQuota && state.current && (state.current.provider === 'maiko-claude' || state.current.provider === 'maiko-codex' || state.current.provider === 'maiko-grok') && (
         <ModelQuotaRing key={JSON.stringify([state.current.provider, state.current.model])}
           provider={state.current.provider} model={state.current.model} readQuota={readQuota} t={t} />
       )}

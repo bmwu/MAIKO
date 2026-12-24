@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { claudeSettings, locate } from './cli-chat.ts'
+import { readGrokUsage } from './grok-usage.ts'
 import { codexRateLimits } from './cli-protocol.ts'
 import type { ModelQuotaWindow } from './types.ts'
 
@@ -80,9 +81,18 @@ export class ModelQuotaReader {
         const windows = miniMaxWindows(row(await response.json()))
         return () => windows
       }
+    } else if (provider === 'maiko-grok') {
+      const subprocess = this.ctx.get('subprocess')
+      const executable = await locate(provider)
+      if (!subprocess || !executable) return []
+      key = executable
+      load = async () => {
+        const windows = await readGrokUsage(subprocess, executable, signal)
+        return id => /^(?:auto$|(?:cursor-)?grok-|composer-)/i.test(id) ? windows : [...windows].reverse()
+      }
     } else if (provider === 'maiko-codex') {
       const subprocess = this.ctx.get('subprocess')
-      const executable = await locate(false)
+      const executable = await locate(provider)
       if (!subprocess || !executable) return []
       const home = process.env.CODEX_HOME || join(homedir(), '.codex')
       const modified = await stat(join(home, 'auth.json')).then(file => file.mtimeMs, () => 0)
@@ -105,14 +115,14 @@ export class ModelQuotaReader {
   }
 
   /**
-   * Bound quota lookups to ten seconds and keep provider errors private.
+   * Grok has two ten-second phases plus terminal cleanup. Concurrent readers share both phases.
    * @param provider - Selected workbench route.
    * @param model - Selected model within the account.
    * @returns Usage windows, an empty list for unsupported routes, or null on failure.
    */
   async read(provider: string, model: string): Promise<Windows | null> {
     const controller = new AbortController()
-    const timer = setTimeout(() => { controller.abort() }, 10_000)
+    const timer = setTimeout(() => { controller.abort() }, provider === 'maiko-grok' ? 21_000 : 10_000)
     try {
       return await Promise.race([
         this.query(provider, model, controller.signal).catch(() => null),

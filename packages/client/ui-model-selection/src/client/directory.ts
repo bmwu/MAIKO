@@ -169,7 +169,7 @@ export class ModelDirectory {
       : undefined
     const intended = projected?.next ?? defaultSelection
     const bound = projected?.lastUsed?.provider
-    const tool = (id: string) => id === 'maiko-claude' || id === 'maiko-codex' ? id : 'dsh'
+    const tool = (id: string) => id === 'maiko-claude' || id === 'maiko-codex' || id === 'maiko-grok' ? id : 'dsh'
     const all = catalog.value?.groups ?? []
     const groups = bound ? all.filter(group => tool(group.id) === tool(bound)) : all
     const reasoning = intended === undefined ? undefined : this.catalog.reasoningFor(intended)

@@ -67,7 +67,7 @@ const DEEPSEEK_ROUTE_SEARCH_PROVIDER = 'deepseek-official'
 // Workbench adapters translate the preset's web_search declaration into native CLI permission.
 // They never dispatch a paid search through the registry, even when a stale tool call arrives.
 function nativeSearch(route: string | undefined): boolean {
-  return route === 'maiko-claude' || route === 'maiko-codex'
+  return route === 'maiko-claude' || route === 'maiko-codex' || route === 'maiko-grok'
 }
 
 function outsideDeepSeek(route: string | undefined): boolean {

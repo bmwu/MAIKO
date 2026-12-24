@@ -101,6 +101,10 @@ export interface ModelReasoning {
 
 /** Account-level usage for one rolling window. Reset timestamps are Unix milliseconds. */
 export interface ModelQuotaWindow {
+  /** Named allowance for providers with separate model pools. */
+  readonly label?: string
+  /** UTC reset date when the provider does not publish a precise timestamp. */
+  readonly resetDay?: string
   readonly minutes: number | null
   readonly usedPercent: number
   readonly resetsAt: number | null

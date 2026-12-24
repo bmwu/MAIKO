@@ -7,6 +7,7 @@ import type { ModelSelectInjected } from './slots.ts'
 import css from './ModelSelect.module.css'
 
 type Props = PropsLocale<'model'> & {
+  brand?: { name: string; path: string }
   provider: string
   model: string
   readQuota: NonNullable<ModelSelectInjected['readQuota']>
@@ -22,7 +23,7 @@ function countdown(ms: number): string {
 }
 
 /** Mount one poller for the active route. Switching models unmounts the previous keyed ring. */
-export function ModelQuotaRing({ provider, model, readQuota, t }: Props) {
+export function ModelQuotaRing({ brand, provider, model, readQuota, t }: Props) {
   const [now, setNow] = useState(Date.now)
   const [windows, setWindows] = useState<ModelQuotaWindow[] | null>()
   useEffect(() => {
@@ -30,7 +31,9 @@ export function ModelQuotaRing({ provider, model, readQuota, t }: Props) {
     let timer: ReturnType<typeof setTimeout>
     let deadline: ReturnType<typeof setTimeout>
     const poll = async () => {
-      const timeout = new Promise<null>((resolve) => { deadline = setTimeout(() => { resolve(null) }, 10_000) })
+      // Allow the Grok CLI to start before its /usage request, plus cleanup and RPC delivery.
+      const timeoutMs = provider === 'maiko-grok' ? 22_000 : 10_000
+      const timeout = new Promise<null>((resolve) => { deadline = setTimeout(() => { resolve(null) }, timeoutMs) })
       const result = await Promise.race([readQuota(provider, model).catch(() => null), timeout])
       clearTimeout(deadline)
       if (disposed) return
@@ -50,29 +53,34 @@ export function ModelQuotaRing({ provider, model, readQuota, t }: Props) {
   if (windows?.length === 0) return null
   const used = windows?.[0]?.usedPercent
   const rows = windows?.map((item) => {
-    const name = item.minutes === 300 ? t('quota.fiveHours') : item.minutes === 10080 ? t('quota.weekly')
-      : item.minutes === null ? '' : String(item.minutes) + ' min'
+    const name = item.label ?? (item.minutes === 300 ? t('quota.fiveHours') : item.minutes === 10080 ? t('quota.weekly')
+      : item.minutes === null ? '' : String(item.minutes) + ' min')
     const amount = t('quota.remaining', { value: 100 - Math.round(item.usedPercent) })
-    return { text: [name, amount].filter(Boolean).join(' · '), time: item.resetsAt === null ? '' : countdown(item.resetsAt - now) }
+    return { text: [name, amount].filter(Boolean).join(' · '), time: item.resetsAt === null ? item.resetDay ?? '' : countdown(item.resetsAt - now) }
   })
   const detail = rows?.map(({ text, time }) => time ? text + ' · ' + t('quota.reset', { time }) : text).join('\n')
     ?? (windows === undefined ? t('quota.loading') : t('quota.unavailable'))
-  const label = t('quota.title') + '\n' + detail
+  const label = (brand?.name ?? t('quota.title')) + '\n' + detail
+  const size = brand ? 26 : 16
   return (
-    <Tooltip label={label} side="top" align="end" portal openOnClick labelContent={<>
+    <Tooltip label={label} side={brand ? 'right' : 'top'} align={brand ? 'center' : 'end'} portal openOnClick labelContent={<>
+      {brand && <strong className={css.quotaRow}>{brand.name}</strong>}
       {rows?.map(({ text, time }, index) => (
         <span className={css.quotaRow} key={index}>
           {text}{time && <> · <IconClockOutlineRegular aria-hidden="true" />{time}</>}
         </span>
       )) ?? detail}
     </>}>
-      <button type="button" className={css.quota} aria-label={label} data-model-quota=""
+      <button type="button" className={css.quota} aria-label={label} data-model-quota={brand ? undefined : ''}
+        data-quota-provider={brand ? provider : undefined}
         data-level={used === undefined ? 'idle' : used >= 90 ? 'high' : used >= 70 ? 'medium' : 'low'}>
-        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none">
+        <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="none">
           <circle cx="12" cy="12" r="10.5" strokeWidth="1.8" className={css.quotaTrack} />
           {used !== undefined && used < 100 && <circle cx="12" cy="12" r="10.5" strokeWidth="1.8" stroke="currentColor"
             pathLength="100" strokeDasharray={String(100 - used) + ' 100'} strokeLinecap="butt" transform="rotate(-90 12 12)" />}
-          <path d="M12 7.5 16.5 12 12 16.5 7.5 12Z" className={css.quotaMark} />
+          {brand
+            ? <path d={brand.path} transform="translate(5 5) scale(.58333)" fillRule={provider === 'maiko-claude' ? 'nonzero' : 'evenodd'} className={css.quotaLogo} />
+            : <path d="M12 7.5 16.5 12 12 16.5 7.5 12Z" className={css.quotaMark} />}
         </svg>
       </button>
     </Tooltip>

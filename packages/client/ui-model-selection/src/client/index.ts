@@ -26,6 +26,7 @@ import { modelSelectable, type ModelDirectoryState } from './directory.ts'
 import { ModelDirectoryResolver } from './service.ts'
 import type { ModelSelectInjected } from './slots.ts'
 import { ModelSelect } from './ModelSelect.tsx'
+import { WorkspaceQuota, type WorkspaceQuotaInjected } from './WorkspaceQuota.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type ModelKey } from './locales.ts'
 import { orderModelProviders } from './provider-order.ts'
 
@@ -176,6 +177,11 @@ export function apply(ctx: ClientContext): void {
   ctx.inject(['slots', 'modelDirectories'], (scope: ClientContext) => {
     const models = scope.modelDirectories
     const sessions = scope.sessions
+    scope.slots.inject('sidebar.rail.status', () => scope.slots.register({
+      name: 'sidebar.rail.status',
+      locale: NS,
+      inject: (): WorkspaceQuotaInjected => ({ hooks: { catalog: models.catalogStore }, readQuota }),
+    }, WorkspaceQuota))
     scope.slots.inject('conversation.input.model', () => scope.slots.register({
       name: 'conversation.input.model',
       locale: NS,

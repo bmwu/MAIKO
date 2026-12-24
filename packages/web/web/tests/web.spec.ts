@@ -218,7 +218,7 @@ describe('WebRuntime execution resolution', () => {
       await expect((await mountDeepSeek()).search({ query: 'q' })).resolves.toMatchObject({ content: 'api' })
     })
 
-    it.each(['maiko-claude', 'maiko-codex'])('isolates %s from pinned paid search and fetch even without DeepSeek credentials', async (llmProvider) => {
+    it.each(['maiko-claude', 'maiko-codex', 'maiko-grok'])('isolates %s from pinned paid search and fetch even without DeepSeek credentials', async (llmProvider) => {
       const { web } = await mountWeb({ searchProvider: 'deepseek-search-api', fetchProvider: 'deepseek-fetch-api' })
       const paid = (): never => { throw new Error('unexpected paid provider access') }
       web.registerSearchProvider({ id: 'deepseek-search-api', available: paid, ready: paid, search: paid })

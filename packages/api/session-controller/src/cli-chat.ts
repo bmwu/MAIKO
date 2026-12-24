@@ -11,12 +11,18 @@ import { LlmAdapter, type GenerateOptions, type ImageBlock, type LlmModelInfo, t
 import type {} from '@deepseek-ai/dsh-subprocess'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { ClaudeChats } from './claude-chat.ts'
+import { GrokModels, grokTurn } from './grok-build.ts'
 import { codexTurn } from './cli-protocol.ts'
 
-const providers = { 'maiko-claude': 'Claude Code', 'maiko-codex': 'Codex' } as const
+const providers = { 'maiko-claude': 'Claude Code', 'maiko-codex': 'Codex', 'maiko-grok': 'Grok Build' } as const
+// Keep one model per family in both pickers. Extra CLI IDs remain opt-in.
+const grokPicks = [
+  'grok-4.7', 'claude-opus-5-6', 'gpt-6.3-astra', 'gemini-4-neon', 'deepseek-v41-flash-1017',
+  'kimi-k3', 'muse-wonder-1.0', 'glm-5p3', 'composer-2.5', 'aws-bedrock-ergo-1-0',
+]
 const sharedTools = new Set(['read', 'write', 'edit', 'str_replace_editor', 'grep', 'glob', 'web_fetch'])
 // web_search is a preset permission for native CLI search, never a DSH callback.
-// Anonymous HTTP retrieval is available to both CLIs through the regular tool pipeline.
+// Anonymous HTTP retrieval is available to the CLIs through the regular tool pipeline.
 const claudeTools = new Set(['bash', 'pwsh', 'job_output', 'job_list', 'job_kill'])
 const modalities = (provider: string) => provider === 'maiko-claude' ? ['text', 'image'] as const : ['text'] as const
 // The native plugin decides workspace availability. Never expose its ingestion or diagnostic tools here.
@@ -44,11 +50,11 @@ export function claudeSettings(): Promise<Record<string, unknown>> {
 
 /**
  * Find a runnable CLI on PATH or in a supported installation directory.
- * @param claude - Select Claude Code when true and Codex otherwise.
+ * @param provider - Local workbench provider ID.
  * @returns The absolute executable path, or undefined when unavailable.
  */
-export async function locate(claude: boolean): Promise<string | undefined> {
-  const name = claude ? 'claude' : 'codex'
+export async function locate(provider: string): Promise<string | undefined> {
+  const name = provider === 'maiko-grok' ? 'cursor-agent' : provider === 'maiko-claude' ? 'claude' : 'codex'
   const home = homedir()
   const directories = [
     ...(process.env.PATH ?? '').split(delimiter), join(home, '.local/bin'), join(home, '.npm-global/bin'),
@@ -88,7 +94,7 @@ async function codexCatalog() {
 
 async function models(provider: string, extra: string, codex: () => Promise<Map<string, string[]>>): Promise<LlmModelInfo[]> {
   const claude = provider === 'maiko-claude'
-  if (!await locate(claude)) return []
+  if (!await locate(provider)) return []
   const names = new Map<string, string>([['default', 'Auto']])
   const add = (id: unknown) => {
     if (typeof id === 'string' && validModel.test(id) && !names.has(id)) names.set(id, id)
@@ -127,7 +133,7 @@ function requestInput(options: GenerateOptions<string>, cwd: string, tag: string
   // Codex may keep the original developer instructions when resuming a thread.
   const instructionHash = provider === 'maiko-codex' && instructions
     ? createHash('sha256').update(instructions).digest('hex') : undefined
-  const resume = (provider !== 'maiko-claude' || state.protocol === 'sdk') && sessionId && !options.purpose && state.sessionId === sessionId && state.cwd === cwd
+  const resume = provider !== 'maiko-grok' && (provider !== 'maiko-claude' || state.protocol === 'sdk') && sessionId && !options.purpose && state.sessionId === sessionId && state.cwd === cwd
     && state.instructionHash === instructionHash
     && typeof state.nativeId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(state.nativeId) ? state.nativeId : undefined
   const claude = provider === 'maiko-claude'
@@ -168,10 +174,12 @@ class WorkbenchAdapter extends LlmAdapter {
   private codexLevels?: Promise<Map<string, string[]>>
 
   private readonly claude: ClaudeChats
+  private readonly grok: GrokModels
 
   constructor(private readonly ctx: Context) {
     super()
     this.claude = new ClaudeChats(ctx)
+    this.grok = new GrokModels(ctx.subprocess)
   }
 
   override providerInfo(provider: string) {
@@ -180,9 +188,9 @@ class WorkbenchAdapter extends LlmAdapter {
 
   private settings(provider: string) {
     const settings = record(this.ctx.get('settings')?.describe({ redactSecrets: true }).find(item => String(item.ns) === 'ui-settings-models')?.value)
-    const claude = provider === 'maiko-claude'
-    const extra = settings[claude ? 'claudeModels' : 'codexModels']
-    return { enabled: settings[claude ? 'claudeEnabled' : 'codexEnabled'] !== false, extra: typeof extra === 'string' ? extra : '' }
+    const key = provider === 'maiko-grok' ? 'grok' : provider === 'maiko-claude' ? 'claude' : 'codex'
+    const extra = settings[key + 'Models']
+    return { enabled: settings[key + 'Enabled'] !== false, extra: typeof extra === 'string' ? extra : '' }
   }
 
   override imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef) {
@@ -194,24 +202,46 @@ class WorkbenchAdapter extends LlmAdapter {
 
   override async listModels(provider: string): Promise<LlmModelInfo[]> {
     const settings = this.settings(provider)
+    if (provider === 'maiko-grok' && settings.enabled) {
+      const executable = await locate(provider)
+      if (!executable) return []
+      const names = new Map([['auto', 'Auto']])
+      const catalog = await this.grok.read(executable)
+      const entries = Array.from(catalog)
+      for (const family of grokPicks) {
+        const match = entries.find(([, choice]) => choice.family === family)
+        if (match) names.set(match[0], match[1].name)
+      }
+      for (const id of settings.extra.split(/[,，\s]+/)) {
+        if (validModel.test(id) && !names.has(id)) names.set(id, catalog.get(id)?.name ?? id)
+      }
+      return Array.from(names, ([id, name]) => ({ id, name, provider, inputModalities: modalities(provider) }))
+    }
     return settings.enabled ? models(provider, settings.extra, () => this.codexLevels = codexCatalog()) : []
   }
 
   override async resolveModel(provider: string, model: string) {
     if (!validModel.test(model)) throw new Error('Invalid CLI model ID')
-    const levels = provider === 'maiko-claude' ? claudeEfforts : (await (this.codexLevels ??= codexCatalog())).get(model)
+    const executable = provider === 'maiko-grok' && this.settings(provider).enabled ? await locate(provider) : undefined
+    const choice = executable ? (await this.grok.read(executable)).get(model) : undefined
+    const levels = provider === 'maiko-grok' ? [...(choice?.variants.keys() ?? [])]
+      : provider === 'maiko-claude' ? claudeEfforts : (await (this.codexLevels ??= codexCatalog())).get(model)
     const efforts = levels?.map(id => ({
       id: brandString<ReasoningEffortId>(id), name: id === 'xhigh' ? 'XHigh' : id.charAt(0).toUpperCase() + id.slice(1),
     }))
-    return { provider, id: model, name: model, inputModalities: modalities(provider),
-      ...efforts?.length ? { reasoning: { efforts } } : {} }
+    const defaultEffort = efforts?.find(item => choice?.variants.get(item.id) === model)?.id
+    return { provider, id: model, name: choice?.name ?? model, inputModalities: modalities(provider),
+      // cursor-agent models omits exact capacities. Set a local replay budget
+      // so DSH can check history pressure before switching within Grok Build.
+      ...provider === 'maiko-grok' ? { context: { contextWindow: 128_000 } } : {},
+      ...efforts?.length ? { reasoning: { efforts, ...defaultEffort ? { defaultEffort } : {} } } : {} }
   }
 
   override async *stream(options: GenerateOptions<string>): AsyncGenerator<StreamChunk> {
     const { provider, sessionId, model } = options
     if (!this.settings(provider).enabled) throw new Error('AI 工具已停用，请在模型设置中重新启用。')
     const claude = provider === 'maiko-claude'
-    const executable = await locate(claude)
+    const executable = await locate(provider)
     if (!executable) throw new Error('本机未找到 ' + this.providerInfo(provider).name)
     const session = sessionId && this.ctx.sessions.get(sessionId)
     const cwd = session ? this.ctx.get('workingDirectory')?.get(session) ?? session.header.cwd : undefined
@@ -228,10 +258,21 @@ class WorkbenchAdapter extends LlmAdapter {
       return
     }
     const signal = options.signal ?? new AbortController().signal
+    const grok = provider === 'maiko-grok'
+    let selected = model
+    if (grok) {
+      if (!validModel.test(model)) throw new Error('Invalid CLI model ID')
+      if (options.reasoningEffort) {
+        const variant = (await this.grok.read(executable)).get(model)?.variants.get(options.reasoningEffort)
+        if (!variant) throw new Error('Grok Build 无法确认所选推理等级，请刷新模型列表。')
+        selected = variant
+      }
+    }
     let text = ''
     let visible = false
-    for await (const event of codexTurn({
-      spawn: spec => this.ctx.subprocess.spawn(spec), executable, cwd: directory, model, signal,
+    const turn = grok ? grokTurn : codexTurn
+    for await (const event of turn({
+      spawn: spec => this.ctx.subprocess.spawn(spec), executable, cwd: directory, model: selected, signal,
       effort: options.reasoningEffort, ephemeral: !!options.purpose, nativeSearch: input.nativeSearch, prompt: input.prompt,
       instructions: input.instructions, ...input.resume ? { resume: input.resume } : {},
     })) {
@@ -263,7 +304,7 @@ class WorkbenchAdapter extends LlmAdapter {
       }
       if (event.usage) yield { type: 'usage', usage: event.usage }
       yield { type: 'finish', reason: { kind: tool ? 'tool-calls' : 'stop' },
-        ...sessionId && !options.purpose ? { replayState: { response: {
+        ...!grok && sessionId && !options.purpose ? { replayState: { response: {
           nativeId: event.nativeId, sessionId, cwd: directory,
           ...input.instructionHash ? { instructionHash: input.instructionHash } : {},
         } } } : {} }
@@ -272,7 +313,7 @@ class WorkbenchAdapter extends LlmAdapter {
 }
 
 /**
- * Attach the two native workbench routes to the current Host generation.
+ * Attach the native workbench routes to the current Host generation.
  * @param ctx - Session owner with an active managed subprocess service.
  */
 export function installWorkbenchCli(ctx: Context): void {

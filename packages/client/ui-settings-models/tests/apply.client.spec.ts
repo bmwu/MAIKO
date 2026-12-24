@@ -104,8 +104,9 @@ describe('ui-settings-models apply', () => {
       const read = (): boolean | undefined => value.getSnapshot()
       const ref = { get: read, getSnapshot: read, subscribe: (fn: () => void) => value.subscribe(fn) }
       await ctx.plugin({ inject: [...inject], apply }, {
-        credentialOnboarding: ref, claudeEnabled: ref, codexEnabled: ref,
+        credentialOnboarding: ref, claudeEnabled: ref, codexEnabled: ref, grokEnabled: ref,
         claudeModels: { get: () => '', getSnapshot: () => '', subscribe: () => () => {} },
+        grokModels: { get: () => '', getSnapshot: () => '', subscribe: () => () => {} },
         codexModels: { get: () => '', getSnapshot: () => '', subscribe: () => () => {} },
       }).await()
       const source = automaticSource(slots)

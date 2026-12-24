@@ -17,6 +17,7 @@ interface Props {
 const local = [
   { id: 'maiko-claude', name: 'Claude Code', key: 'claude' },
   { id: 'maiko-codex', name: 'Codex', key: 'codex' },
+  { id: 'maiko-grok', name: 'Grok Build', key: 'grok' },
 ]
 const toolOf = (id: string) => local.find(tool => tool.id === id)?.id ?? 'dsh'
 const selectInput = [styles['input'], styles['selectInput']].join(' ')

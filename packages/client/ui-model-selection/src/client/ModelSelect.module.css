@@ -418,3 +418,24 @@
 
 .quotaRow { display: flex; align-items: center; white-space: pre; font-variant-numeric: tabular-nums; }
 .quotaRow svg { width: 12px; height: 12px; margin-inline-end: 3px; }
+
+.workspaceQuota {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 4px;
+  margin-block-end: 6px;
+}
+
+.workspaceQuota:not(:has(button)) { display: none; }
+
+.workspaceQuota .quota {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--dsw-radius-md);
+}
+
+.workspaceQuota .quota:is(:hover, :focus-visible) { background: var(--dsw-alias-interactive-bg-hover); }
+.quotaLogo { fill: var(--dsw-alias-label-primary); }

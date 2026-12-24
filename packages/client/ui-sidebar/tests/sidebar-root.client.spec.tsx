@@ -79,6 +79,7 @@ function mountShell({
   let current = { collapsed, width, drawer, animating: false }
   const root = () => (
     <SidebarRoot
+      SessionProvider={({ children }) => children}
       railOnly={railOnly} drawer={current.drawer} animating={current.animating}
       collapsed={current.collapsed} width={current.width}
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
@@ -99,6 +100,7 @@ function mountShell({
         if (key === 'sidebar.brand.name') return brandName
         if (key === 'sidebar.toggle.badge') return null
         if (key === 'sidebar.panellist') return <span aria-hidden="true">P</span>
+        if (key === 'sidebar.rail.status') return <div data-testid="rail-status" />
         if (key === 'sidebar.settings') {
           settingsOwner = owner
           return <div data-testid="settings-seat" data-wide={owner.wide} />
@@ -187,6 +189,7 @@ describe('SidebarRoot shell', () => {
     const notes = 'notes' as SidebarPanelMetadata['id']
     const panel = mountShell({ activePanelId: notes, panels: [{ id: notes, order: 1, label: 'Notes' }] })
     expect(screen.queryByTestId('region')).toBeNull()
+    expect(screen.getByTestId('rail-status')).toBeTruthy()
     const context = screen.getByTestId('panel-context')
     expect(context.getAttribute('data-panel')).toBe(notes)
     expect(context.getAttribute('data-wide')).toBe('true')
@@ -198,6 +201,15 @@ describe('SidebarRoot shell', () => {
     expect(screen.getByTestId('panel-context').getAttribute('data-wide')).toBe('false')
     collapsed.panelContextOwner().expandSidebar()
     expect(collapsed.toggleSidebar).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the quota indicators above the account when the project pane collapses', () => {
+    const shell = mountShell()
+    const footer = screen.getByTestId('rail-status')
+    expect(document.querySelector('[data-sidebar-scrollport]')!.contains(footer)).toBe(false)
+    expect(footer.nextElementSibling?.contains(screen.getByTestId('settings-seat'))).toBe(true)
+    shell.rerender({ collapsed: true })
+    expect(screen.getByTestId('rail-status')).toBe(footer)
   })
 
   it('keeps global navigation outside the project and session viewport', () => {
@@ -294,6 +306,7 @@ describe('SidebarRoot shell', () => {
     const startSession = vi.fn()
     const useRemoteAccess = vi.fn((action: string) => action !== 'session/create')
     render(<SidebarRoot
+      SessionProvider={({ children }) => children}
       collapsed={false} width={300} drawer={false} animating={false}
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
       usePanelInfo={usePanelInfo} selectPanel={() => {}} usePanels={selector => selector([])} useEntryPins={selector => selector([])}
@@ -323,6 +336,7 @@ describe('SidebarRoot shell', () => {
 
   it('renders the generic rail mark when no package fills the brand slot', () => {
     const { container } = render(<SidebarRoot
+      SessionProvider={({ children }) => children}
       drawer={false} animating={false}
       collapsed={false} width={300}
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}
@@ -396,6 +410,7 @@ describe('SidebarRoot shell', () => {
   it('shows only the badge bubble while the rail badge is hovered inside the toggle', () => {
     vi.useFakeTimers()
     render(<SidebarRoot
+      SessionProvider={({ children }) => children}
       drawer={false} animating={false}
       collapsed width={56}
       useSessions={neverHook} useSessionStatus={useSessionStatus} useSessionRetainInfo={neverHook}

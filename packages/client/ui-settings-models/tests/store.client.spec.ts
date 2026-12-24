@@ -166,7 +166,7 @@ function api(overrides: {
 
 describe('ModelsSettingsStore', () => {
   it('keeps CLI tools out of the API-key provider list and loads defaults without a DeepSeek login', async () => {
-    const providers = ['maiko-claude', 'maiko-codex'].map(provider => ({
+    const providers = ['maiko-claude', 'maiko-codex', 'maiko-grok'].map(provider => ({
       provider, displayName: provider, active: true, settingsNs: '', settingsPath: [],
     }))
     const { ctx, mirror, seenRefs } = api({

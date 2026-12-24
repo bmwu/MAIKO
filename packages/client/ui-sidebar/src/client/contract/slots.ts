@@ -89,6 +89,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       hookContext: SidebarSectionHookContext
       inject: SidebarSectionInjected
     }
+    /** Persistent status indicators just above the account button in the navigation rail. */
+    'sidebar.rail.status': { kind: 'single'; scope: 'session-maybe' }
     /**
      * The settings seat at the sidebar foot. Declared by this package's
      * 'sidebar' entry; ui-settings registers its trigger row + modal panel.
@@ -288,6 +290,7 @@ export type SidebarRootComponentProps =
     | 'sidebar.panellist.actions'
     | 'sidebar.panel.context'
     | 'sidebar.workspaces'
+    | 'sidebar.rail.status'
     | 'sidebar.settings'
     | 'sidebar.footer.action'
     | 'sidebar.session.action'

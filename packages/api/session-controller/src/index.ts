@@ -84,7 +84,7 @@ declare module '@deepseek-ai/cordis' {
 
 /** Session Controller deployment policy. */
 export interface Config {
-  /** Mount local Claude Code and Codex routes for the Web and desktop workbench. */
+  /** Mount local Claude Code, Codex and Grok Build routes for the Web and desktop workbench. */
   readonly workbenchCli?: boolean
   /** Override platform desktop-opener detection. */
   readonly nativeOpen?: boolean

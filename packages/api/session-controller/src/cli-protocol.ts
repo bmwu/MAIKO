@@ -1,12 +1,12 @@
-/** Codex app-server transport. One subprocess per model step. */
+/** Managed CLI transports and Codex app-server. One subprocess per model step. */
 import { createInterface } from 'node:readline'
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import type { TokenUsage } from '@deepseek-ai/dsh-llm'
 
 const initialize = { id: 1, method: 'initialize', params: { clientInfo: { name: 'maiko', title: 'MAIKO', version: '1.0.0' } } }
 type RecordValue = Record<string, unknown>
-type Output = { text: string } | { nativeId: string; usage?: TokenUsage }
-type Run = {
+export type Output = { text: string } | { nativeId: string; usage?: TokenUsage }
+export type Run = {
   spawn: (spec: SubprocessSpawnSpec) => SubprocessHandle
   executable: string
   cwd: string
@@ -20,11 +20,11 @@ type Run = {
   signal: AbortSignal
 }
 
-function record(value: unknown): RecordValue {
+export function record(value: unknown): RecordValue {
   return typeof value === 'object' && value !== null ? value as RecordValue : {}
 }
 
-function count(value: unknown): number {
+export function count(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0
 }
 
@@ -41,13 +41,13 @@ function tokenCounts(value: unknown): TokenUsage {
 
 type Connection = Pick<Run, 'spawn' | 'executable' | 'cwd' | 'signal'>
 
-function start(run: Connection, args: string[]): SubprocessHandle {
+export function start(run: Connection, args: string[]): SubprocessHandle {
   run.signal.throwIfAborted()
   const child = run.spawn({
     argv: [run.executable, ...args], cwd: run.cwd, signal: run.signal, graceMs: 2000,
     stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' },
-    // Keep the Host's provider credentials out of the Codex process.
-    env: { CLAUDECODE: undefined, ANTHROPIC_API_KEY: undefined, ANTHROPIC_AUTH_TOKEN: undefined,
+    // Keep the Host's provider credentials out of CLI processes.
+    env: { CURSOR_API_KEY: undefined, CLAUDECODE: undefined, ANTHROPIC_API_KEY: undefined, ANTHROPIC_AUTH_TOKEN: undefined,
       ANTHROPIC_BASE_URL: undefined, ANTHROPIC_MODEL: undefined },
   })
   // A launch failure may arrive before the first read or after a cancelled write.
@@ -57,7 +57,7 @@ function start(run: Connection, args: string[]): SubprocessHandle {
   return child
 }
 
-async function* messages(child: SubprocessHandle, signal: AbortSignal): AsyncGenerator<RecordValue> {
+export async function* messages(child: SubprocessHandle, signal: AbortSignal): AsyncGenerator<RecordValue> {
   if (!child.stdout || !child.stdin) throw new Error('CLI communication unavailable')
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
   try {

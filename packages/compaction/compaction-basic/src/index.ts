@@ -48,7 +48,7 @@ export type {
   ResolvedTargetPolicy,
 } from './types.ts'
 
-const workbenchProviders = new Set(['maiko-claude', 'maiko-codex', 'deepseek-account', 'deepseek-official'])
+const workbenchProviders = new Set(['maiko-claude', 'maiko-codex', 'maiko-grok', 'deepseek-account', 'deepseek-official'])
 
 /** Detach a route that names both provider and model; any other value is no route. */
 function completeRoute(route: { provider?: string; model?: string } | undefined): SummaryRoute | undefined {

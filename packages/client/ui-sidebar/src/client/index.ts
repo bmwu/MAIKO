@@ -104,6 +104,7 @@ export function apply(ctx: ClientContext): void {
         'sidebar.panellist.actions': { kind: 'list', scope: 'root' },
         'sidebar.panel.context': { kind: 'keyed', scope: 'root', inject: SIDEBAR_SECTION_INJECT },
         'sidebar.workspaces': { kind: 'single', scope: 'root', inject: SIDEBAR_SECTION_INJECT },
+        'sidebar.rail.status': { kind: 'single', scope: 'session-maybe' },
         'sidebar.settings': { kind: 'single', scope: 'root' },
         'sidebar.footer.action': { kind: 'list', scope: 'root' },
         'sidebar.session.action': { kind: 'hoc', scope: 'root' },
