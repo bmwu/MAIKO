@@ -78,6 +78,7 @@ async function scan(git: DocumentGit, dir: string, rules: Rules) {
     if (rel && (!(await stat(folder))?.isDirectory() || await stat(join(folder, '.git')))) return
     if (await realpath(folder) !== folder) throw new Error('unsafe')
     for (const item of await readdir(folder, { withFileTypes: true })) {
+      git.signal.throwIfAborted()
       const path = rel ? rel + '/' + item.name : item.name
       if (!safePath(path)) continue
       const selected = includes(rules, path)
@@ -164,6 +165,7 @@ async function download(git: DocumentGit, names: string[], files: Tree, rows: Re
       const expected = rows[path]?.stamp ?? ''
       if (!oid) {
         if (expected !== await stamp(target, path)) throw new Error('changed')
+        git.signal.throwIfAborted()
         await rm(target)
         continue
       }
@@ -187,6 +189,7 @@ async function download(git: DocumentGit, names: string[], files: Tree, rows: Re
         if (value.startsWith('100755:')) await chmod(tmp, 0o700)
         await guard(git.root, path)
         if (expected !== await stamp(target, path)) throw new Error('changed')
+        git.signal.throwIfAborted()
         await rename(tmp, target)
       } finally { await rm(tmp, { force: true }) }
     }

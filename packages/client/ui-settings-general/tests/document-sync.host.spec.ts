@@ -471,3 +471,149 @@ it('allows thirty minutes per transfer and reports an expired Git transfer separ
     expect(timer).toHaveBeenLastCalledWith(command === 'ls-remote' ? 180000 : 1800000)
   }
 })
+
+it('on confirmed desktop quit, exchanges new edits before the interval and skips paused workspaces and duplicate requests', async () => {
+  const { a, b, remote, base } = await setup()
+  const url = 'https://example.org/shutdown.git'
+  const dir = join(base, 'document-sync', key(a.root))
+  const db = join(dir, key(url), 'objects.git')
+  execFileSync('git', ['init', '--bare', '-q', db])
+  execFileSync('git', ['-C', db, 'config', 'url.' + remote + '.insteadOf', url])
+  const cfg = { remote: url, minutes: 60, rules: preset(), enabled: true }
+  await writeFile(join(dir, 'config.json'), JSON.stringify(cfg))
+  const paused = join(base, 'document-sync', key(b.root))
+  await mkdir(paused, { recursive: true })
+  await writeFile(join(paused, 'config.json'), JSON.stringify({ ...cfg, enabled: false }))
+  const service = new SyncService(() => [a, b].map(g => ({ id: g.root, path: g.root, title: g.root })), base)
+  onTestFinished(async () => { await service.dispose() })
+  const status = async () => JSON.parse(await readFile(join(dir, key(url), 'status.json'), 'utf8')) as DocumentSyncRow
+  await service.tick()
+  await vi.waitFor(async () => { expect((await status()).last).toBeGreaterThan(0) })
+  await mkdir(join(a.root, '工作'))
+  await writeFile(join(a.root, '工作/临下班.md'), 'last edit')
+  const calls = vi.spyOn(DocumentGit.prototype, 'heads')
+  onTestFinished(() => { calls.mockRestore() })
+  await service.tick()
+  expect(calls).not.toHaveBeenCalled()
+  service.beginShutdown()
+  service.beginShutdown()
+  expect((await service.handle(new Request('http://localhost/'))).status).toBe(409)
+  await service.dispose()
+  expect(calls).toHaveBeenCalledOnce()
+  expect(await status()).toMatchObject({ uploaded: 1, error: '' })
+  expect(JSON.parse(await readFile(join(paused, 'config.json'), 'utf8'))).toMatchObject({ enabled: false })
+  await synchronize(b)
+  expect(await readFile(join(b.root, '工作/临下班.md'), 'utf8')).toBe('last edit')
+}, 30000)
+
+it('drains the in-flight pass before checking edits saved during upload, even after the registry unloads', async () => {
+  const { a, base } = await setup()
+  const dir = join(base, 'document-sync', key(a.root))
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'config.json'), JSON.stringify({ enabled: true, remote: 'https://example.org/test.git', minutes: 5 }))
+  let live = true
+  const service = new SyncService(() => {
+    if (!live) throw new Error('registry disposed')
+    return [{ id: 'one', path: a.root, title: 'one' }]
+  }, base)
+  const started = Promise.withResolvers<undefined>()
+  const finish = Promise.withResolvers<undefined>()
+  const calls = vi.spyOn(DocumentGit.prototype, 'heads').mockImplementation(async () => {
+    started.resolve(undefined)
+    await finish.promise
+    return { base: '', head: '' }
+  })
+  onTestFinished(async () => { finish.resolve(undefined); await service.dispose(); calls.mockRestore() })
+  await service.tick()
+  await started.promise
+  service.beginShutdown()
+  live = false
+  const exit = service.dispose()
+  expect(calls).toHaveBeenCalledOnce()
+  finish.resolve(undefined)
+  await exit
+  expect(calls).toHaveBeenCalledTimes(2)
+})
+
+it('cancels slow Git at the desktop deadline, releases the lock and retries on startup without changing the schedule', async () => {
+  const { a, base } = await setup()
+  const url = 'https://example.org/test.git'
+  const dir = join(base, 'document-sync', key(a.root))
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'config.json'), JSON.stringify({ enabled: true, remote: url, minutes: 5 }))
+  const list = () => [{ id: 'one', path: a.root, title: 'one' }]
+  const service = new SyncService(list, base)
+  const started = Promise.withResolvers<undefined>()
+  const calls = vi.spyOn(DocumentGit.prototype, 'heads').mockResolvedValue({ base: '', head: '' })
+  calls.mockImplementationOnce(function (this: DocumentGit) {
+    started.resolve(undefined)
+    return new Promise((_, reject) => {
+      this.signal.addEventListener('abort', () => { reject(new Error('git')) }, { once: true })
+    })
+  })
+  const error = async () => (JSON.parse(await readFile(join(dir, key(url), 'status.json'), 'utf8')) as DocumentSyncRow).error
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => { vi.useRealTimers(); calls.mockRestore() })
+  service.beginShutdown()
+  await started.promise
+  await vi.advanceTimersByTimeAsync(4000)
+  await service.dispose()
+  vi.useRealTimers()
+  expect(await error()).toBe('exitTimeout')
+  await expect(stat(join(dir, 'running'))).rejects.toMatchObject({ code: 'ENOENT' })
+  const restart = new SyncService(list, base)
+  onTestFinished(() => restart.dispose())
+  await restart.tick()
+  await vi.waitFor(async () => { expect(await error()).toBe('') })
+  expect(calls).toHaveBeenCalledTimes(2)
+})
+
+it('only a confirmed desktop shutdown triggers a final exchange and the IPC listener is released on unload', async () => {
+  const { a, base } = await setup()
+  vi.stubEnv('MAIKO_HOME', base)
+  vi.stubEnv('DSH_PRIMARY_RUNTIME', base)
+  const ctx = new Context()
+  const previous = process.listeners('message')
+  const connected = Object.getOwnPropertyDescriptor(process, 'connected')
+  const shutdown = vi.spyOn(SyncService.prototype, 'beginShutdown')
+  onTestFinished(async () => {
+    await ctx.fiber.dispose()
+    shutdown.mockRestore()
+    vi.unstubAllEnvs()
+  })
+  ctx.provide('connection', { fetch: { register: () => () => {} } } as never)
+  ctx.provide('workspaceRegistry', { list: () => [{ id: 'one', title: 'one', path: a.root }] } as never)
+  try {
+    Object.defineProperty(process, 'connected', { configurable: true, value: true })
+    Settings.apply(ctx)
+    await vi.waitFor(() => { expect(process.listeners('message').length).toBe(previous.length + 1) })
+  } finally {
+    if (connected) Object.defineProperty(process, 'connected', connected)
+    else Reflect.deleteProperty(process, 'connected')
+  }
+  const listener = process.listeners('message').find(fn => !previous.includes(fn))!
+  listener({ type: 'quit-inspection' }, undefined)
+  expect(shutdown).not.toHaveBeenCalled()
+  listener({ type: 'shutdown' }, undefined)
+  expect(shutdown).toHaveBeenCalledOnce()
+  await ctx.fiber.dispose()
+  expect(process.listeners('message')).toEqual(previous)
+})
+
+it('tolerates unavailable workspace or invalid config during shutdown without starting any Git commands', async () => {
+  const { a, base } = await setup()
+  const dir = join(base, 'document-sync', key(a.root))
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'config.json'), 'invalid')
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const git = vi.spyOn(DocumentGit.prototype, 'run')
+  onTestFinished(() => { warn.mockRestore(); git.mockRestore() })
+  const unavailable = new SyncService(() => { throw new Error('already gone') }, base)
+  unavailable.beginShutdown()
+  await unavailable.dispose()
+  const service = new SyncService(() => [{ id: 'id', title: 'title', path: a.root }], base)
+  service.beginShutdown()
+  await service.dispose()
+  expect(warn).toHaveBeenCalledTimes(2)
+  expect(git).not.toHaveBeenCalled()
+})

@@ -7,7 +7,7 @@ import css from './DocumentSync.module.css'
 
 type Props = PropsLocale<'settings'>
 type Choice = 'local' | 'remote'
-const failures = ['git', 'io', 'large', 'auth', 'race', 'unsafe', 'changed', 'history', 'timeout'] as const
+const failures = ['git', 'io', 'large', 'auth', 'race', 'unsafe', 'changed', 'history', 'timeout', 'exitTimeout'] as const
 
 async function request<T = DocumentSyncRow[]>(body: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch('/api/maiko.document-sync', {

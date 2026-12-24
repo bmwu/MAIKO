@@ -50,6 +50,8 @@ export class SyncService {
   private readonly running = new Map<string, Promise<void>>()
   private readonly due = new Map<string, number>()
   private readonly stop = new AbortController()
+  private closing?: Workspace[]
+  private finalExchange?: Promise<void>
   constructor(private readonly list: () => Workspace[], private readonly home: string) {}
 
   private folder(ws: Workspace): string { return join(this.home, 'document-sync', key(ws.path)) }
@@ -77,10 +79,12 @@ export class SyncService {
    */
   async tick(): Promise<void> {
     for (const ws of this.list()) {
-      if (this.stop.signal.aborted || this.running.has(ws.path) || (this.due.get(ws.path) ?? 0) > Date.now()) continue
+      if (this.running.has(ws.path) || (this.due.get(ws.path) ?? 0) > Date.now()) continue
       try {
         const cfg = await this.settings(ws)
-        if (cfg.enabled && cfg.remote && !this.running.has(ws.path)) this.start(ws, cfg, {})
+        if (!this.closing && !this.stop.signal.aborted && cfg.enabled && cfg.remote && !this.running.has(ws.path)) {
+          void this.start(ws, cfg, {})
+        }
       } catch { console.warn('MAIKO document sync: check workspace configuration') }
     }
   }
@@ -98,19 +102,21 @@ export class SyncService {
       try {
         const fresh = await this.settings(ws)
         if (fresh.remote !== cfg.remote || !fresh.enabled || JSON.stringify(fresh.rules) !== JSON.stringify(cfg.rules)
-          || !this.list().some(w => w.path === ws.path && w.id === ws.id)) return
+          || !(this.closing ?? this.list()).some(w => w.path === ws.path && w.id === ws.id)) return
         const git = new DocumentGit(ws.path, join(dir, 'objects.git'), cfg.remote, this.stop.signal)
         const result = await synchronize(git, choices, cfg.rules)
         status = { ...result, error: '', last: result.conflicts.length ? old.last : Date.now() }
       } catch (error) {
         const reason = error instanceof Error ? error.message : ''
-        status = { ...old, error: ['auth', 'unsafe', 'race', 'history', 'large', 'changed', 'git', 'timeout'].includes(reason) ? reason : 'io' }
+        status = { ...old, error: this.stop.signal.reason === 'exitTimeout' ? 'exitTimeout'
+          : ['auth', 'unsafe', 'race', 'history', 'large', 'changed', 'git', 'timeout'].includes(reason) ? reason : 'io' }
       }
       await saveFile(path, JSON.stringify(status))
     }).catch((error: unknown) => {
       if (!(error instanceof Error && error.message === 'busy')) console.warn('MAIKO document sync: cannot access local sync state')
     }).finally(() => { this.running.delete(ws.path) })
     this.running.set(ws.path, task)
+    return task
   }
 
   /**
@@ -120,6 +126,7 @@ export class SyncService {
    */
   async handle(request: Request): Promise<Response> {
     const headers = { 'Cache-Control': 'no-store' }
+    if (this.closing) return new Response(null, { status: 409, headers })
     if (request.headers.get('content-type') !== 'application/json'
       || ![null, 'same-origin'].includes(request.headers.get('sec-fetch-site'))) return new Response(null, { status: 403 })
     try {
@@ -180,7 +187,7 @@ export class SyncService {
             await saveFile(join(folder, 'config.json'), JSON.stringify(cfg))
           })
         } else if (body.action !== 'run' || !cfg.enabled || body.remote !== cfg.remote) throw new Error('invalid')
-        if (cfg.enabled) this.start(ws, cfg, body.action === 'run' ? choices as Choices : {})
+        if (cfg.enabled) void this.start(ws, cfg, body.action === 'run' ? choices as Choices : {})
       }
       return Response.json(await Promise.all(this.list().map(w => this.project(w))), { headers })
     } catch (error) {
@@ -189,9 +196,27 @@ export class SyncService {
   }
 
   /**
-   * Cancel and drain the active exchanges.
+   * Snapshot the registry while it is live and perform one final check per enabled workspace.
+   * The Host forces process exit after five seconds, including other plugin disposers.
    */
+  beginShutdown(): void {
+    if (this.finalExchange) return
+    try { this.closing = this.list() }
+    catch { console.warn('MAIKO document sync: workspace registry unavailable at exit'); return }
+    const deadline = setTimeout(() => { this.stop.abort('exitTimeout') }, 4000)
+    this.finalExchange = Promise.all(this.closing.map(async (ws) => {
+      // A running exchange may already have scanned the file the user just saved.
+      await this.running.get(ws.path)
+      try {
+        const cfg = await this.settings(ws)
+        if (!this.stop.signal.aborted && cfg.enabled && cfg.remote) await this.start(ws, cfg, {})
+      } catch { console.warn('MAIKO document sync: check workspace configuration') }
+    })).then(() => { clearTimeout(deadline) })
+  }
+
+  /** Wait for an explicit desktop shutdown, but cancel on ordinary plugin unload. */
   async dispose(): Promise<void> {
+    if (this.finalExchange) await this.finalExchange
     this.stop.abort()
     await Promise.all(this.running.values())
   }
@@ -212,7 +237,20 @@ export function registerDocumentSync(ctx: Context): void {
     const tick = () => { void service.tick().catch(() => { console.warn('MAIKO document sync: check configuration') }) }
     const timer = setInterval(tick, 60000)
     timer.unref()
+    // Electron sends this message only after confirming quit. A window hide,
+    // a quit inspection or a plugin reload must not start a transfer.
+    const onMessage = (message: unknown) => {
+      if (message && typeof message === 'object' && 'type' in message && message.type === 'shutdown') {
+        clearInterval(timer)
+        service.beginShutdown()
+      }
+    }
+    if (process.connected && process.env.DSH_PRIMARY_RUNTIME) process.on('message', onMessage)
     tick()
-    return async () => { clearInterval(timer); await service.dispose() }
+    return async () => {
+      process.off('message', onMessage)
+      clearInterval(timer)
+      await service.dispose()
+    }
   }, 'document-sync: scheduled exchange')
 }
