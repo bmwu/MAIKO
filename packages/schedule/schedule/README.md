@@ -11,10 +11,6 @@ English | [中文](README.zh.md)
 
 Schedule sends instructions at a chosen time or on a repeating schedule. Ask an Agent to create and manage tasks, or use the Automation tasks page. Deliver to an existing conversation, create one conversation and reuse it, or create a new conversation for each run. Tasks survive restarts, but the Host must be running to deliver them. After a restart, a recurring task sends only its latest missed occurrence.
 
-The MAIKO [script plugin](../script-schedule/README.md) owns script timing and history. When its condition matches, the Host-only `submitScript` method delivers one message to a reserved conversation without adding another scheduled rule.
-
-Advanced settings apply to timed AI inbox delivery. Retries cover errors before enqueue. A failed acknowledgement after enqueue blocks a replay of that occurrence. Feishu notifications describe delivery only. Model completion remains in the conversation.
-
 ## Table of Contents
 
 - [Use this package](#use-this-package)
@@ -28,6 +24,10 @@ Advanced settings apply to timed AI inbox delivery. Retries cover errors before 
 
 <a id="use-this-package"></a>
 ## Use this package
+
+The MAIKO [script plugin](../script-schedule/README.md) owns script timing and history. When its condition matches, the Host-only `submitScript` method delivers one message to a reserved conversation without adding another scheduled rule.
+
+Advanced settings apply to timed AI inbox delivery. Retries cover errors before enqueue. A failed acknowledgement after enqueue blocks a replay of that occurrence. Feishu notifications describe delivery only. Model completion remains in the conversation.
 
 Tell the Agent what to do and when to do it. For example: “Remind me every weekday at 09:00 in Asia/Shanghai to review the deployment status.” Check the task name, repeat rule, and destination in the returned task.
 

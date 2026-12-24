@@ -44,8 +44,9 @@ export function resolveSubmitMode(
  * read, backed by the Host user-settings document when one is composed.
  */
 export class ComposerSubmissionPolicy {
-  /** Reactive preference source for the composer bar and the Settings row. */
+  /** Whether the composer can offer a follow-up draft. */
   readonly nextMessage = createSnapshotStore(true)
+  /** Enter behavior shared by the composer and its settings row while a turn runs. */
   readonly busyEnter: SnapshotStore<BusyEnterBehavior> = createSnapshotStore(DEFAULT_BUSY_ENTER_BEHAVIOR)
   private readonly unsubscribe: (() => void) | undefined
   private readonly host: ConfigForm<ConversationSettings> | undefined
@@ -61,7 +62,10 @@ export class ComposerSubmissionPolicy {
     }
   }
 
-  /** Toggle optional next-message hints without submitting a draft. */
+  /**
+   * Toggle next-message hints without submitting a draft.
+   * @param enabled - Whether the composer should offer hints.
+   */
   setNextMessage(enabled: boolean): void {
     this.nextMessage.set(enabled)
     void this.host?.set('nextMessage', enabled)

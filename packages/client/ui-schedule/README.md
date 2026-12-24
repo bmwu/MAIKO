@@ -11,14 +11,6 @@ English | [中文](README.zh.md)
 
 The Automation tasks page and right Sidebar task tab use the same editor for task rules, saved delivery records, deletion, and conversation navigation. Manual creation and target selection use the Host Schedule service; conversation cards, header clocks, and Session row marks retain their existing locations.
 
-MAIKO adds AI, Script and Script + AI to manual creation. The packaged desktop accepts the program, arguments, directory, schedule and optional AI condition in this editor. See [script tasks](../../schedule/script-schedule/README.md).
-
-On restart the desktop names interrupted script tasks in a banner. Tasks with failure alerts also send a notice to their configured Feishu alert chat. The run history records the interruption even if alert delivery fails.
-
-In Script mode, choose a primary and an optional backup from the local Claude Code and Codex models. This applies to scripts that read the task settings, including T03 and T05. AI and Script + AI use the target conversation settings.
-
-Advanced settings start collapsed. Configure independent Feishu destinations for reports and alerts. The script editor keeps the title and actions visible while scrolling through up to 50 recent attempts. New failures show recognized diagnostics.
-
 ## Table of Contents
 
 - [Use this package](#use-this-package)
@@ -32,6 +24,14 @@ Advanced settings start collapsed. Configure independent Feishu destinations for
 
 <a id="use-this-package"></a>
 ## Use this package
+
+MAIKO adds AI, Script and Script + AI to manual creation. The packaged desktop accepts the program, arguments, directory, schedule and optional AI condition in this editor. See [script tasks](../../schedule/script-schedule/README.md).
+
+On restart the desktop names interrupted script tasks in a banner. Tasks with failure alerts also send a notice to their configured Feishu alert chat. The run history records the interruption even if alert delivery fails.
+
+In Script mode, choose a primary and an optional backup from the local Claude Code and Codex models. This applies to scripts that read the task settings, including T03 and T05. AI and Script + AI use the target conversation settings.
+
+Advanced settings start collapsed. Configure independent Feishu destinations for reports and alerts. The script editor keeps the title and actions visible while scrolling through up to 50 recent attempts. New failures show recognized diagnostics.
 
 Without recommendations, catalog empty states center within the space below the page controls and remain scrollable on short viewports. With recommendations, the empty state and recommendation tiles stay in normal flow. Filters, input fields, multi-line task rows, and nested rule groups use the shared radius appropriate to their role.
 

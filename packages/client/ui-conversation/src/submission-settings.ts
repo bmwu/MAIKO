@@ -19,8 +19,9 @@ export const DEFAULT_BUSY_ENTER_BEHAVIOR: BusyEnterBehavior = 'queue'
 
 /** Durable conversation section shared by the Host schema and the browser scope. */
 export interface ConversationSettings {
-  /** Delivery mode for plain Enter while the addressed agent is busy. */
+  /** Whether to offer a follow-up draft in the composer. */
   nextMessage?: boolean
+  /** Delivery mode for plain Enter while the addressed agent is busy. */
   busyEnter: BusyEnterBehavior
 }
 

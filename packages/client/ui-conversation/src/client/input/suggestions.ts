@@ -4,6 +4,7 @@ import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { NEXT_PATH, safeSuggestion } from '../../suggestions.ts'
 
+/** Observable follow-up draft for a single session, or null until one is available. */
 export interface SuggestionStore {
   getSnapshot: () => string | null
   subscribe: (listener: () => void) => () => void

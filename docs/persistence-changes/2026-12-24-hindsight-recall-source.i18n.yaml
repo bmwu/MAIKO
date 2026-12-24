@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-24-hindsight-recall-source.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-24-hindsight-recall-source.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-24-hindsight-recall-source:
+  en: 9901dc91783c5c80
+  zh: 47d6355bf54f875e
+/2026-12-24-hindsight-recall-source/summary:
+  en: cee890a97e3b093a
+  zh: 724b99d73a175592
+/2026-12-24-hindsight-recall-source/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-24-hindsight-recall-source/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-24-hindsight-recall-source/compatibility:
+  en: 7071c324c1f646b5
+  zh: 6e9ef7fb92757cb5
+/2026-12-24-hindsight-recall-source/verification:
+  en: f610e4db8c6d744e
+  zh: 27689f5083f30d0f
+/2026-12-24-hindsight-recall-source/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

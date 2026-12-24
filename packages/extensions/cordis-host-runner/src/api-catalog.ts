@@ -8186,6 +8186,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface EnterWorktreeRequest {\n    name: string;\n}',
   },
   {
+    name: 'Entry',
+    declaration: 'export interface Entry {\n    path: string;\n    folder: boolean;\n}',
+  },
+  {
     name: 'EnvironmentChannel',
     declaration: 'export interface EnvironmentChannel {\n    readonly input: Readable;\n    readonly output: Writable;\n    readonly security: EnvironmentChannelSecurity;\n    readonly ended: Promise<Error>;\n    close(): void;\n}',
   },

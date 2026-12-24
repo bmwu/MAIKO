@@ -46,6 +46,8 @@ kind: "package-reference"
 - 「高级设置」分别指定正式通知与异常通知的飞书会话 ID。勾选「由脚本发送正式卡片」时，子进程通过 `MAIKO_FEISHU_CHAT_ID` 读取目的群。自行发卡的脚本应保留此选项，避免收到额外的执行成功通知。未配置时脚本沿用原有目的群。
 - 异常通知按失败耗尽、超时、恢复和启动失败分别勾选。MAIKO总助使用本机钥匙串，通过 `~/.config/maiko-automations/feishu.json` 读取应用绑定。相同异常默认只通知一次，成功或无变化时清除。通知失败不重跑业务。记录只保存识别出的原因类别，不保存原始输出。
 
+T03 校验周报内容，T05 先按错误码分类，仅对原因不明的异常做诊断。主用请求失败、超时或返回无效内容时，两项脚本最多尝试一次备用模型。每次调用都可能消耗额度。脚本在标准错误中独立输出一行 `MAIKO_AI_STATUS=primary`、`MAIKO_AI_STATUS=backup` 或 `MAIKO_AI_STATUS=failed`。同一轮出现多个结果时，历史记录依次优先显示失败、备用、主用。未上报时不显示模型。上报 AI 失败后，调度器不会因此重跑整个脚本。T05 诊断失败时仍可发送异常提醒。
+
 <a id="multica-cutover"></a>
 ## Multica 切换清单
 
@@ -76,8 +78,6 @@ kind: "package-reference"
 #### Token 影响
 
 调度器启动脚本后，由脚本自行调用模型。选择主用 AI 后，脚本可从环境变量 `MAIKO_AI_ROUTE` 读取 JSON，包含必填的 `primary` 和可选的 `backup`。每项包含 `provider`（`maiko-claude` 或 `maiko-codex`）和模型目录中的 `model` ID。默认沿用脚本原配置，任务不保存凭据。
-
-T03 校验周报内容，T05 先按错误码分类，仅对原因不明的异常做诊断。主用请求失败、超时或返回无效内容时，两项脚本最多尝试一次备用模型。每次调用都可能消耗额度。脚本在标准错误中独立输出一行 `MAIKO_AI_STATUS=primary`、`MAIKO_AI_STATUS=backup` 或 `MAIKO_AI_STATUS=failed`。同一轮出现多个结果时，历史记录依次优先显示失败、备用、主用。未上报时不显示模型。上报 AI 失败后，调度器不会因此重跑整个脚本。T05 诊断失败时仍可发送异常提醒。
 
 #### KV Cache 影响
 

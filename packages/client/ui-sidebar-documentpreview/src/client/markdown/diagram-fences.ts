@@ -37,6 +37,11 @@ class DiagramWidget extends WidgetType {
 export class DiagramToggle {
   constructor(readonly from: number, readonly expanded: boolean, readonly label: string) {}
 
+  /**
+   * Create the control that toggles the source and restores editor focus.
+   * @param view - Editor that owns this diagram.
+   * @returns A button reflecting the current expansion state.
+   */
   button(view: EditorView): HTMLButtonElement {
     const button = document.createElement('button')
     button.type = 'button'
@@ -52,7 +57,11 @@ export class DiagramToggle {
   }
 }
 
-/** Hide the body as an atomic range and display the preview below either the header or editable body. */
+/**
+ * Keep a diagram preview below each complete Mermaid fence and fold its source as an atomic range.
+ * @param options - Editor integration and labels for the preview and fold controls.
+ * @returns A state field tracking fold controls, hidden ranges and diagram previews.
+ */
 export function diagramFences(options: MarkdownLivePreviewOptions) {
   function build(state: EditorState, expanded: Set<number>) {
     const toggles = new Map<number, DiagramToggle>()

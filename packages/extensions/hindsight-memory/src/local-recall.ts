@@ -13,7 +13,9 @@ declare module '@deepseek-ai/dsh-llm' {
 
 /** Exact session root and existing bank on the local Hindsight server. */
 export interface LocalRecall {
+  /** Absolute directory that must match the session working directory. */
   workspace: string
+  /** Existing Hindsight bank identifier used for local queries. */
   bank: string
 }
 
@@ -67,6 +69,11 @@ async function usable(root: string, area: string, fact: Fact, meta: NonNullable<
   }
 }
 
+/**
+ * Extract a topic and search terms, defaulting to work unless the prompt identifies a personal topic.
+ * @param prompt - User request for historical context.
+ * @returns The query text, distinct search terms and selected vault area.
+ */
 export function wikiQuery(prompt: string) {
   const query = topicOf(prompt)
   const terms = termsOf(query)
@@ -74,6 +81,13 @@ export function wikiQuery(prompt: string) {
   return { query, terms, area }
 }
 
+/**
+ * Rank matching Wiki excerpts and discard entries that no longer resolve in the workspace.
+ * @param binding - Local workspace and memory bank to search.
+ * @param prompt - User request from which to derive the topic and area.
+ * @param signal - Ends the request and result processing when the caller cancels.
+ * @returns Up to four excerpts with a reminder to verify the source, or an empty string when none qualify.
+ */
 export async function lookup(binding: LocalRecall, prompt: string, signal: AbortSignal): Promise<string> {
   const { query, terms, area } = wikiQuery(prompt)
   const first = terms[0]

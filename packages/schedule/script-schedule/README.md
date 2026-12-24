@@ -46,6 +46,8 @@ The optional `MAIKO_HOME/script-schedule.json` must be a regular file owned by t
 - Set independent Feishu chat IDs for reports and alerts. For script-owned reports, the runner passes `MAIKO_FEISHU_CHAT_ID` to the child. Otherwise the scheduler can send status text.
 - The desktop uses the MAIKO总助 Keychain binding in `~/.config/maiko-automations/feishu.json`. Select failure, startup, timeout and recovery events. Identical alerts are suppressed by default until success or no change. History keeps a diagnostic category without raw output.
 
+T03 validates the weekly narrative. T05 first checks the failure code and only diagnoses unresolved cases. Both scripts try the backup once if the primary request fails, times out or returns invalid output. Each request can consume tokens. The script writes a separate stderr line, `MAIKO_AI_STATUS=primary`, `MAIKO_AI_STATUS=backup` or `MAIKO_AI_STATUS=failed`. History shows failure before backup before primary. No marker means no reported AI use. A reported AI failure does not trigger a retry of the whole script. T05 can still report the incident when diagnosis fails.
+
 <a id="multica-cutover"></a>
 ## Multica cutover
 
@@ -76,8 +78,6 @@ Only matching AI deliveries include instructions and the quoted script result. S
 #### Token effect
 
 The scheduler starts the script once. A script that performs inference can read `MAIKO_AI_ROUTE`, a JSON object with a required `primary` and an optional `backup`. Each entry contains a `provider` (`maiko-claude` or `maiko-codex`) and a catalog `model` ID. Leaving the default selection preserves the script's own configuration. The task stores no credentials.
-
-T03 validates the weekly narrative. T05 first checks the failure code and only diagnoses unresolved cases. Both scripts try the backup once if the primary request fails, times out or returns invalid output. Each request can consume tokens. The script writes a separate stderr line, `MAIKO_AI_STATUS=primary`, `MAIKO_AI_STATUS=backup` or `MAIKO_AI_STATUS=failed`. History shows failure before backup before primary. No marker means no reported AI use. A reported AI failure does not trigger a retry of the whole script. T05 can still report the incident when diagnosis fails.
 
 #### KV Cache effect
 
