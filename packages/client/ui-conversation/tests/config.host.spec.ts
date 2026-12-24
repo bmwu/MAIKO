@@ -18,11 +18,12 @@ describe('ui-conversation host', () => {
     await ctx.plugin(SessionProjectionRegistry)
     const configuration = await liveConfig(ctx, HostPlugin)
     const { fiber } = configuration
+    const limits = { suggestionTimeoutMs: 20_000, suggestionMaxTokens: 512, suggestionQuestionChars: 1200, suggestionReplyChars: 4000 }
     expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
-      busyEnter: DEFAULT_BUSY_ENTER_BEHAVIOR, nextMessage: true, maxConcurrentFileUploads: 2,
+      ...limits, busyEnter: DEFAULT_BUSY_ENTER_BEHAVIOR, nextMessage: true, maxConcurrentFileUploads: 2,
     })
     await configuration.update({ busyEnter: 'steer', nextMessage: false })
-    expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({ busyEnter: 'steer', nextMessage: false, maxConcurrentFileUploads: 2 })
+    expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({ ...limits, busyEnter: 'steer', nextMessage: false, maxConcurrentFileUploads: 2 })
     await expect(configuration.update({ busyEnter: 'invalid' })).rejects.toThrow()
     await fiber.dispose()
   })
