@@ -12,21 +12,31 @@ import { failureText } from './failure-text.ts'
 import { canRecord, localProvider, selectedProvider, voiceGuidance } from './guidance.ts'
 import type { MicrophoneDevice } from './microphone-device.ts'
 import type { SpeechReadiness } from './readiness.ts'
+import { whisper } from './vocabulary.ts'
 import { Waveform } from './Waveform.tsx'
 import { VoiceSetupDialog } from './VoiceSetupDialog.tsx'
 import { NS } from './locales.ts'
-import { Button, IconCloseOutlineRegular, IconStopFillRegular, IconMicrophoneOutlineRegular, StateDot, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Button, IconCloseOutlineRegular, IconCheckOutlineRegular, IconStopFillRegular, IconMicrophoneOutlineRegular,
+  modalSelector, observeComposition, StateDot, Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './VoiceInput.module.css'
 
 /** Host calls injected without exposing a Cordis Context to React. */
 export interface VoiceInputActions {
+  /** Register this idle control with the owning window and remove it on cleanup. */
+  dictation?: {
+    bind: (element: HTMLElement, start: () => void) => () => void
+    keycaps: { subscribe(listener: () => void): () => void; getSnapshot(): readonly string[] | undefined }
+  }
+  captureTerms?: (sessionId: PropsRuntime<'conversation.input.activity'>['sessionId']) => string[]
   /** Open the voice bundle details without starting preparation. */
   openSettings: () => void
   /** @returns one microphone operation owned by the plugin lifecycle. */
   createRecording: () => Recording
   /** Remember the browser microphone used by previews and subsequent recordings. */
   selectMicrophone: (device: MicrophoneDevice) => void
-  transcribe: (request: TranscriptionRequest, signal: AbortSignal) => Promise<RemoteResult<Transcript>>
+  transcribe: (request: TranscriptionRequest, signal: AbortSignal, terms?: string[]) => Promise<RemoteResult<Transcript>>
   prepare: (providerId: SpeechProviderId, options?: SpeechPreparationOptions) => Promise<void>
   cancelPreparation: (providerId: SpeechProviderId) => Promise<void>
   configure: (patch: SpeechSelectionPatch) => Promise<void>
@@ -54,6 +64,7 @@ type Phase = 'idle' | 'requesting' | 'recording' | 'transcribing' | 'feedback'
 /** Recovery offered beside a classified failure; switching to local recognition names its target. */
 type FeedbackAction = { readonly kind: 'sign-in' } | { readonly kind: 'use-local'; readonly provider: SpeechProviderView }
 interface ActiveRecording {
+  readonly terms: string[] | undefined
   readonly capture: Recording
   readonly abort: AbortController
   readonly span: TokenSpan
@@ -72,9 +83,20 @@ async function disposeRecording(capture: Recording): Promise<void> {
   }
 }
 
+function Elapsed() {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    const start = performance.now()
+    const timer = setInterval(() => { setSeconds(Math.floor((performance.now() - start) / 1000)) }, 1000)
+    return () => { clearInterval(timer) }
+  }, [])
+  const display = [Math.floor(seconds / 60), seconds % 60].map(part => String(part).padStart(2, '0')).join(':')
+  return <time className={css.elapsed} dateTime={`PT${seconds}S`}>{display}</time>
+}
+
 /** Render a compact microphone or an expanded capture, transcription, or retry row. */
-export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, createRecording, transcribe, openSettings,
-  configure, signIn, useSpeechReadiness, usePluginNavigation, useAccountSignIn, t }: VoiceInputProps) {
+export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, dictation, captureTerms, createRecording, transcribe,
+  openSettings, configure, signIn, useSpeechReadiness, usePluginNavigation, useAccountSignIn, t }: VoiceInputProps) {
   const readiness = useSpeechReadiness(value => value), catalog = readiness.catalog
   const navigable = usePluginNavigation(present => present)
   const signInPresent = useAccountSignIn(present => present)
@@ -91,6 +113,13 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
   const [setupOpen, setSetupOpen] = useState(false)
   useEffect(() => { if (usable) setSetupOpen(false) }, [usable])
   const current = useRef<ActiveRecording>(undefined), generation = useRef(0)
+  const trigger = useRef<HTMLSpanElement>(null)
+  const [keys, setKeys] = useState<readonly string[]>()
+  useEffect(() => {
+    const refresh = () => { setKeys(dictation?.keycaps.getSnapshot()) }
+    refresh()
+    return dictation?.keycaps.subscribe(refresh)
+  }, [dictation])
   const expanded = phase !== 'idle'
   useLayoutEffect(() => { onActiveChange(expanded); return () => { onActiveChange(false) } }, [expanded, onActiveChange])
 
@@ -103,24 +132,35 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
   }
   useEffect(() => {
     setPending(''); setMessage(''); setAction(undefined); setPhase('idle'); setSetupOpen(false)
-    const blur = (): void => { if (current.current?.phase === 'recording') cancel() }
-    const visibility = (): void => {
-      if (document.hidden && current.current && current.current.phase !== 'transcribing') cancel()
+    const blur = (): void => {
+      if (current.current?.phase === 'recording' || (dictation && current.current?.phase === 'transcribing')) cancel()
     }
+    const visibility = (): void => {
+      if (document.hidden && current.current && (dictation || current.current.phase !== 'transcribing')) cancel()
+    }
+    const composition = observeComposition(document)
     const escape = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && current.current) { event.preventDefault(); cancel() }
+      if (event.key !== 'Escape' || !current.current || event.defaultPrevented || composition.guards(event)
+        || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      if (document.querySelector(modalSelector) || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      if (dictation) event.stopPropagation()
+      if (event.repeat) return
+      if (!dictation || current.current.phase === 'requesting') cancel()
+      else if (current.current.phase === 'recording') void finish()
     }
     window.addEventListener('blur', blur); document.addEventListener('visibilitychange', visibility)
-    document.addEventListener('keydown', escape)
+    document.addEventListener('keydown', escape, Boolean(dictation))
     return () => {
       window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility)
-      document.removeEventListener('keydown', escape)
+      document.removeEventListener('keydown', escape, Boolean(dictation))
+      composition.dispose()
       generation.current++
       const active = current.current
       current.current = undefined
       if (active) { clearTimeout(active.timer); active.abort.abort(); void disposeRecording(active.capture) }
     }
-  }, [sessionId])
+  }, [sessionId, dictation])
 
   const feedback = (text: string, recovery?: FeedbackAction): void => { setMessage(text); setAction(recovery); setPhase('feedback') }
   const finish = async (): Promise<void> => {
@@ -134,7 +174,7 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
       if (run !== generation.current) return
       if (audio.byteLength > active.maxAudioBytes) { feedback(t('tooLarge')); return }
       const result = await transcribe({ audioBase64: audioBase64(audio), providerId: active.selection.providerId,
-        language: active.selection.language }, active.abort.signal)
+        language: active.selection.language }, active.abort.signal, ...(active.terms ? [active.terms] : []))
       if (run !== generation.current) return
       if (!result.ok) {
         const code = result.error.code === 'speech/transcription-failed' ? result.error.details.code : undefined
@@ -145,7 +185,12 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
         return
       }
       if (result.value.text === '') { feedback(t('empty')); return }
-      if (!inputActions.insertText(result.value.text, active.span)) { setPending(result.value.text); feedback(t('conflict')); return }
+      // Only join split Latin terms before Chinese document nouns. Never infer words from homophones.
+      const text = dictation ? result.value.text
+        .replace(/(?<![\w./-])mark[ \t]*down(?=[ \t]*(?:格式|文件|文档|表格|语法|模板|编辑器))/gi, 'Markdown')
+        .replace(/(?<![\w./-])m[ \t]*d(?=[ \t]*(?:格式|文件|文档))/gi, 'MD')
+        : result.value.text
+      if (!inputActions.insertText(text, active.span)) { setPending(text); feedback(t('conflict')); return }
       setPhase('idle')
     } catch (failure) {
       await disposeRecording(active.capture)
@@ -156,6 +201,7 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
     if (!catalog || !usable || locked || current.current) return
     const run = ++generation.current
     const active: ActiveRecording = { capture: createRecording(), abort: new AbortController(),
+      terms: catalog.selection.providerId === whisper ? captureTerms?.(sessionId) : undefined,
       span: inputActions.captureInsertion(), selection: catalog.selection, cloud,
       maxDurationSeconds: catalog.maxDurationSeconds, maxAudioBytes: catalog.maxAudioBytes, phase: 'requesting' }
     current.current = active
@@ -176,6 +222,10 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
       if (run === generation.current) { current.current = undefined; feedback(failureText(failure, t)) }
     }
   }
+  useLayoutEffect(() => {
+    if (!dictation || !trigger.current || locked || !usable || setupOpen) return
+    return dictation.bind(trigger.current, () => { void start() })
+  })
   const guidance = voiceGuidance(catalog, readiness.connected)
   const useLocal = (target: SpeechProviderView): void => {
     setSetupOpen(false); setAction(undefined); setPhase('idle'); setSwitching(target.id)
@@ -185,8 +235,9 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
   }
   const requestSignIn = (): void => { setSetupOpen(false); setAction(undefined); setPhase('idle'); signIn() }
   if (!expanded) return <>
-    <Tooltip label={t(cloud ? 'dictateCloud' : 'dictate')} disabled={!usable} side="top" portal>
-      <span className={css.triggerAnchor}><Button className={css.trigger} size="sm" disabled={locked}
+    <Tooltip label={t(cloud ? 'dictateCloud' : 'dictate')} disabled={!usable} side="top" portal
+      {...(keys?.length && { shortcutKeys: keys })}>
+      <span ref={trigger} className={css.triggerAnchor}><Button className={css.trigger} size="sm" disabled={locked}
         aria-label={t(usable ? 'start' : 'setupPrompt.trigger')} aria-haspopup={usable ? undefined : 'dialog'}
         onMouseDown={(event) => { event.preventDefault() }}
         onClick={() => { if (usable) void start(); else setSetupOpen(true) }}><IconMicrophoneOutlineRegular size={18} /></Button></span>
@@ -204,8 +255,10 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
         {(phase === 'requesting' || phase === 'transcribing') && <StateDot state="ongoing" />}
         {phase === 'feedback' ? message : t(phase === 'requesting' ? 'requesting'
           : provider?.preparation.phase === 'waking' ? 'wakingShort' : current.current?.cloud === true ? 'transcribingCloud' : 'transcribingShort')}</span>}
+    {phase === 'recording' && dictation && <Elapsed />}
     {phase === 'recording' && <Button type="button" className={css.roundButton} size="sm" aria-label={t('stop')}
-      onClick={() => { void finish() }}><IconStopFillRegular size={14} /></Button>}
+      onClick={() => { void finish() }}>
+      {dictation ? <IconCheckOutlineRegular size={16} /> : <IconStopFillRegular size={14} />}</Button>}
     {phase === 'feedback' && action !== undefined && <Button className={css.inlineAction} size="sm" type="button"
       onClick={action.kind === 'sign-in' ? requestSignIn : () => { useLocal(action.provider) }}>
       {t(action.kind === 'sign-in' ? 'signIn' : 'useLocal')}</Button>}

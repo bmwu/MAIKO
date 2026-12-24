@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/client-ui-voice-input/local-client/whisper-web/README.md
+/local-maiko-dictation-for-web-and-desktop:
+  en: 16ebfe497b5a6062
+  zh: 1cbcb2a603f8b9b5
+/local-maiko-dictation-for-web-and-desktop/local-setup:
+  en: 9feade43d954b11e
+  zh: 1335e2cfea6d3ced
+/local-maiko-dictation-for-web-and-desktop/share-the-web-environment-with-desktop:
+  en: 3dbdf29f35814a55
+  zh: e2c82b25e0445f1c
+/local-maiko-dictation-for-web-and-desktop/hotwords-and-personal-corrections:
+  en: d1e69e0248b00e68
+  zh: 17e2a3c6e360cbb1
+/local-maiko-dictation-for-web-and-desktop/verification:
+  en: 80937328f4f7b240
+  zh: f88454c968d631e0

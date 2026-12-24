@@ -228,3 +228,22 @@ it('gives each speech recognition language a distinct localized name', () => {
   }
   expect(zh.fr).toBe('法语')
 })
+
+it('offers the shared dictionary only when the MAIKO extension and local Whisper are both available', () => {
+  const providerId = 'whisper-large-v3-turbo' as SpeechProviderId
+  const store = createSnapshotStore<SpeechReadiness>({ connected: true, error: null, catalog: {
+    selection: { mode: 'explicit', providerId, language: 'zh' }, maxAudioBytes: 100, maxDurationSeconds: 120,
+    providers: [{ id: providerId, name: 'Whisper', location: 'host-local', languages: ['zh'], preparation: { phase: 'ready' } }],
+  } })
+  const props = { useSpeechReadiness: bindSnapshotSelector(store), configure: vi.fn(async () => {}), t,
+    useMicrophoneDevice: bindSnapshotSelector(createSnapshotStore({ id: '', label: '' })),
+    selectMicrophone: vi.fn(), createRecording: () => new Recording(() => {}),
+    prepare: vi.fn(async () => {}), cancelPreparation: vi.fn(async () => {}),
+    useAccountSignIn: bindSnapshotSelector(createSnapshotStore(false)), signIn: vi.fn() }
+  const view = render(<VoicePreparation {...props} />)
+  expect(screen.queryByText('热词与个人纠错词典')).toBeNull()
+  view.rerender(<VoicePreparation {...props} captureTerms={() => []} />)
+  expect(screen.getByText('热词与个人纠错词典').closest('details')?.open).toBe(false)
+  act(() => { store.set({ connected: false, error: null, catalog: null }) })
+  expect(screen.queryByText('热词与个人纠错词典')).toBeNull()
+})

@@ -5,6 +5,8 @@ import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/c
 import type { SpeechPreparationState, SpeechProviderId, SpeechProviderView, SpeechSelectionPatch } from '@deepseek-ai/dsh-experimental-speech-to-text/types'
 import type { VoiceInputInjected } from './VoiceInput.tsx'
 import { offeredLanguages, providerLabel, selectedProvider } from './guidance.ts'
+import { VocabularyPanel } from './VocabularyPanel.tsx'
+import { whisper } from './vocabulary.ts'
 import { MicrophonePicker } from './MicrophonePicker.tsx'
 import { NS } from './locales.ts'
 import css from './VoiceInput.module.css'
@@ -140,7 +142,7 @@ export function PreparationCard({ provider, connected, prepare, cancelPreparatio
 /** Recognition preferences and preparation cards shared by plugin details and Settings. */
 export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn, ...props }: Pick<InjectFace<VoiceInputInjected>,
   'useSpeechReadiness' | 'useAccountSignIn' | 'signIn' | 'configure' | 'prepare' | 'cancelPreparation' | 'createRecording'
-  | 'useMicrophoneDevice' | 'selectMicrophone'> & PropsLocale<typeof NS>) {
+  | 'useMicrophoneDevice' | 'selectMicrophone' | 'captureTerms'> & PropsLocale<typeof NS>) {
   const readiness = useSpeechReadiness(value => value), catalog = readiness.catalog
   const signInPresent = useAccountSignIn(present => present)
   const [saving, setSaving] = useState(false), [error, setError] = useState('')
@@ -191,6 +193,8 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
       {catalog.selection.mode === 'auto' && <p className={css.metric}>{props.t('selection.autoHelp')}</p>}
       {error && <p role="alert">{props.t('failed', { message: error })}</p>}
     </div>}
+    {props.captureTerms && catalog?.providers.some(item => item.id === whisper)
+      && <VocabularyPanel chinese={props.t('dictate') === '听写'} />}
     {cards.map(provider => <PreparationCard key={provider.id} provider={provider} connected={readiness.connected}
       signIn={signInPresent ? signIn : undefined} {...props} />)}
     {!catalog && <p role="status">{props.t('loading')}</p>}

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /** The optional namespace and microphone ownership follow Client plugin disposal. */
 import assert from 'node:assert/strict'
 import { Recording } from '../src/client/audio.ts'
@@ -9,9 +10,13 @@ import { RemoteError, type TypertRemoteContribution } from '@deepseek-ai/dsh-typ
 import { expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { mountVoiceInput, inject } from '../src/client/mount.ts'
+import { ShortcutRegistry } from '../../../client/shortcuts/src/client/registry.ts'
+import { apply as maikoApply } from '../src/client/maiko.ts'
 import { apply as hostApply } from '../src/index.ts'
 import { VoiceInput, type VoiceInputInjected } from '../src/client/VoiceInput.tsx'
 import { captureFixture } from './audio-fixture.client.ts'
+
+vi.mock('@deepseek-ai/dsh-experimental-api-speech-to-text/remote', () => ({ get default() { return REMOTE } }))
 
 const REMOTE: TypertRemoteContribution = {
   package: '@deepseek-ai/dsh-experimental-api-speech-to-text',
@@ -201,4 +206,76 @@ it('joins the same audio closure when cancellation overlaps Client plugin withdr
       try { await b.ctx.fiber.dispose() } finally { vi.unstubAllGlobals() }
     }
   }
+})
+
+it('MAIKO binds the local bundle, registers one desktop shortcut and cleans up its Remote', async () => {
+  const b = await fixture()
+  const shortcuts = new ShortcutRegistry('desktop', 'macos')
+  b.ctx.provide('shortcuts', shortcuts as never)
+  try {
+    const fiber = b.ctx.plugin({ inject: [...inject], apply: maikoApply })
+    await fiber
+    const actions = b.ctx.slots.entries('conversation.input.activity').find(item => item.component === VoiceInput)!.inject!()
+    assertVoiceActions(actions)
+    await vi.waitFor(() => { expect(actions.dictation?.keycaps.getSnapshot()).toContain('D') })
+    actions.openSettings()
+    expect(b.openBundle).toHaveBeenCalledWith('@local/maiko-voice')
+    expect(shortcuts.catalog.getSnapshot()).toHaveLength(1)
+    await fiber.dispose()
+  } finally { await b.ctx.fiber.dispose() }
+  expect(shortcuts.catalog.getSnapshot()).toHaveLength(0)
+  expect(b.unmount).toHaveBeenCalledOnce()
+})
+
+it('MAIKO preview and dictation follow the OS input across headset changes and honor explicit device selection', async () => {
+  const b = await fixture(), audio = captureFixture()
+  const track = audio.stream.getAudioTracks()[0]!
+  let system = 'AirPods'
+  audio.getUserMedia.mockImplementation(async ({ audio: constraints }) => {
+    const device = typeof constraints === 'object' ? constraints.deviceId : undefined
+    const exact = typeof device === 'object' && !Array.isArray(device) ? device.exact : undefined
+    track.label = exact === 'default' ? system : exact === 'usb' ? 'USB microphone' : 'BlackHole'
+    return audio.stream
+  })
+  try {
+    await b.ctx.plugin({ inject: [...inject], apply: maikoApply })
+    const actions = b.ctx.slots.entries('conversation.input.activity').find(item => item.component === VoiceInput)!.inject!()
+    assertVoiceActions(actions)
+    actions.selectMicrophone({ id: '', label: '' })
+    const preview = actions.createRecording()
+    await preview.preview()
+    expect(preview.deviceInfo()?.label).toBe('AirPods')
+    await preview.dispose()
+    system = 'MacBook Pro'
+    const recording = actions.createRecording()
+    await recording.start()
+    expect(recording.deviceInfo()?.label).toBe('MacBook Pro')
+    await recording.dispose()
+    actions.selectMicrophone({ id: 'usb', label: 'USB microphone' })
+    const pinned = actions.createRecording()
+    await pinned.start()
+    expect(pinned.deviceInfo()?.label).toBe('USB microphone')
+    await pinned.dispose()
+    actions.selectMicrophone({ id: '', label: '' })
+  } finally {
+    try { await b.ctx.fiber.dispose() } finally { vi.unstubAllGlobals() }
+  }
+})
+
+it('uses contextual transcription only for the local MAIKO Whisper provider', async () => {
+  const b = await fixture()
+  const fetch = vi.fn().mockResolvedValue(Response.json({ text: 'OK' }))
+  vi.stubGlobal('fetch', fetch)
+  try {
+    await b.ctx.plugin({ inject: [...inject], apply: maikoApply })
+    const actions = b.ctx.slots.entries('conversation.input.activity').find(item => item.component === VoiceInput)!.inject!()
+    assertVoiceActions(actions)
+    const signal = new AbortController().signal
+    expect(actions.captureTerms?.('' as never)).toEqual([])
+    const request = { language: 'zh', audioBase64: 'test', providerId: 'whisper-large-v3-turbo' as SpeechProviderId }
+    expect(await actions.transcribe(request, signal, ['周报'])).toEqual({ ok: true, value: { text: 'OK' } })
+    await actions.transcribe({ ...request, providerId: 'sensevoice-local' as SpeechProviderId }, signal, ['周报'])
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(b.transcribe).toHaveBeenCalledOnce()
+  } finally { vi.unstubAllGlobals(); await b.ctx.fiber.dispose() }
 })

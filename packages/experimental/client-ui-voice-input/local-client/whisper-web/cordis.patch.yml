@@ -1,0 +1,11 @@
+# Shared by Web and Desktop. Load after @local/maiko-voice, which owns the UI and speech service.
+- id: speech-to-text
+  config:
+    defaultProvider: whisper-large-v3-turbo
+    autoOrder: [whisper-large-v3-turbo, sensevoice-local]
+    language: zh
+- insert:
+    - id: maiko-whisper-web
+      name: '@local/maiko-whisper-web'
+      config:
+        dataRoot: !!js dshHomePath('speech-to-text')

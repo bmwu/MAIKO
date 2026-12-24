@@ -397,3 +397,114 @@ it.each(['later', 'escape', 'ready', 'session'])('dismisses unavailable recognit
     expect(screen.getByRole('dialog')).toBeTruthy()
   }
 })
+
+function maikoFixture() {
+  const b = fixture()
+  let invoke: (() => void) | undefined
+  const dictation = {
+    bind: (_target: HTMLElement, startRecording: () => void) => {
+      invoke = startRecording
+      return () => { invoke = undefined }
+    },
+    keycaps: createSnapshotStore<readonly string[]>(['⇧', '⌘', 'D']),
+  }
+  const props = { ...b.props, dictation }
+  b.view.rerender(<VoiceInput {...props} />)
+  return { ...b, props, invoke: () => invoke }
+}
+
+it('MAIKO starts from the shortcut, Escape transcribes exactly once and leaves the message unsent', async () => {
+  const b = maikoFixture()
+  const run = b.invoke()
+  if (!run) throw new Error('missing dictation action')
+  act(() => { run(); run() })
+  await screen.findByRole('button', { name: zh.stop })
+  expect(b.capture.start).toHaveBeenCalledOnce()
+  expect(b.invoke()).toBeUndefined()
+  expect(screen.getByText('00:00')).toBeTruthy()
+  expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(false)
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => { expect(b.inputActions.insertText).toHaveBeenCalledOnce() })
+  expect(b.transcribe).toHaveBeenCalledOnce()
+  expect(b.inputActions.submit).not.toHaveBeenCalled()
+  expect(b.invoke()).toBeTypeOf('function')
+  b.view.rerender(<VoiceInput {...b.props} locked />)
+  expect(b.invoke()).toBeUndefined()
+})
+
+it('MAIKO keeps the recording during composing, a menu or modified Escape, and X discards it', async () => {
+  const b = maikoFixture()
+  await start()
+  fireEvent.keyDown(document, { key: 'Escape', isComposing: true })
+  fireEvent.keyDown(document, { key: 'Escape', repeat: true })
+  fireEvent.keyDown(document, { key: 'Escape', shiftKey: true })
+  const menu = document.createElement('div')
+  menu.setAttribute('role', 'menu')
+  document.body.append(menu)
+  try { fireEvent.keyDown(document, { key: 'Escape' }) } finally { menu.remove() }
+  expect(b.capture.stop).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: zh.cancel }))
+  expect(b.capture.dispose).toHaveBeenCalledOnce()
+  expect(b.transcribe).not.toHaveBeenCalled()
+  expect(b.inputActions.insertText).not.toHaveBeenCalled()
+})
+
+it.each(['session', 'blur', 'cancel'])('MAIKO discards late transcription on %s', async (reason) => {
+  const b = maikoFixture()
+  const result = Promise.withResolvers<RemoteResult<Transcript>>()
+  b.transcribe.mockReturnValueOnce(result.promise)
+  await start()
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => { expect(b.transcribe).toHaveBeenCalledOnce() })
+  if (reason === 'blur') fireEvent.blur(window)
+  else if (reason === 'cancel') fireEvent.click(screen.getByRole('button', { name: zh.cancel }))
+  else b.view.rerender(<VoiceInput {...b.props} sessionId={'other' as SessionId} />)
+  result.resolve({ ok: true, value: transcript })
+  await act(async () => {})
+  expect(b.inputActions.insertText).not.toHaveBeenCalled()
+  expect(b.inputActions.submit).not.toHaveBeenCalled()
+})
+
+it('MAIKO measures elapsed recording time and removes the clock on cancellation', async () => {
+  maikoFixture()
+  vi.useFakeTimers({ toFake: ['performance', 'setInterval', 'clearInterval'] })
+  await start()
+  act(() => { vi.advanceTimersByTime(61000) })
+  expect(screen.getByText('01:01').getAttribute('datetime')).toBe('PT61S')
+  fireEvent.click(screen.getByRole('button', { name: zh.cancel }))
+  expect(screen.queryByText('01:01')).toBeNull()
+})
+
+it.each([
+  ['给我生成一个mark down格式的M D文档。', '给我生成一个Markdown格式的MD文档。'],
+  ['导出 markdown 文件和 md 文档', '导出 Markdown 文件和 MD 文档'],
+  ['Please mark down the price. CMD文件、readme.md文件、/markdown文件夹', 'Please mark down the price. CMD文件、readme.md文件、/markdown文件夹'],
+  ['马动的。合的D档。歌声。', '马动的。合的D档。歌声。'],
+])('MAIKO joins split document terms without guessing Chinese words or altering paths in %s', async (text, expected) => {
+  const b = maikoFixture()
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: { ...transcript, text } })
+  await start()
+  stop()
+  await waitFor(() => { expect(b.inputActions.insertText).toHaveBeenCalledWith(expected, expect.anything()) })
+  expect(b.transcribe).toHaveBeenCalledOnce()
+  expect(b.inputActions.submit).not.toHaveBeenCalled()
+})
+
+it('freezes the Whisper context at start and never collects it for unrelated providers', async () => {
+  const b = fixture()
+  const captureTerms = vi.fn(() => ['周报'])
+  b.view.rerender(<VoiceInput {...b.props} captureTerms={captureTerms} />)
+  await start()
+  stop()
+  await waitFor(() => { expect(b.transcribe).toHaveBeenCalledOnce() })
+  expect(captureTerms).not.toHaveBeenCalled()
+  const providerId = 'whisper-large-v3-turbo' as SpeechProviderId
+  const state = b.readiness.getSnapshot(), catalog = state.catalog!
+  act(() => { b.readiness.set({ ...state, catalog: { ...catalog, selection: { ...catalog.selection, providerId },
+    providers: [{ ...catalog.providers[0]!, id: providerId }] } }) })
+  await start()
+  expect(captureTerms).toHaveBeenCalledWith('one')
+  captureTerms.mockReturnValue(['其它文档'])
+  stop()
+  await waitFor(() => { expect(b.transcribe).toHaveBeenLastCalledWith(expect.objectContaining({ providerId }), expect.any(AbortSignal), ['周报']) })
+})
