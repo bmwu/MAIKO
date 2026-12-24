@@ -5,12 +5,24 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 
+/** Dedicated remote ref for workspace content. */
 export const branch = 'refs/heads/maiko-documents'
+/** Maximum duration of one push or fetch in milliseconds. */
 export const transferTimeout = 30 * 60_000
-export const key = (text: string) => createHash('sha256').update(text).digest('hex')
+/**
+ * Derive a filesystem-safe identifier for plugin state.
+ * @param text Workspace path, remote URL or version tuple.
+ * @returns Stable hexadecimal identifier.
+ */
+export const key = (text: string): string => createHash('sha256').update(text).digest('hex')
+/** Relative paths mapped to mode-qualified Git object IDs. */
 export type Tree = Map<string, string>
 
-/** Only normal repository URLs. Authentication stays with Git's credential helper or SSH agent. */
+/**
+ * Check for an SSH or HTTPS repository URL without embedded credentials.
+ * @param remote Candidate repository URL.
+ * @returns Whether Git may use the address.
+ */
 export function validRemote(remote: string): boolean {
   if (!remote || remote.length > 1024 || /\s|[\x00-\x1f\x7f?#\\]/.test(remote)) return false
   if (/^git@[\w.-]+:[\w.-][\w./-]*$/.test(remote)) return true
@@ -21,10 +33,20 @@ export function validRemote(remote: string): boolean {
   } catch { return false }
 }
 
+/**
+ * Extract the first workspace path component.
+ * @param path Relative workspace path.
+ * @returns Top-level filename or directory.
+ */
 export function pathRoot(path: string): string {
   return path.replace(/\/.*/s, '')
 }
 
+/**
+ * Check path components and allowed hidden namespaces.
+ * @param path Relative path to browse or select.
+ * @returns Whether the path is eligible.
+ */
 export function safePath(path: string): boolean {
   if (path.startsWith('"') || /[\x00-\x1f\x7f\\:]/.test(path)) return false
   const parts = path.split('/')
@@ -40,19 +62,37 @@ export function safePath(path: string): boolean {
     && !/^(?:credentials\.(?:json|ya?ml)|id_(?:rsa|ed25519)|.*\.(?:key|p12|pem|pfx|kdbx))$/i.test(part))
 }
 
+/**
+ * Reject unsafe file paths and bare hidden namespaces.
+ * @param path Workspace-relative file path.
+ */
 export function validatePath(path: string): void {
   if (!safePath(path) || (path.startsWith('.') && !path.includes('/'))) throw new Error('unsafe')
 }
 
-/** Only mirror a same-name, relative alias between the two workspace Skill directories. */
+/**
+ * Allow only same-name relative Skill aliases across the two workspace directories.
+ * @param path Relative alias path.
+ * @returns Expected relative target or an empty string.
+ */
 export function skillTarget(path: string): string {
   const m = /^\.(agents|claude)\/skills\/([\w.-]+)$/.exec(path)
   if (!m) return ''
   return '../../.' + (m[1] === 'agents' ? 'claude' : 'agents') + '/skills/' + String(m[2])
 }
 
+/**
+ * Remove optional mode information.
+ * @param value Mode-qualified tree entry.
+ * @returns Git object identifier.
+ */
 export function blobId(value: string): string { return value.slice(-40) }
 
+/**
+ * Replace a private state file through a sibling temporary file.
+ * @param path Destination filename.
+ * @param body Serialized content.
+ */
 export async function saveFile(path: string, body: string | Buffer): Promise<void> {
   const tmp = path + '.' + randomUUID()
   try {
@@ -61,6 +101,12 @@ export async function saveFile(path: string, body: string | Buffer): Promise<voi
   } finally { await rm(tmp, { force: true }) }
 }
 
+/**
+ * Read local state, falling back only for missing files.
+ * @param path JSON file path.
+ * @param fallback Value for an absent file.
+ * @returns Parsed state or the supplied default.
+ */
 export async function readJson<T>(path: string, fallback: T): Promise<T> {
   try { return JSON.parse(await readFile(path, 'utf8')) as T }
   catch (error) {
@@ -73,6 +119,13 @@ export async function readJson<T>(path: string, fallback: T): Promise<T> {
 export class DocumentGit {
   constructor(readonly root: string, readonly dir: string, readonly remote: string, readonly signal: AbortSignal) {}
 
+  /**
+   * Run noninteractive Git with a bounded lifetime.
+   * @param args Git command and arguments.
+   * @param input Standard input text.
+   * @param output Optional output file descriptor.
+   * @returns Captured binary output.
+   */
   async run(args: string[], input = '', output?: number): Promise<Buffer> {
     this.signal.throwIfAborted()
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')))
@@ -105,17 +158,30 @@ export class DocumentGit {
     })
   }
 
-  /** Send large blobs directly to a private temporary file, never through a JS buffer. */
-  async writeBlob(path: string, oid: string) {
+  /**
+   * Stream an attachment into a new private file.
+   * @param path Temporary destination.
+   * @param oid Git blob identifier.
+   */
+  async writeBlob(path: string, oid: string): Promise<void> {
     const file = await open(path, 'wx', 0o600)
     try { await this.run(['cat-file', 'blob', oid], '', file.fd) }
     finally { await file.close() }
   }
 
+  /**
+   * Read trimmed textual Git output.
+   * @param args Git command and arguments.
+   * @param input Standard input text.
+   * @returns Trimmed command output.
+   */
   async text(args: string[], input = ''): Promise<string> {
     return (await this.run(args, input)).toString().trim()
   }
 
+  /**
+   * Validate the workspace and initialize the private object store if missing.
+   */
   async open(): Promise<void> {
     if (await realpath(this.root) !== this.root) throw new Error('unsafe')
     await mkdir(this.dir, { recursive: true, mode: 0o700 })
@@ -124,6 +190,10 @@ export class DocumentGit {
     await this.run(['init', '--bare', '--quiet', '--object-format=sha1', this.dir])
   }
 
+  /**
+   * Fetch changes and reject rewritten remote history.
+   * @returns Last synchronized and current remote commits.
+   */
   async heads(): Promise<{ base: string; head: string }> {
     const base = await this.text(['for-each-ref', '--format=%(objectname)', 'refs/maiko/base'])
     const result = await this.text(['ls-remote', '--heads', '--', this.remote, branch])
@@ -140,6 +210,11 @@ export class DocumentGit {
     return { base, head }
   }
 
+  /**
+   * Validate and decode a Git tree.
+   * @param commit Revision or an empty string for an empty tree.
+   * @returns File paths and mode-qualified blob IDs.
+   */
   async tree(commit: string): Promise<Tree> {
     const result: Tree = new Map()
     if (!commit) return result
@@ -161,6 +236,12 @@ export class DocumentGit {
     return result
   }
 
+  /**
+   * Write a new commit in the private Git store.
+   * @param files Complete merged tree.
+   * @param parent Remote head or empty for an initial commit.
+   * @returns New commit identifier.
+   */
   async commit(files: Tree, parent: string): Promise<string> {
     await this.run(['read-tree', '--empty'])
     const entries = Array.from(files, ([path, value]) => {

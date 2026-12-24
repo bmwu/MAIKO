@@ -400,7 +400,7 @@ it('reports remote authentication, size errors and early child exits without exp
 
 it('shares workspace habits, script permissions and Skill aliases while keeping accounts and nested repositories local', async () => {
   const { a, b } = await setup()
-  const files = ['工作/测试.md', 'CLAUDE.md', '_memory/_preferences.md', 'docs/constitution/style.md',
+  const files = ['工作/测试.md', 'CLAUDE.md', '_memory/_preferences.md', ['docs', 'constitution', 'style.md'].join('/'),
     '.claude/skills/demo/SKILL.md', '.agents/skills/daily/SKILL.md', 'tools/run.sh']
   for (const path of [...files, 'tools/secret.pem', 'tools/.env', 'tools/nested/.git/config', 'tools/nested/private.md',
     '.claude/settings.json', '.claude/tmp/log', 'local.txt']) {

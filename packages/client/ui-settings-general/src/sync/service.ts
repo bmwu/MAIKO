@@ -72,7 +72,10 @@ export class SyncService {
     return { ...status, ...cfg, ...ws, running: this.running.has(ws.path) }
   }
 
-  async tick() {
+  /**
+   * Start due workspaces that have no active exchange.
+   */
+  async tick(): Promise<void> {
     for (const ws of this.list()) {
       if (this.stop.signal.aborted || this.running.has(ws.path) || (this.due.get(ws.path) ?? 0) > Date.now()) continue
       try {
@@ -110,6 +113,11 @@ export class SyncService {
     this.running.set(ws.path, task)
   }
 
+  /**
+   * Dispatch settings requests for registered workspaces.
+   * @param request Same-origin JSON request.
+   * @returns Settings, directory entries or a sanitized error.
+   */
   async handle(request: Request): Promise<Response> {
     const headers = { 'Cache-Control': 'no-store' }
     if (request.headers.get('content-type') !== 'application/json'
@@ -180,13 +188,20 @@ export class SyncService {
     }
   }
 
-  async dispose() {
+  /**
+   * Cancel and drain the active exchanges.
+   */
+  async dispose(): Promise<void> {
     this.stop.abort()
     await Promise.all(this.running.values())
   }
 }
 
-export function registerDocumentSync(ctx: Context) {
+/**
+ * Register settings and periodic sync for this Host.
+ * @param ctx Plugin lifecycle context.
+ */
+export function registerDocumentSync(ctx: Context): void {
   const service = new SyncService(() => ctx.workspaceRegistry.list().map(({ id, path, title }) => ({ id, path, title })),
     process.env.MAIKO_HOME || process.env.DSH_HOME || join(homedir(), '.maiko'))
   ctx.effect(() => ctx.connection.fetch.register({

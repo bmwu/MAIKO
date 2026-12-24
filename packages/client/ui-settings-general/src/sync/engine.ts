@@ -5,8 +5,11 @@ import { includes, partial, preset, type Rules, type Entry } from '../scope.ts'
 import { blobId, branch, DocumentGit, key, pathRoot, readJson, safePath, saveFile, skillTarget, validatePath, type Tree } from './git.ts'
 
 interface Stamp { stamp: string; oid: string }
+/** A divergent path with a choice ID tied to its exact versions. */
 export interface Conflict { path: string; id: string; local: boolean; remote: boolean }
+/** Counts for one exchange and any unresolved conflicts. */
 export interface Outcome { uploaded: number; downloaded: number; conflicts: Conflict[]; backup: string }
+/** User decisions keyed by the version-specific conflict ID. */
 export type Choices = Record<string, 'local' | 'remote'>
 
 async function stat(path: string) {
@@ -39,7 +42,12 @@ async function guard(root: string, path: string, create = false): Promise<void> 
   }
 }
 
-// Browse one level at a time. A client cannot supply an absolute path or follow a symlink.
+/**
+ * List one directory level without traversing symbolic links.
+ * @param root Canonical workspace directory.
+ * @param rel Relative folder or the empty string for the root.
+ * @returns Selectable children, directories first.
+ */
 export async function children(root: string, rel: string): Promise<Entry[]> {
   if (rel) await guard(root, rel + '/skills')
   const folder = join(root, rel)
@@ -185,7 +193,13 @@ async function download(git: DocumentGit, names: string[], files: Tree, rows: Re
   }
 }
 
-/** Compare each exact path against the last completed exchange. Never force a push. */
+/**
+ * Compare exact paths against the last completed exchange without force pushing.
+ * @param git Workspace Git operations.
+ * @param choices Explicit resolutions for this attempt.
+ * @param rules Local selection including exceptions.
+ * @returns Exchange counts or conflicts requiring user input.
+ */
 export async function synchronize(git: DocumentGit, choices: Choices = {}, rules = preset()): Promise<Outcome> {
   await git.open()
   const dir = dirname(git.dir)
