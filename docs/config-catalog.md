@@ -283,7 +283,7 @@ export interface Config {
 ```ts config-catalog
 /** Session Controller deployment policy. */
 export interface Config {
-  /** Mount local Claude Code and Codex routes for the Web and desktop workbench. */
+  /** Mount local Claude Code, Codex and Grok Build routes for the Web and desktop workbench. */
   readonly workbenchCli?: boolean
   /** Override platform desktop-opener detection. */
   readonly nativeOpen?: boolean
@@ -713,6 +713,45 @@ export interface ContextMenuConfig {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-context-menu -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-conversation -->
+<a id="deepseek-aidsh-client-ui-conversation"></a>
+
+## `@deepseek-ai/dsh-client-ui-conversation`
+
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/client/ui-conversation/src/index.ts:18`](../packages/client/ui-conversation/src/index.ts)
+
+```ts config-catalog
+/** Live composer preferences and host-only generation limits. */
+export type Config = ConversationConfig & SuggestionLimits
+
+/** Live preferences; the browser receives every field through its synced Config. */
+export interface ConversationConfig {
+  /** Whether the composer offers a follow-up draft after a turn. */
+  nextMessage: Volatile<boolean>
+  /** Delivery mode for Enter while the addressed agent is busy. */
+  busyEnter: Volatile<BusyEnterBehavior>
+  /** Maximum generic-file uploads allowed to run concurrently in browser Workers. */
+  maxConcurrentFileUploads: Volatile<number>
+}
+
+/** Host-only limits for a single supplemental request. */
+export interface SuggestionLimits {
+  /** Time limit in milliseconds for generating a missing draft. */
+  suggestionTimeoutMs: number
+  /** Maximum output tokens for the supplemental response. */
+  suggestionMaxTokens: number
+  /** Maximum characters from the latest user message. */
+  suggestionQuestionChars: number
+  /** Maximum characters from the final assistant response. */
+  suggestionReplyChars: number
+}
+
+/** Configurable meaning of plain Enter while the addressed agent is busy. */
+export type BusyEnterBehavior = typeof BUSY_ENTER_BEHAVIORS[number]
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-conversation -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-office-frame-forwarding -->
 <a id="deepseek-aidsh-client-ui-office-frame-forwarding"></a>
 
@@ -856,10 +895,14 @@ export interface ModelsConfig {
   claudeEnabled?: Volatile<boolean>
   /** Make the locally installed Codex CLI available in the workbench. */
   codexEnabled?: Volatile<boolean>
+  /** Enable the local Grok Build CLI. */
+  grokEnabled?: Volatile<boolean>
   /** Extra Claude Code model IDs separated by commas or spaces. */
   claudeModels?: Volatile<string>
   /** Extra Codex model IDs separated by commas or spaces. */
   codexModels?: Volatile<string>
+  /** Additional Grok Build model IDs. */
+  grokModels?: Volatile<string>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-settings-models -->
@@ -2180,6 +2223,31 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-headless -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-hindsight-memory -->
+<a id="deepseek-aidsh-hindsight-memory"></a>
+
+## `@deepseek-ai/dsh-hindsight-memory`
+
+- `inject`: `agents`
+- `source`: [`packages/extensions/hindsight-memory/src/index.ts:73`](../packages/extensions/hindsight-memory/src/index.ts)
+
+```ts config-catalog
+/** Options for the Hindsight plugin. */
+type Config = {
+  /** Bind read-only recall to an existing workspace and bank. Omit to use the upstream Hindsight plugin. */
+  localRecall?: LocalRecall
+}
+
+/** Exact session root and existing bank on the local Hindsight server. */
+export interface LocalRecall {
+  /** Absolute directory that must match the session working directory. */
+  workspace: string
+  /** Existing Hindsight bank identifier used for local queries. */
+  bank: string
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-hindsight-memory -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-hmr -->
 <a id="deepseek-aidsh-hmr"></a>
@@ -3916,7 +3984,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-schedule`
 
 - `inject`: `agents` · `sessions` · `storageDomain` · `sessionPersistence`
-- `source`: [`packages/schedule/schedule/src/index.ts:87`](../packages/schedule/schedule/src/index.ts)
+- `source`: [`packages/schedule/schedule/src/index.ts:88`](../packages/schedule/schedule/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the Host Schedule domain. */
@@ -6217,7 +6285,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-commands` | — | [`packages/client/ui-commands/src/index.ts`](../packages/client/ui-commands/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-connector-account` | — | [`packages/client/ui-connector-account/src/index.ts`](../packages/client/ui-connector-account/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-connectors` | — | [`packages/experimental/client-ui-connectors/src/index.ts`](../packages/experimental/client-ui-connectors/src/index.ts) |
-| `@deepseek-ai/dsh-client-ui-conversation` | — | [`packages/client/ui-conversation/src/index.ts`](../packages/client/ui-conversation/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-cordis` | — | [`packages/extensions/ui-cordis/src/index.ts`](../packages/extensions/ui-cordis/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-creation-recommendations` | — | [`packages/client/ui-creation-recommendations/src/index.ts`](../packages/client/ui-creation-recommendations/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-deliverables` | `connection` · `sessionQuery` · `sessionController` · `workspaceFiles` · `fs` · `sandboxPolicy` · `workspaceChanges` | [`packages/client/ui-deliverables/src/index.ts`](../packages/client/ui-deliverables/src/index.ts) |
@@ -6295,7 +6362,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-fs-ssh` | `ssh` · `sandboxPolicy` | [`packages/ssh/fs-ssh/src/index.ts`](../packages/ssh/fs-ssh/src/index.ts) |
 | `@deepseek-ai/dsh-goal-round-driver` | `agents` · `goals` · `sessions` | [`packages/goal/goal-round-driver/src/index.ts`](../packages/goal/goal-round-driver/src/index.ts) |
 | `@deepseek-ai/dsh-harness-dev-context` | `systemPrompt` · `sessionProjections` · `webApp` | [`packages/context/harness-dev-context/src/index.ts`](../packages/context/harness-dev-context/src/index.ts) |
-| `@deepseek-ai/dsh-hindsight-memory` | `agents` | [`packages/extensions/hindsight-memory/src/index.ts`](../packages/extensions/hindsight-memory/src/index.ts) |
 | `@deepseek-ai/dsh-host-directory-picker-auto` | `webServer` · `connection` · `loader` | [`packages/host/directory-picker-auto/src/index.ts`](../packages/host/directory-picker-auto/src/index.ts) |
 | `@deepseek-ai/dsh-host-directory-picker-native` | — | [`packages/host/directory-picker-native/src/index.ts`](../packages/host/directory-picker-native/src/index.ts) |
 | `@deepseek-ai/dsh-host-plugin-inventory` | `loader` | [`packages/host/plugin-inventory/src/index.ts`](../packages/host/plugin-inventory/src/index.ts) |
@@ -6308,6 +6374,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-plugin-recommendations` | `pluginManager` · `agents` · `skills` · `actionCards` | [`packages/extensions/plugin-recommendations/src/index.ts`](../packages/extensions/plugin-recommendations/src/index.ts) |
 | `@deepseek-ai/dsh-sandbox-policy-git` | `fs` · `sandboxPolicy` · `workingDirectory` | [`packages/experimental/sandbox-policy-git/src/index.ts`](../packages/experimental/sandbox-policy-git/src/index.ts) |
 | `@deepseek-ai/dsh-sandbox-ssh` | `ssh` | [`packages/ssh/sandbox-ssh/src/index.ts`](../packages/ssh/sandbox-ssh/src/index.ts) |
+| `@deepseek-ai/dsh-script-schedule` | `storageDomain` · `subprocess` | [`packages/schedule/script-schedule/src/index.ts`](../packages/schedule/script-schedule/src/index.ts) |
 | `@deepseek-ai/dsh-session` | — | [`packages/core/session/src/index.ts`](../packages/core/session/src/index.ts) |
 | `@deepseek-ai/dsh-session-checkpoint-policy` | `llm` · `sessionPersistence` · `sessions` · `tools` | [`packages/session/session-checkpoint-policy/src/index.ts`](../packages/session/session-checkpoint-policy/src/index.ts) |
 | `@deepseek-ai/dsh-session-projection` | — | [`packages/session/session-projection/src/index.ts`](../packages/session/session-projection/src/index.ts) |

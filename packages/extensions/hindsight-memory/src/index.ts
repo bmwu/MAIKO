@@ -69,12 +69,18 @@ export function configureHindsightBootstrap(
   return { configPath, defaultedToLocalDaemon: true }
 }
 
+/** Options for the Hindsight plugin. */
+type Config = {
+  /** Bind read-only recall to an existing workspace and bank. Omit to use the upstream Hindsight plugin. */
+  localRecall?: LocalRecall
+}
+
 /**
  * Select one lifecycle. Local recall never starts the upstream daemon or writer.
  * @param ctx Cordis context that owns the Hindsight lifecycle and tools.
  * @param config Optional explicit read-only binding for one local workspace.
  */
-export function apply(ctx: Context, config: { localRecall?: LocalRecall } = {}): void {
+export function apply(ctx: Context, config: Config = {}): void {
   if ('localRecall' in config) {
     installLocalRecall(ctx, config.localRecall)
     return

@@ -19,7 +19,7 @@ export type Config = ConversationConfig & SuggestionLimits
 
 /** Only volatile preferences are projected to the browser. */
 export const Config = z.object({
-  [BUSY_ENTER_FIELD]: ConversationSettingsFields[BUSY_ENTER_FIELD].volatile(),
+  busyEnter: ConversationSettingsFields[BUSY_ENTER_FIELD].volatile(),
   nextMessage: ConversationSettingsFields.nextMessage.volatile(),
   suggestionTimeoutMs: z.natural().min(1).max(2_147_483_647).default(20_000),
   suggestionMaxTokens: z.natural().min(1).default(512),

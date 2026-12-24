@@ -74,7 +74,7 @@ async function usable(root: string, area: string, fact: Fact, meta: NonNullable<
  * @param prompt - User request for historical context.
  * @returns The query text, distinct search terms and selected vault area.
  */
-export function wikiQuery(prompt: string) {
+export function wikiQuery(prompt: string): { query: string; terms: string[]; area: string } {
   const query = topicOf(prompt)
   const terms = termsOf(query)
   const area = /生活目录|生活[/区]|个人生活|我的投资|我的持仓|家庭理财/.test(prompt) ? '生活' : '工作'

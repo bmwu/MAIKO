@@ -72,7 +72,7 @@ it('renders session candidates separately from Wiki paths and keeps missing tran
   expect(view.get('none')?.items).toEqual([])
 })
 
-it('keeps the selected session handover text alongside its provenance instead of interpreting it as a file', () => {
+it('preserves the selected session excerpt when the handover includes a session code', () => {
   const match = { source: 'MAIKO', title: '验收方案', code: 'MK-0123456789', time: '2026-12-20T08:00:00Z', excerpt: '末次回复：已完成' }
   const view = feed([begin(1), recalled(10, '接手 库 session-history\n' + JSON.stringify(match)), answer(1, 'read')]).source.getSnapshot()
   expect(view.get('read')?.items[0]?.excerpt).toBe(match.excerpt)

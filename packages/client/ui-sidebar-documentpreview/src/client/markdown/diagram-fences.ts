@@ -1,7 +1,7 @@
 /** Adapted from SoloMD 55e996f cm-live-blocks.ts (MIT, see LICENSE.SoloMD). */
 import { syntaxTree } from '@codemirror/language'
 import { StateEffect, StateField, type EditorState, type Range } from '@codemirror/state'
-import { Decoration, WidgetType, EditorView } from '@codemirror/view'
+import { Decoration, WidgetType, EditorView, type DecorationSet } from '@codemirror/view'
 import type { MarkdownLivePreviewOptions } from './MarkdownLivePreview.ts'
 import { mountDiagram } from './mermaid.ts'
 
@@ -62,7 +62,11 @@ export class DiagramToggle {
  * @param options - Editor integration and labels for the preview and fold controls.
  * @returns A state field tracking fold controls, hidden ranges and diagram previews.
  */
-export function diagramFences(options: MarkdownLivePreviewOptions) {
+export function diagramFences(options: MarkdownLivePreviewOptions): StateField<{
+  toggles: Map<number, DiagramToggle>
+  hidden: DecorationSet
+  previews: DecorationSet
+}> {
   function build(state: EditorState, expanded: Set<number>) {
     const toggles = new Map<number, DiagramToggle>()
     const previews: Range<Decoration>[] = []
