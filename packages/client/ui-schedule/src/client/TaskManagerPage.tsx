@@ -27,6 +27,10 @@ import css from './TaskManagerPage.module.css'
 /** Injected catalog and task actions for the management page. */
 export interface TaskManagerInjected extends TaskDetailInjected {
   readonly loadModels?: import('./ScriptTasks.tsx').TaskModelLoader | undefined
+  /** Reveal the Markdown report attached to a completed attempt.
+   * @param report - Original workspace and relative document path.
+   */
+  readonly onOpenResult?: import('./ScriptTasks.tsx').OpenResult | undefined
   readonly scripts?: ScriptApi
   /** Host task catalog with its query and deletion state. */
   readonly hooks: { readonly catalog: HostObservable<CatalogSnapshot<ScheduleCatalogEntry>> }
@@ -365,7 +369,8 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
           </div>
         </div>
       </div>
-      {scriptId !== undefined && <ScriptDialog loadModels={props.loadModels} key={scriptId} selected={scriptId} catalog={scripts} t={t}
+      {scriptId !== undefined && <ScriptDialog onOpenResult={props.onOpenResult} loadModels={props.loadModels} key={scriptId}
+        selected={scriptId} catalog={scripts} t={t}
         close={() => { setScriptId(undefined) }} />}
       {manualOpen ? <TaskDetail {...detail.props}
         method={props.scripts && <div className={css.method}>

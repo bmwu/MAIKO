@@ -1666,6 +1666,14 @@
 }
 
 .scriptContent .scriptForm { flex: none; }
+
+.runHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
 .scriptDialog > :last-child { flex-wrap: wrap; }
 .scriptDialog .deleteButton { margin-inline-end: auto; }
 .scriptDialog .confirmActions { flex: 1 1 auto; }

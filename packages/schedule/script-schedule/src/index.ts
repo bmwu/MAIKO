@@ -7,6 +7,7 @@ import { principalOf, Remote, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import { z } from 'zod'
 import { ScriptEngine, type StoredTask } from './engine.ts'
 import { programSchema, readRegistry, scriptPolicySchema, scriptModelSchema } from './registry.ts'
+import { resultDocumentSchema } from './result-document.ts'
 import { runner } from './runner.ts'
 import type { ScriptCommand, ScriptResponse, ScriptSnapshot } from './types.ts'
 
@@ -38,6 +39,7 @@ const taskSchema = z.strictObject({
         aiStatus: z.enum(['primary', 'backup', 'failed']).optional(),
         aiModel: scriptModelSchema.optional(),
         reason: z.string().max(64).optional(),
+        resultDocument: resultDocumentSchema.optional(),
         exitCode: z.int().optional(),
         delivery: z.enum(['sent', 'failed', 'skipped']).optional(),
         source: z.enum(['manual', 'scheduled', 'retry']),

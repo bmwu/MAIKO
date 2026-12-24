@@ -175,7 +175,12 @@ function ScriptModels({ load, models, change, t, disabled }: {
   </div>
 }
 
+type Report = NonNullable<ScriptRun['resultDocument']>
+/** Open a single attempt's report in the workspace document pane. */
+export type OpenResult = (report: Report) => void
+
 interface FormProps {
+  onOpenResult?: OpenResult | undefined
   loadModels?: TaskModelLoader | undefined
   catalog: Catalog
   t: Translate
@@ -183,9 +188,9 @@ interface FormProps {
 }
 
 /** Inspect or update the saved task. Creation always lives in the manual editor. */
-export function ScriptDialog({ catalog, t, loadModels, selected, close }: FormProps & { selected: string }) {
+export function ScriptDialog({ catalog, t, loadModels, selected, close, onOpenResult }: FormProps & { selected: string }) {
   const task = catalog.result?.snapshot.tasks.find(item => item.id === selected)
-  if (task) return <ScriptForm loadModels={loadModels} key={selected} catalog={catalog} t={t}
+  if (task) return <ScriptForm onOpenResult={onOpenResult} loadModels={loadModels} key={selected} catalog={catalog} t={t}
     task={task} hybrid={!!task.program?.ai} close={close} />
   return <Modal open className={css.scriptDialog as string} contentClassName={css.confirmContent as string}
     title={t('detail.label')} closeLabel={t('clear.close')} onClose={close}>
@@ -194,7 +199,7 @@ export function ScriptDialog({ catalog, t, loadModels, selected, close }: FormPr
 }
 
 /** The same program, timing and conditional AI settings are editable after creation. */
-export function ScriptForm({ catalog, t, loadModels, task, hybrid, close, created, inactive }: FormProps & {
+export function ScriptForm({ catalog, t, loadModels, task, hybrid, close, created, inactive, onOpenResult }: FormProps & {
   task?: ScriptTask
   hybrid: boolean
   inactive?: boolean
@@ -374,7 +379,17 @@ export function ScriptForm({ catalog, t, loadModels, task, hybrid, close, create
           {!task.history.length && <span>{t('script.never')}</span>}
           {task.history.map(run => (
             <div key={run.id}>
-              {outcome(run, t)}
+              <div className={css.runHeader}>
+                <span>{outcome(run, t)}</span>
+                {run.resultDocument && onOpenResult && (
+                  <Button size="sm" disabled={!!dirty}
+                    title={dirty ? t('script.saveBeforeView') : run.resultDocument.path} onClick={() => {
+                      if (!run.resultDocument) return
+                      close()
+                      onOpenResult(run.resultDocument)
+                    }}>{t('script.viewResult')}</Button>
+                )}
+              </div>
               {run.aiStatus && <div className={css.rowSummary}>{t(`policy.ai.${run.aiStatus}`)}
                 {run.aiModel && ' · ' + modelName(run.aiModel)}</div>}
               {['failed', 'startup', 'transient'].includes(run.status) && (

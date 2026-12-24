@@ -56,6 +56,8 @@ export interface ScriptRun {
   delivery?: 'sent' | 'failed' | 'skipped' | undefined
   /** Bounded diagnostic category, never raw subprocess output. */
   reason?: string | undefined
+  /** Markdown report for this attempt, bound to the original workspace even after task edits. */
+  resultDocument?: { workspace: string; path: string } | undefined
   exitCode?: number | undefined
 }
 /** Schedule settings and recent attempts visible in the desktop editor. */

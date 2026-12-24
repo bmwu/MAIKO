@@ -359,3 +359,19 @@ it('closes a real running script and restores its schedule and a single startup 
   await hosts.shift()!()
   expect((await (await open()).list()).interruptedTitles).toEqual([])
 })
+
+it('persists only the vault-relative report of a completed run, including a review with no changes', async () => {
+  const vault = await import('node:fs/promises').then(fs => fs.realpath(home))
+  const path = '工作/03-输出/工作文档整理/2026-12-24/批次一.md'
+  mkdirSync(join(vault, '工作/03-输出/工作文档整理/2026-12-24'), { recursive: true })
+  writeFileSync(join(vault, path), '# 修改前后对比')
+  const report = { changed: false, resultDocument: path, private: 'must-not-persist' }
+  configure(process.execPath, ['-e', 'console.log(' + JSON.stringify(JSON.stringify(report)) + ')', '--', '--vault', vault])
+  const service = await open()
+  const first = await run(service)
+  expect(first).toMatchObject({ status: 'unchanged', resultDocument: { workspace: vault, path } })
+  await hosts.shift()!()
+  const snapshot = await (await open()).list()
+  expect(snapshot.tasks[0]?.history[0]).toEqual(first)
+  expect(JSON.stringify(snapshot)).not.toContain('must-not-persist')
+})

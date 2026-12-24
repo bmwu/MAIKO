@@ -19,7 +19,7 @@ import type { ClearEndedOutcome } from './clear-ended.ts'
 /** One reported outcome; `seq` keys the banner so a re-show restarts it. */
 export type DeleteToastState =
   | { readonly kind: 'interrupted'; readonly title: string; readonly count: number; readonly seq: number }
-  | { readonly kind: 'deleted' | 'deleteFailed'; readonly seq: number }
+  | { readonly kind: 'deleted' | 'deleteFailed' | 'openFailed'; readonly seq: number }
   | { readonly kind: 'cleared'; readonly count: number; readonly seq: number }
   | { readonly kind: 'clearFailed'; readonly seq: number }
 
@@ -42,6 +42,8 @@ export interface DeleteToastSource {
    * @param titles - Task names supplied by the authorized scheduler.
    */
   readonly reportInterrupted: (titles: string[]) => void
+  /** Report an unavailable result workspace or document pane after closing the editor. */
+  readonly reportOpenFailed: () => void
   /** Clear the shown notice. */
   readonly dismiss: () => void
 }
@@ -77,6 +79,7 @@ export function createDeleteToastSource(): DeleteToastSource {
         ? { kind: 'cleared', count: outcome.count, seq: ++seq }
         : { kind: 'clearFailed', seq: ++seq })
     },
+    reportOpenFailed: () => { publish({ kind: 'openFailed', seq: ++seq }) },
     reportInterrupted(titles) {
       const title = titles[0]
       if (title) publish({ kind: 'interrupted', title, count: titles.length, seq: ++seq })
@@ -88,7 +91,7 @@ export function createDeleteToastSource(): DeleteToastSource {
 /** Props of the `shell.overlay` entry: the notice store and localized copy. */
 export type ScheduleDeleteToastProps = PropsRuntime<'shell.overlay'>
   & PropsLocale<'schedule.manager'>
-  & InjectFace<Omit<DeleteToastSource, 'report' | 'reportClear' | 'reportInterrupted'>>
+  & InjectFace<Omit<DeleteToastSource, 'report' | 'reportClear' | 'reportInterrupted' | 'reportOpenFailed'>>
 
 /**
  * Render the current deletion notice: a success banner for a confirmed deletion
@@ -102,6 +105,8 @@ export function ScheduleDeleteToast({ useToast, dismiss, t }: ScheduleDeleteToas
   if (toast === null) return null
   const key = `schedule-delete-${String(toast.seq)}`
   switch (toast.kind) {
+    case 'openFailed':
+      return <Toast key={key} text={t('script.resultUnavailable')} icon={<IconWarningOutlineRegular />} onDone={dismiss} />
     case 'interrupted':
       return <Toast key={key}
         text={t(toast.count === 1 ? 'script.interruptedOne' : 'script.interruptedMany', { title: toast.title, count: toast.count })}

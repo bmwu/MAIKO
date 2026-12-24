@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-subprocess'
+import { resultDocument } from './result-document.ts'
 import type { Launch, Result } from './engine.ts'
 
 const transient = [
@@ -136,6 +137,10 @@ export function runner(subprocess: Context['subprocess']): Launch {
       if (markers.includes('MAIKO_AI_STATUS=failed')) result.aiStatus = 'failed'
       else if (models.backup && markers.includes('MAIKO_AI_STATUS=backup')) result.aiStatus = 'backup'
       else if (markers.includes('MAIKO_AI_STATUS=primary')) result.aiStatus = 'primary'
+    }
+    if (result.status === 'success' || result.status === 'unchanged') {
+      const document = await resultDocument(argv, out.text)
+      if (document) result.resultDocument = document
     }
     if (!ai) return result
     if (ai.when === 'changed' && result.status === 'success' && !changed(out.text)) {

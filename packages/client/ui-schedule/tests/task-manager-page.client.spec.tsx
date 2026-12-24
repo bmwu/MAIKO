@@ -3055,3 +3055,25 @@ it('retains the conversation task retry policy and notification state independen
   fireEvent.change(input, { target: { value: '0' } })
   expect(screen.queryByText(en['policy.primary'])).toBeNull()
 })
+
+it('opens the report from the clicked run and never shows links on older runs without a document', async () => {
+  const onOpenResult = vi.fn()
+  const history = ['今天.md', undefined, '昨天.md'].map((path, index) => ({
+    id: String(index), source: 'scheduled' as const, status: 'success' as const, attempt: 1,
+    scheduled: FIXTURE_NOW, start: FIXTURE_NOW - index * 60000,
+    resultDocument: path ? { workspace: '/vault', path } : undefined,
+  }))
+  const task = { id: 'T07', title: '工作文档整理', cron: '0 22 * * *', zone: 'Asia/Shanghai',
+    timeoutSeconds: 3600, next: FIXTURE_NOW + 60000, enabled: true, history }
+  mount({}, zh, { onOpenResult, scripts: async () => ({ snapshot: { state: 'ready', choices: [task], tasks: [task] } }) })
+  fireEvent.click(await screen.findByText(task.title))
+  const links = within(screen.getByRole('dialog')).getAllByRole('button', { name: '查看结果' })
+  expect(links).toHaveLength(2)
+  const title = within(screen.getByRole('dialog')).getByDisplayValue(task.title)
+  fireEvent.change(title, { target: { value: '未保存的修改' } })
+  expect(links[1]?.hasAttribute('disabled')).toBe(true)
+  fireEvent.change(title, { target: { value: task.title } })
+  fireEvent.click(links[1]!)
+  expect(onOpenResult).toHaveBeenCalledExactlyOnceWith({ workspace: '/vault', path: '昨天.md' })
+  expect(screen.queryByRole('dialog')).toBeNull()
+})

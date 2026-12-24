@@ -18,7 +18,7 @@ export interface Store {
   delete(id: string): Promise<unknown>
 }
 /** Execution outcome with transient output for conditional AI delivery. */
-export type Result = Pick<ScriptRun, 'status' | 'exitCode' | 'reason' | 'aiStatus'> & { output?: string }
+export type Result = Pick<ScriptRun, 'status' | 'exitCode' | 'reason' | 'aiStatus' | 'resultDocument'> & { output?: string }
 /** Send one matching result to the reserved conversation. */
 export type Deliver = (task: StoredTask, text: string, signal: AbortSignal) => Promise<void>
 /** Start a registered program with cancellation support. */
@@ -352,6 +352,8 @@ export class ScriptEngine {
       const next = row.enabled && row.next <= end ? nextTime(row.cron, row.zone, end) : row.next
       const finished: ScriptRun = {
         ...run,
+        ...(result.resultDocument && (status === 'success' || status === 'unchanged')
+          ? { resultDocument: result.resultDocument } : {}),
         ...result.aiStatus && { aiStatus: result.aiStatus,
           aiModel: result.aiStatus === 'failed' ? undefined : row.policy?.models?.[result.aiStatus] },
         status, end, ...(result.reason ? { reason: result.reason } : {}), ...(delivery ? { delivery } : {}),
