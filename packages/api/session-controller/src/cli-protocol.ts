@@ -5,7 +5,13 @@ import type { TokenUsage } from '@deepseek-ai/dsh-llm'
 
 const initialize = { id: 1, method: 'initialize', params: { clientInfo: { name: 'maiko', title: 'MAIKO', version: '1.0.0' } } }
 type RecordValue = Record<string, unknown>
+/**
+ * Text updates or the final native session identity and usage.
+ */
 export type Output = { text: string } | { nativeId: string; usage?: TokenUsage }
+/**
+ * CLI launch parameters, conversation context and cancellation signal.
+ */
 export type Run = {
   spawn: (spec: SubprocessSpawnSpec) => SubprocessHandle
   executable: string
@@ -20,10 +26,20 @@ export type Run = {
   signal: AbortSignal
 }
 
+/**
+ * Read fields from an untrusted CLI frame.
+ * @param value - Decoded JSON value.
+ * @returns The object or an empty record.
+ */
 export function record(value: unknown): RecordValue {
   return typeof value === 'object' && value !== null ? value as RecordValue : {}
 }
 
+/**
+ * Normalize a token counter.
+ * @param value - Counter supplied by the CLI.
+ * @returns A nonnegative safe integer, or zero for invalid input.
+ */
 export function count(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0
 }
@@ -41,6 +57,12 @@ function tokenCounts(value: unknown): TokenUsage {
 
 type Connection = Pick<Run, 'spawn' | 'executable' | 'cwd' | 'signal'>
 
+/**
+ * Open a managed CLI subprocess with piped streams.
+ * @param run - Executable, directory, launcher and cancellation signal.
+ * @param args - Arguments after the executable.
+ * @returns The child handle owned by the turn.
+ */
 export function start(run: Connection, args: string[]): SubprocessHandle {
   run.signal.throwIfAborted()
   const child = run.spawn({
@@ -57,6 +79,12 @@ export function start(run: Connection, args: string[]): SubprocessHandle {
   return child
 }
 
+/**
+ * Read newline-delimited CLI frames until the caller consumes a terminal event.
+ * @param child - Process with piped standard streams.
+ * @param signal - Turn cancellation signal.
+ * @returns An asynchronous sequence of decoded frames.
+ */
 export async function* messages(child: SubprocessHandle, signal: AbortSignal): AsyncGenerator<RecordValue> {
   if (!child.stdout || !child.stdin) throw new Error('CLI communication unavailable')
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })

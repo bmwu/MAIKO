@@ -8,7 +8,12 @@ import type { ModelQuotaWindow } from './types.ts'
 
 const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')
 
-/** The CLI reports a UTC calendar day, without the reset time. */
+/**
+ * Decode the two monthly allowances from the usage panel.
+ * @param panel - Terminal output without control sequences.
+ * @param now - Date used to infer the UTC reset year.
+ * @returns Both quota windows or null for incomplete output.
+ */
 export function grokWindows(panel: string, now: Date): ModelQuotaWindow[] | null {
   const match = /Resets ([A-Z][a-z]{2}) (\d{1,2})\b/.exec(panel)
   const month = months.indexOf(match?.[1] ?? '')
@@ -27,8 +32,14 @@ export function grokWindows(panel: string, now: Date): ModelQuotaWindow[] | null
   return windows
 }
 
-/** Only confirm a recognized built-in slash command. Never send an unknown command as chat. */
-export async function readGrokUsage(subprocess: Pick<SubprocessRuntime, 'spawnTerminal'>, executable: string, parent: AbortSignal) {
+/**
+ * Confirm only a recognized built-in usage command.
+ * @param subprocess - Terminal launcher.
+ * @param executable - Local Grok Build CLI executable.
+ * @param parent - Cancellation signal for the quota request.
+ * @returns The two monthly allowances reported by the CLI.
+ */
+export async function readGrokUsage(subprocess: Pick<SubprocessRuntime, 'spawnTerminal'>, executable: string, parent: AbortSignal): Promise<ModelQuotaWindow[]> {
   const cwd = await grokDirectory()
   // A cold CLI can spend several seconds signing in before /usage is available.
   const phase = new AbortController()

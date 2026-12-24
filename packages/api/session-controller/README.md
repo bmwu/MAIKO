@@ -82,6 +82,10 @@ Queue edits replace pending content with non-empty text only.
 
 The controller composes `ArchivedSessionGate` through `ctx.plugin`: it loads once the Agent registry, Session store, and Workspace registry exist and unwinds with the controller. Its `agent/pre-step` listener rejects a step proposed for an archived Session or for a subagent descendant of one — read through available Session headers, never a fork — so a late waking delivery ends its turn as `blocked` without a model request; unarchiving lifts the gate for the whole lineage. The Subagent runtime separately checks retained creation ancestors, covering managed descendants whose intermediate creators are offline. The work an archived Session still runs is reported and stopped by its owners through the Workspace registry's archive admission ([seam](../../workspace/workspace/README.md)): the running turn by the [Agent registry](../../core/agent/README.md), owned jobs by the [job registry seam](../../jobs/jobs/README.md), subagent descendants by the [Subagent](../../subagent/subagent/README.md) runtime, reminders by the [Schedule](../../schedule/schedule/README.md) plugin; this controller reports nothing itself.
 
+Grok Build uses the signed-in local `cursor-agent`. Start a new conversation, select Grok Build and choose Auto or one of ten picks available to your account (Grok 4.7, Claude Opus 5.6, GPT-6.3 Astra, Gemini Neon, DeepSeek V4.1 Flash 1017, Kimi K3, Muse Wonder, GLM 5.3, Composer 2.5 and Amazon Ergo 300K). Effort levels come from the CLI. Add other models, including Fast variants, by ID. Settings can disable the tool, add exact model IDs, or set the default for new conversations.
+
+The navigation rail shows quota rings above the account button. The composer shows the selected model’s quota. Both views share the same account cache. Grok Build reads its interactive CLI usage panel. The two monthly balances share a five-minute cache. CLI startup and the confirmed usage query each have a ten-second timeout. For Auto, Grok and Composer it shows the Grok Models balance first. Other models show Other Models first. An unavailable panel leaves the balance unknown.
+
 <a id="client-references"></a>
 ## Client references
 
@@ -123,13 +127,9 @@ An empty `prompt.content` array requests a new turn only for an eligible failed,
 
 ### Workbench CLI
 
-Grok Build uses the signed-in local `cursor-agent`. Start a new conversation, select Grok Build and choose Auto or one of ten picks available to your account (Grok 4.7, Claude Opus 5.6, GPT-6.3 Astra, Gemini Neon, DeepSeek V4.1 Flash 1017, Kimi K3, Muse Wonder, GLM 5.3, Composer 2.5 and Amazon Ergo 300K). Effort levels come from the CLI. Add other models, including Fast variants, by ID. Settings can disable the tool, add exact model IDs, or set the default for new conversations.
+#### What the model sees
 
 The plugin sends the current DSH text history over stdin for each step. It uses a local 128,000-token context budget for history compaction and model switches because the CLI catalog does not report exact limits. A fresh temporary CLI directory keeps workbench folders out of the CLI trust list. File reads and proposed edits go through the existing DSH tools and permission checks. A CLI without the required tool allowlist flag cannot run this route. No Grok Bot integration is required.
-
-The navigation rail shows quota rings above the account button. The composer shows the selected model’s quota. Both views share the same account cache. Grok Build reads its interactive CLI usage panel. The two monthly balances share a five-minute cache. CLI startup and the confirmed usage query each have a ten-second timeout. For Auto, Grok and Composer it shows the Grok Models balance first. Other models show Other Models first. An unavailable panel leaves the balance unknown.
-
-#### What the model sees
 
 Claude Code uses a persistent Agent SDK query per workbench conversation. The active preset supplies document, shell, job, HTTP fetch and read-only memory tools through in-process MCP. Run scripts and local CLIs through the approved DSH shell. The preset grants native search through `web_search`. Claude Code uses WebSearch and Codex keeps its profile settings. Neither CLI falls back to a paid DSH provider. Both can use anonymous HTTP fetch. Auxiliary calls have no tools. Image-capable models receive normalized user images and tool output through the SDK. The agent loop checks approvals, records edits and returns results to the original request. The SDK skips user and project settings, including hooks. MAIKO passes selected account, model and endpoint variables from Claude settings and supplies the DSH system instructions. Idle queries close after five minutes. A matching session can resume from its saved native ID. Codex reads its existing developer instructions through the local app server and appends the DSH instructions. Editable workspace preferences stay in user context. When the current session exposes Hindsight, the CLI can search, list and read pages through DSH. Recalled material is labeled as background. The CLI bridge excludes ingestion, initiative capture and diagnostics.
 

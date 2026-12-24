@@ -10,7 +10,11 @@ const levels = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 type Choice = { family: string; name: string; variants: Map<string, string> }
 type Catalog = Map<string, Choice>
 
-/** Keep Fast and Thinking distinct and never synthesize an unsupported effort ID. */
+/**
+ * Keep Fast and Thinking distinct and only offer reported effort levels.
+ * @param raw - Output from the CLI models command.
+ * @returns Model families indexed by their preferred CLI ID.
+ */
 export function parseGrokModels(raw: string): Catalog {
   const families = new Map<string, { first: string; name: string; ids: Map<string, string> }>()
   for (const line of stripVTControlCharacters(raw).split(/\r?\n/)) {
@@ -45,6 +49,11 @@ export class GrokModels {
 
   constructor(private readonly subprocess: Pick<SubprocessRuntime, 'spawn'>) {}
 
+  /**
+   * Share pending catalog lookups across consumers.
+   * @param executable - Local CLI executable.
+   * @returns The most recent model catalog, initially empty.
+   */
   async read(executable: string): Promise<Catalog> {
     if (Date.now() < this.until) return this.rows
     return this.pending ??= this.load(executable).finally(() => { this.pending = undefined })
@@ -73,12 +82,19 @@ export class GrokModels {
   }
 }
 
-/** Print mode requires trust. Only grant it inside an empty, disposable directory. */
+/**
+ * Isolate CLI trust from the workspace.
+ * @returns A fresh temporary directory that the caller must remove.
+ */
 export async function grokDirectory(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'maiko-grok-'))
 }
 
-/** Run a single read-only CLI step and leave file changes to the workbench tool pipeline. */
+/**
+ * Run one read-only CLI step and leave edits to workbench tools.
+ * @param run - Workbench prompt, model and managed process options.
+ * @returns Text updates followed by the session identity and usage.
+ */
 export async function* grokTurn(run: Run): AsyncGenerator<Output> {
   const cwd = await grokDirectory()
   try {

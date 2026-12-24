@@ -7110,6 +7110,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AgentTerminalRequest {\n    readonly title: string;\n    readonly cwd?: string;\n    readonly cols: number;\n    readonly rows: number;\n    readonly policy: SandboxExecutionPolicy;\n    readonly preferredShells: readonly string[];\n    readonly env?: Readonly<Record<string, string>>;\n}',
   },
   {
+    name: 'AlertEvent',
+    declaration: 'export type AlertEvent = \'failure\' | \'timeout\' | \'startup\' | \'recovery\';',
+  },
+  {
     name: 'AllowedModelRoute',
     declaration: 'export interface AllowedModelRoute {\n    readonly provider: string;\n    readonly model: string;\n}',
   },
@@ -9771,7 +9775,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ModelQuotaWindow',
-    declaration: 'export interface ModelQuotaWindow {\n    readonly minutes: number | null;\n    readonly usedPercent: number;\n    readonly resetsAt: number | null;\n}',
+    declaration: 'export interface ModelQuotaWindow {\n    readonly label?: string;\n    readonly resetDay?: string;\n    readonly minutes: number | null;\n    readonly usedPercent: number;\n    readonly resetsAt: number | null;\n}',
   },
   {
     name: 'ModelReasoning',
@@ -9924,6 +9928,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'OTelEventScalar',
     declaration: 'export type OTelEventScalar = string | number | boolean;',
+  },
+  {
+    name: 'Output',
+    declaration: 'export type Output = {\n    text: string;\n} | {\n    nativeId: string;\n    usage?: TokenUsage;\n};',
   },
   {
     name: 'OwnerIdentityRequest',
@@ -10711,7 +10719,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ScheduleCatalogEntry',
-    declaration: 'export type ScheduleCatalogEntry = ScheduleRecord & {\n    readonly target: ScheduleTarget;\n    readonly involvedSessionIds: SessionId[];\n    readonly status: \'active\' | \'paused\' | \'ended\';\n    readonly createdAt?: string;\n    readonly updatedAt?: string;\n    readonly executionActive?: true;\n    readonly deliveryFloorEndsAt?: string;\n    readonly lastDelivery?: ScheduleDeliveryReceipt;\n};',
+    declaration: 'export type ScheduleCatalogEntry = ScheduleRecord & {\n    readonly policy?: TaskPolicy | undefined;\n    readonly retryAt?: number | undefined;\n    readonly notificationFailed?: boolean | undefined;\n    readonly target: ScheduleTarget;\n    readonly involvedSessionIds: SessionId[];\n    readonly status: \'active\' | \'paused\' | \'ended\';\n    readonly createdAt?: string;\n    readonly updatedAt?: string;\n    readonly executionActive?: true;\n    readonly deliveryFloorEndsAt?: string;\n    readonly lastDelivery?: ScheduleDeliveryReceipt;\n};',
   },
   {
     name: 'ScheduleConflictResult',
@@ -10719,7 +10727,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ScheduleCreateRequest',
-    declaration: 'export interface ScheduleCreateRequest {\n    readonly title: string;\n    readonly prompt: string;\n    readonly timing: ScheduleTiming;\n    readonly target?: ScheduleTargetRequest;\n}',
+    declaration: 'export interface ScheduleCreateRequest {\n    readonly policy?: TaskPolicy | undefined;\n    readonly policyAccess?: string;\n    readonly title: string;\n    readonly prompt: string;\n    readonly timing: ScheduleTiming;\n    readonly target?: ScheduleTargetRequest;\n}',
   },
   {
     name: 'ScheduleDeleteInactiveResult',
@@ -10783,7 +10791,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SchedulePatch',
-    declaration: 'export interface SchedulePatch {\n    readonly title?: string;\n    readonly prompt?: string;\n    readonly timing?: ScheduleTiming;\n    readonly target?: ScheduleTargetRequest;\n    readonly active?: boolean;\n}',
+    declaration: 'export interface SchedulePatch {\n    readonly policy?: TaskPolicy | undefined;\n    readonly policyAccess?: string;\n    readonly title?: string;\n    readonly prompt?: string;\n    readonly timing?: ScheduleTiming;\n    readonly target?: ScheduleTargetRequest;\n    readonly active?: boolean;\n}',
   },
   {
     name: 'ScheduleRecord',
@@ -12188,6 +12196,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TableValueOf',
     declaration: 'export type TableValueOf<S extends DomainSpec, N extends keyof S[\'tables\']> = S[\'tables\'][N] extends DomainTableSpec<string, infer V> ? V : never;',
+  },
+  {
+    name: 'TaskPolicy',
+    declaration: 'export interface TaskPolicy {\n    retryMinutes?: number[] | undefined;\n    reportChatId?: string | undefined;\n    scriptReports?: boolean | undefined;\n    alerts?: {\n        chatId: string;\n        events: AlertEvent[];\n        repeat: boolean;\n    } | undefined;\n}',
   },
   {
     name: 'TeamTaskAction',
