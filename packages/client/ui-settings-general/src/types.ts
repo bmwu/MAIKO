@@ -72,3 +72,21 @@ export interface DesktopChannelBridge {
    */
   subscribe(listener: (state: DesktopChannelState) => void): () => void
 }
+
+/** Host-owned document exchange, projected only to the authenticated settings page. */
+export interface DocumentSyncRow {
+  rules: import('./scope.ts').Rules
+  id: string
+  title: string
+  path: string
+  remote: string
+  enabled: boolean
+  minutes: number
+  running: boolean
+  last: number
+  uploaded: number
+  downloaded: number
+  error: string
+  conflicts: { path: string; id: string; local: boolean; remote: boolean }[]
+  backup: string
+}

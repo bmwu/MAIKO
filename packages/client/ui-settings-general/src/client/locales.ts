@@ -1,7 +1,112 @@
+const syncEn = {
+  'sync.nav': 'Document sync',
+  'sync.workspace': 'Workspace',
+  'sync.remote': 'Remote Git repository',
+  'sync.empty': 'Add a local workspace first.',
+  'sync.help': 'Use an SSH or HTTPS private repository URL. Use local Git credentials. Never paste passwords or tokens here.',
+  'sync.interval': 'Sync interval',
+  'sync.minutes': 'minutes',
+  'sync.range': 'Files and folders',
+  'sync.preview': 'Browse remote',
+  'sync.reading': 'Reading remote…',
+  'sync.remoteOnly': 'Remote only',
+  'sync.docs': 'Documents only',
+  'sync.habits': 'Documents and preferences',
+  'sync.aboutHabits': 'Preferences include workspace instructions, _memory, writing guidelines and Skills. Select the same preset on both devices.',
+  'sync.clear': 'Clear selection',
+  'sync.loading': 'Loading…',
+  'sync.emptyFolder': 'No local items. Browse remote to see other files.',
+  'sync.emptyRemote': 'No remote documents yet.',
+  'sync.save': 'Save without syncing',
+  'sync.timeout': 'Git timed out. Transfers can take up to 30 minutes. Check the network and retry.',
+  'sync.scope': 'Selected folders include new files. Unchecking preserves both copies. Changes and deletions within the selection sync both ways. Review sensitive files first. Workspace .gitignore does not apply.',
+  'sync.pause': 'Pause',
+  'sync.enable': 'Save and enable',
+  'sync.resolve': 'Apply choices and sync',
+  'sync.now': 'Sync now',
+  'sync.status': 'Sync status',
+  'sync.busy': 'Sync in progress. Try again later.',
+  'sync.request': 'Check the repository URL, workspace and connection.',
+  'sync.running': 'Syncing…',
+  'sync.off': 'Off',
+  'sync.on': 'On',
+  'sync.conflicts': 'Resolve conflicts',
+  'sync.failed': 'Sync failed',
+  'sync.last': 'Last success',
+  'sync.never': 'No completed sync',
+  'sync.up': 'Uploaded',
+  'sync.down': 'Downloaded',
+  'sync.keep': 'Both versions are preserved. Choose which version to keep for each file. Copies are in',
+  'sync.local': 'Use local',
+  'sync.other': 'Use remote',
+  'sync.deleted': ' (delete)',
+  'sync.auth': 'Check Git credentials, SSH host verification and repository permissions.',
+  'sync.git': 'Check local Git, connectivity, repository URL and permissions.',
+  'sync.history': 'Remote history changed or disappeared. Check the repository before retrying.',
+  'sync.unsafe': 'Sync stopped because a path is unsafe or incompatible.',
+  'sync.large': 'The remote rejected a large file. Check repository limits.',
+  'sync.race': 'Remote changes arrived. Sync again.',
+  'sync.changed': 'A local file changed. Sync again.',
+  'sync.io': 'Check available disk space and file permissions.',
+}
+
+const syncZh = {
+  'sync.nav': '文档同步',
+  'sync.workspace': '工作区',
+  'sync.remote': '远端 Git 仓库',
+  'sync.empty': '请先添加本地工作区。',
+  'sync.help': '使用 SSH 或 HTTPS 私有仓库地址。认证使用本机 Git，请勿在地址中填写密码或令牌。',
+  'sync.interval': '自动同步间隔',
+  'sync.minutes': '分钟',
+  'sync.range': '同步范围',
+  'sync.preview': '读取远端目录',
+  'sync.reading': '正在读取远端…',
+  'sync.remoteOnly': '仅远端',
+  'sync.docs': '仅文档',
+  'sync.habits': '文档和使用习惯',
+  'sync.aboutHabits': '使用习惯包含工作区规则、_memory 偏好、写作规范和 Skill。两台电脑可选同一预设，空工作区也能用。',
+  'sync.clear': '清空选择',
+  'sync.loading': '正在加载…',
+  'sync.emptyFolder': '本机暂无可选项，可读取远端目录。',
+  'sync.emptyRemote': '远端暂无文档。',
+  'sync.save': '仅保存，不同步',
+  'sync.timeout': 'Git 操作超时。单次上传或下载最多等待 30 分钟，请检查网络后重试。',
+  'sync.scope': '勾选文件夹会包含后续新增文件。取消勾选会保留两端文件，选中范围内的修改和删除会双向同步。同步不读取 .gitignore，请先排查敏感文件。',
+  'sync.pause': '暂停同步',
+  'sync.enable': '保存并启用同步',
+  'sync.resolve': '按选择解决冲突并同步',
+  'sync.now': '立即同步',
+  'sync.status': '同步状态',
+  'sync.busy': '另一个窗口正在同步，稍后重试。',
+  'sync.request': '操作失败。请检查仓库地址、工作区和当前连接。',
+  'sync.running': '正在同步…',
+  'sync.off': '未启用',
+  'sync.on': '已启用',
+  'sync.conflicts': '等待处理冲突',
+  'sync.failed': '同步失败',
+  'sync.last': '上次成功',
+  'sync.never': '尚未完成同步',
+  'sync.up': '上传',
+  'sync.down': '下载',
+  'sync.keep': '双方版本已保留。请选择每个文件要保留的版本。副本目录',
+  'sync.local': '采用本机',
+  'sync.other': '采用远端',
+  'sync.deleted': '（删除）',
+  'sync.auth': '认证失败。请检查本机的 SSH 密钥、主机信任和仓库权限。',
+  'sync.git': 'Git 操作失败。请检查本机 Git、网络、仓库地址和读写权限。',
+  'sync.history': '远端分支丢失或历史已改写。已停止本次同步，请先核对仓库。',
+  'sync.unsafe': '检测到不安全或不兼容的文件路径，已停止本次同步。',
+  'sync.large': '远端拒绝了大文件。请检查仓库容量和单文件限制。',
+  'sync.race': '远端有新改动，请重新同步。',
+  'sync.changed': '同步期间文件发生变化，请重新同步。',
+  'sync.io': '本地文件读写失败，请检查磁盘和目录权限。',
+}
+
 /** Shell chrome and General-nav dictionaries; feature rows own their copy. */
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
+  ...syncZh,
   'desktop.channel.title': '更新渠道',
   'desktop.channel.description': '正式版适合日常使用；开发版可提前体验新功能，但可能不稳定。',
   'desktop.channel.stable': '正式版',
@@ -84,6 +189,7 @@ export type SettingsKey = keyof typeof zh
 
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
+  ...syncEn,
   'desktop.channel.title': 'Update channel',
   'desktop.channel.description': 'Stable is suitable for everyday use. Development offers early access to new features but may be unstable.',
   'desktop.channel.stable': 'Stable',
@@ -163,6 +269,7 @@ export const en = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  ...syncEn,
   'desktop.channel.title': '更新チャンネル',
   'desktop.channel.description': '安定版は日常的な使用に適しています。開発版では新機能をいち早く試せますが、不安定な場合があります。',
   'desktop.channel.stable': '安定版',
@@ -242,6 +349,7 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  ...syncEn,
   'desktop.channel.title': 'Canal de actualizaciones',
   'desktop.channel.description': 'Estable es adecuado para el uso diario. Desarrollo permite probar nuevas funciones antes, pero puede ser inestable.',
   'desktop.channel.stable': 'Estable',
@@ -321,6 +429,7 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  ...syncEn,
   'desktop.channel.title': 'Canal de mise à jour',
   'desktop.channel.description': 'Stable convient à un usage quotidien. Développement permet de découvrir les nouveautés en avance, mais peut être instable.',
   'desktop.channel.stable': 'Stable',
@@ -400,6 +509,7 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  ...syncEn,
   'desktop.channel.title': 'Update-Kanal',
   'desktop.channel.description': 'Stabil eignet sich für den Alltag. Entwicklung bietet frühzeitigen Zugang zu neuen Funktionen, kann aber instabil sein.',
   'desktop.channel.stable': 'Stabil',
@@ -479,6 +589,7 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  ...syncEn,
   'desktop.channel.title': 'Канал обновлений',
   'desktop.channel.description': 'Стабильный канал подходит для повседневного использования. Канал разработки позволяет раньше попробовать новые функции, но может быть нестабильным.',
   'desktop.channel.stable': 'Стабильный',
@@ -558,6 +669,7 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  ...syncEn,
   'desktop.channel.title': 'Canal de atualização',
   'desktop.channel.description': 'Estável é adequado para o uso diário. Desenvolvimento oferece acesso antecipado a novos recursos, mas pode ser instável.',
   'desktop.channel.stable': 'Estável',

@@ -34,6 +34,7 @@ import type {
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { compareGroupOrder } from './group-order.ts'
 import { createSettingsShellStore } from './shell-store.ts'
+import { DocumentSync } from './DocumentSync.tsx'
 import { SettingsRoot } from './SettingsRoot.tsx'
 import { DesktopUpdateBadge } from './DesktopUpdateIndicator.tsx'
 import type { DesktopUpdateBridge } from '../types.ts'
@@ -315,6 +316,9 @@ export function apply(ctx: ClientContext): void {
     name: 'settings.section.view', scope: 'root',
     children: { 'settings.section': { kind: 'list', scope: 'root' } },
   }, SettingsSectionView)
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section', id: 'document-sync', order: 5, locale: NS, label: () => t('sync.nav'),
+  }, DocumentSync))
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',
     id: 'general',
